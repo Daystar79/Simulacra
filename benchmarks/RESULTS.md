@@ -25,7 +25,7 @@ values; ratios are the meaningful comparison.
 
 | Metric | Value |
 |---|---|
-| Stored request bytes (SQLite, `request_bytes_median`) | 12,549 B, unchanged — full fidelity returned by `pending` and `compact=False` |
+| Stored request bytes (SQLite, `request_bytes_median`) | 12,549 B, unchanged — full fidelity returned by the `pending` command |
 | Host-facing compact packet (`compact_request_bytes_median`) | 5,499 B (**-56%**) |
 | 7-exchange session, per-tick compact packet | 2,636 B first tick (was 2,990), 3,808 B after six exchanges (was 4,244) |
 

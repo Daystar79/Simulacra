@@ -25,7 +25,7 @@ On Windows use `python` and the appropriate virtual-environment executable; see 
 
 **Persistent character:** use `scripts.golem_loop`, with one SQLite database per character. This is the required path for scheduled autonomous actions, plans, pending decisions, and continuity across host restarts.
 
-**One-off/manual tick:** `scripts/run.py golem` (or `scripts/golem.py`) can calculate a snapshot. A successful snapshot does **not** mean the persistent loop is installed. The CLI's `--history-file` and `--log` support carried state in manual workflows but are not a replacement for a connected loop.
+**One-off/manual tick:** `scripts/run.py golem` (or `scripts/golem.py`) can calculate a stateless snapshot. A successful snapshot does **not** mean the persistent loop is installed. The CLI's `--log` supports durable memory in manual workflows but is not a replacement for a connected loop.
 
 Do not run both modes as independent writers for the same character. If migrating manual history, use the loop's documented `--import-history` option.
 
@@ -76,11 +76,11 @@ def decide(request):
 result = wake_character(
     db_path,
     decide,
-    compact=True, event={"id": message_id, "kind": "incoming", "context": message_text},
+    event={"id": message_id, "kind": "incoming", "context": message_text},
 )
 
 # Called from a host-owned scheduled heartbeat:
-result = wake_character(db_path, decide, compact=True)
+result = wake_character(db_path, decide)
 ```
 
 For hosts that support **LLM KV/prefix caching** (e.g., vLLM, llama.cpp, or API prompt caching), pass `split_cache=True` to `wake_character` (or `--split-cache` to CLI `prepare`). This returns `{"prefix_hash", "static_prefix", "dynamic_turn"}` so the host can place the byte-stable `static_prefix` in the cached `system` prompt and send only `dynamic_turn` in the per-turn `user` message.

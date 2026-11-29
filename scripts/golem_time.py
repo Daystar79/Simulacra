@@ -24,7 +24,7 @@ def parse_event_time(value: Any) -> datetime:
 def event_clock(stimulus: dict[str, Any], history: dict[str, Any]) -> tuple[float, dict[str, Any]]:
     previous = history.get("last_event_at")
     if "event_at" in stimulus:
-        if {"elapsed_ms", "elapsed_minutes"} & stimulus.keys():
+        if "elapsed_ms" in stimulus:
             raise ValueError("event_at cannot be combined with explicit elapsed time")
         current = parse_event_time(stimulus["event_at"])
         elapsed_ms = (current - parse_event_time(previous)).total_seconds() * 1_000 if previous else 0.0
@@ -38,7 +38,7 @@ def event_clock(stimulus: dict[str, Any], history: dict[str, Any]) -> tuple[floa
         raise ValueError("event_at is required when continuing timestamped history")
     if "elapsed_ms" in stimulus:
         return float(stimulus["elapsed_ms"]), {}
-    return float(stimulus.get("elapsed_minutes", 1)) * 60_000, {}
+    return 0.0, {}
 
 
 

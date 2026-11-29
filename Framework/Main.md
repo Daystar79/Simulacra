@@ -39,9 +39,9 @@ Run once at session start, before a movement brief:
 3. **Optional non-module craft (brief-driven):**
    - `Framework/Mechanics/prose.yaml`, `voices.yaml`, `humanity.yaml`
    - `Framework/natural_prose.md` — when Style = `natural`
-4. **Never load:** `source_changes.md`, `formatting_rules.md`, `Framework/Prompts/*`, debug dumps.
+4. **Never load:** `formatting_rules.md`, `Framework/Prompts/*`, debug dumps.
 5. **Ledger integrity pass** (§ below). Gate = CLEAN before drafting.
-6. **Style lock:** default `LOCKED` to project style (`natural` | `cinematic` | `historical` | `llm`). Change only on explicit unlock.
+6. **Prose style:** defaults to `llm` (model-fluent prose), `UNLOCKED`. The style is **set by the writer, not defaulted to a house pack**: an explicit choice via the movement brief or `/style <id>` (`natural` | `cinematic` | `historical` | `llm`) sets the style and `LOCKED` immediately; a still-unlocked style auto-locks after the first movement. Character voice/dialect stays per-card and independent of prose style. Full protocol: [prose.yaml](Mechanics/prose.yaml).
 
 ---
 
@@ -78,15 +78,18 @@ Pipeline owns live ticks and commit mapping. Full protocol: [CognitivePipeline.m
 | **2** | Body precedence | Render somatic cascades (2+ zones) and mask fracture tells **before** or folded into speech/action. Never bracketed `[tell]`. |
 | **3** | Dialogue & Mask | Preserve idiolect, clipping, asymmetry, active volition, and counter-inquiry from card `voice.*` + `Says`. In deliberative mode: filter through facade and posture. In reactive mode: render as raw vocal reflex (snap, blunt denial, sharp interruption, stammer, silence). |
 | **4** | Internal Monologue | In deliberative mode: express ego rationalization in `Thinks` while action leaks visceral truth. In reactive mode: render `Thinks` as fragmented visceral loops, sensory shock, or cognitive blank. |
-| **5** | Style lock | Enforce project style; no purple prose / AI clichés unless style allows. |
+| **5** | Style lock | Enforce the locked session style (default `llm` until the writer selects one); no purple prose / AI clichés unless the style allows. |
 | **6** | Anti-synthesis | Close paragraphs on sensory fact, raw action, or unanswered dialogue — never interpretive summary. |
 | **7** | Hygiene | Apply [rules_index.yaml](rules_index.yaml) hard bans (no system jargon, polyvagal labels, cognitive regimes, or posture enums on page). |
 | **8** | Commit | On approval: merge durable fields into `_log.yaml` per pipeline §8; update Continuity_Ledger scene-close body; regenerate Character_Change_Log if needed. |
 
 ### Style lock machine
+- **Session start:** Style = `llm`, Lock = `UNLOCKED` (never force a house pack by default).
+- **Explicit selection** (brief style field or `/style <id>`): set style and `LOCKED` immediately.
+- **Auto-lock:** if still `UNLOCKED` after the first movement, lock to the active style.
 - `LOCKED` — do not drift mid-movement.
 - `UNLOCK` — author command only; then re-`LOCK` at new style.
-- Style = `llm` disables natural-prose constraints.
+- Style = `llm` disables natural-prose constraints; Style = `natural` requires [natural_prose.md](natural_prose.md).
 
 ### Intimacy & desire handling
 Character attraction and desire are output states of the core pipeline ([CognitivePipeline.md](CognitivePipeline.md) §7.1)—never gated by switches or modes. For an intimate movement, verify every participant’s card, then render the character’s chosen stance and intent within the project depiction ceiling using the [adult expression guide](Mechanics/erotica.md).

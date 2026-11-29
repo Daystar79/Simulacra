@@ -103,7 +103,6 @@ To make navigation between the framework, characters, and drafts seamless, all r
 - **Drafting Prompt:** `[Drafting_Prompt.md](./Drafting_Prompt.md)`
 - **Drafting Workflow:** `[Drafting_Workflow.md](./Drafting_Workflow.md)`
 - **Design Q&A Protocol:** `[Design_QA_Protocol.md](./Design_QA_Protocol.md)`
-- **Source Changes:** `[source_changes.md](./source_changes.md)`
 - **Characters Psychology:** `[Framework/Psychology/](./Psychology/)`
 - **Humanity Protocol:** `[humanity.yaml](./Mechanics/humanity.yaml)`
 - **Prose Protocol:** `[prose.yaml](./Mechanics/prose.yaml)`
@@ -143,7 +142,7 @@ Character A steps outside, takes a breath, goes back in. The conversation begins
 
 ## 8. Scene transitions in prose *(Corrections queue)*
 
-One-off prose transition fixes are dropped in **`Framework/Corrections/`** as separate `*.md` files (not this file). On **load framework**: apply each correction → log in `source_changes.md` → delete the file. **If any corrections were applied, run `Build/build.sh`** to rebuild all `Releases/` outputs (Print PDF, KDP DOCX, KDP Bleed DOCX, EPUB).
+One-off prose transition fixes are dropped in **`Framework/Corrections/`** as separate `*.md` files (not this file). On **load framework**: apply each correction → delete the file. **If any corrections were applied, run `Build/build.sh`** to rebuild all `Releases/` outputs (Print PDF, KDP DOCX, KDP Bleed DOCX, EPUB).
 
 ### The Three T's *(after any `---` break)*
 

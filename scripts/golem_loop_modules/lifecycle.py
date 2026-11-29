@@ -49,6 +49,69 @@ from golem_loop_modules.projection import (  # noqa: E402
 
 ACTIVE_MEMORY_WINDOW_SECONDS = 2 * 60 * 60
 
+# On-page hygiene: framework vocabulary must never leak into rendered dialogue.
+SYSTEM_TERMS = (
+    "polyvagal", "ventral_grounded", "sympathetic_mobilized", "dorsal_freeze", "dissociated_tunnel",
+    "defensive_active", "generative_active", "bypassed_reactive", "arbitrated", "mask_fracture",
+    "mask_strain", "cognitive_regime", "autonomic_surge", "internal_friction", "salience",
+    "somatic_map", "priority_arbitration", "subconscious_visceral_truth", "conscious_rationalization",
+    "sensory_tunneling", "defense_posture", "relational_momentum", "psychosomatic",
+)
+
+# Calm concession markers that a character under acute pressure cannot produce.
+CONCESSION_PATTERNS = (
+    r"\byou(?:'re| are) right\b", r"\bi was wrong\b", r"\bfair enough\b", r"\bi concede\b",
+    r"\byou convinced me\b", r"\bi see your point\b", r"\bthat makes sense\b",
+    r"\bi'?ll do what you (?:say|want)\b", r"\bi'?ll go along with (?:it|you|that)\b",
+    r"\bi'?ll change my mind\b",
+)
+
+# First-person assertions checked against the dominant felt emotion.
+EMOTION_ASSERTIONS = {
+    "joy": (r"\bi(?:'m| am) (?:overjoyed|ecstatic|delighted|thrilled|over the moon)\b",
+            r"\bwhat a (?:joy|great day|wonderful surprise)\b"),
+    "sadness": (r"\bi(?:'m| am) (?:devastated|heartbroken|crushed|gutted)\b",),
+}
+OPPOSING_EMOTIONS = {("joy", "sadness"), ("joy", "alarm"), ("joy", "fear")}
+REACTIVE_STRESS = 40  # CognitivePipeline.md §9 anti-sycophancy floor.
+
+
+def character_consistency_violation(request, text):
+    """Return a rule id when rendered text contradicts what the character would think, feel, or do.
+
+    Checks the pending tick's live psychosomatic snapshot: no calm concession while
+    reactive or under acute pressure, no asserted emotion opposing the dominant feeling,
+    and no framework terminology on the page. Returns None when the text is consistent.
+    """
+    if not isinstance(text, str):
+        raise ValueError("Rendered text must be a string")
+    snapshot = request["tick"]["psychosomatic_snapshot"]
+    body = snapshot.get("autonomic_state", {})
+    affect = snapshot.get("affective_state", {})
+    lowered = text.casefold()
+    for term in SYSTEM_TERMS:
+        if term in lowered:
+            return "off_page_matrix"
+    stress = body.get("stress", 0) or 0
+    arousal = body.get("arousal", 0) or 0
+    reactive = (body.get("cognitive_regime") == "reactive" or body.get("autonomic_surge")
+                or stress >= REACTIVE_STRESS or arousal >= REACTIVE_STRESS)
+    if reactive:
+        for pattern in CONCESSION_PATTERNS:
+            if re.search(pattern, lowered):
+                return "reactive_anti_concession"
+    emotions = affect.get("emotions")
+    if not emotions:
+        emotions = {affect["primary_emotion"]: affect.get("emotional_intensity", 0)}
+    dominant, intensity = max(emotions.items(), key=lambda item: item[1])
+    if intensity >= 70 and dominant in EMOTION_ASSERTIONS:
+        for other, patterns in EMOTION_ASSERTIONS.items():
+            if (dominant, other) in OPPOSING_EMOTIONS or (other, dominant) in OPPOSING_EMOTIONS:
+                for pattern in patterns:
+                    if re.search(pattern, lowered):
+                        return "emotion_contradiction"
+    return None
+
 
 def enqueue(connection, event, history, now, *, actor_id=None):
     if "character_id" in event:
@@ -62,7 +125,7 @@ def enqueue(connection, event, history, now, *, actor_id=None):
     if event.get("kind") not in ("incoming", "plan", "world"):
         raise ValueError("Event kind must be incoming, plan, or world")
     stimulus = event.get("stimulus", {})
-    if not isinstance(stimulus, dict) or {"event_at", "elapsed_ms", "elapsed_minutes"} & stimulus.keys():
+    if not isinstance(stimulus, dict) or {"event_at", "elapsed_ms"} & stimulus.keys():
         raise ValueError("Use the event's at field for timing, outside stimulus")
     if not isinstance(event.get("context", ""), str):
         raise ValueError("Event context must be text")
@@ -167,7 +230,7 @@ def apply_appraisal(connection, request, appraisal, experience=None):
         observed_stimulus = experience.get("stimulus", {})
         if not isinstance(observed_stimulus, dict):
             raise ValueError("Experience stimulus must be an object")
-        if {"event_at", "elapsed_ms", "elapsed_minutes"} & observed_stimulus.keys():
+        if {"event_at", "elapsed_ms"} & observed_stimulus.keys():
             raise ValueError("Experience stimulus cannot override event timing")
         stimulus.update(observed_stimulus)
     if isinstance(experience, dict) and "food_intake" in experience:
@@ -338,13 +401,23 @@ def resolve(connection, decision, history, now):
             return {"id": event_id, "resolved": False}
     if not row or row["status"] != "pending":
         raise ValueError("Decision must refer to the pending event")
+    request = json.loads(row["request"])
     if "reply" in decision:
         _, card, _ = load_cached_character(config, connection)
         field = copied_card_field(card, decision["reply"])
         if field:
             raise ValueError(f"Draft reply copies card field {field}. Render this beat in the character's own words.")
+        violation = character_consistency_violation(request, decision["reply"])
+        if violation == "reactive_anti_concession":
+            raise ValueError("Draft reply concedes under acute pressure (reactive_anti_concession). "
+                             "Render the character's raw reflex, refusal, or silence instead.")
+        if violation == "emotion_contradiction":
+            raise ValueError("Draft reply asserts a feeling that contradicts the character's dominant "
+                             "emotion (emotion_contradiction). Render what the body actually feels.")
+        if violation == "off_page_matrix":
+            raise ValueError("Draft reply leaks framework terminology (off_page_matrix). "
+                             "Keep system vocabulary out of the rendered beat.")
     result = {"id": event_id, "resolved": True}
-    request = json.loads(row["request"])
     activity_transition = None
     activity = decision.get("activity")
     if "activity" not in decision and request["event"].get("activity_due"):

@@ -17,7 +17,7 @@ Application-agnostic psychological/physical character runtime serving manuscript
 
 ### Optional Golem interface (`scripts/golem.py`)
 ```bash
-python3 scripts/run.py golem --card <card.yaml> [--slug <slug>] --log <log.yaml> --stimulus '<json>' [--history-file <hist.json>] --out <out.json> [--commit]
+python3 scripts/run.py golem --card <card.yaml> [--slug <slug>] --log <log.yaml> --stimulus '<json>' --out <out.json> [--commit]
 ```
 - Golem computes deterministic physiology (`Feels`) and `autonomic_state.involuntary_response`, emitting a `PsychosomaticStateSnapshot` (`Framework/Schemas/psychosomatic_state.json`) + `golem_meta` (triggered rules, somatic cues, commit eligibility).
 - Simulacra supplies `Thinks`, `Says`, and `Does` from the card, scene, and body state.

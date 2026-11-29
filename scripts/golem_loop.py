@@ -87,6 +87,7 @@ from golem_loop_modules.lifecycle import (  # noqa: E402, F401
     advance,
     apply_appraisal,
     body_tick,
+    character_consistency_violation,
     copied_card_field,
     enqueue,
     recent_events,
@@ -464,13 +465,13 @@ def assess_contact(db, event, actor_id, screen):
 
 
 def wake_character(db, decide, *, event=None, max_events=64, screen_abuse=None, actor_id=None,
-                   compact=True, split_cache=False, character_id=None):
+                   split_cache=False, character_id=None):
     """Run a host heartbeat. decide(request) returns one JSON-compatible character decision.
 
-    The callback receives the compact decision context by default: the
-    projection a host prompt needs, without the full tick internals that
-    remain stored in SQLite. Pass compact=False for the full saved request,
-    or split_cache=True for a KV-cache-ready {prefix_hash, static_prefix, dynamic_turn} split.
+    The callback receives the compact decision context: the projection a
+    host prompt needs, without the full tick internals that remain stored in
+    SQLite. Pass split_cache=True for a KV-cache-ready
+    {prefix_hash, static_prefix, dynamic_turn} split.
     """
     db = Path(db).resolve()
     if not db.is_file():
@@ -481,13 +482,13 @@ def wake_character(db, decide, *, event=None, max_events=64, screen_abuse=None, 
     try:
         return _wake_with_connection(connection, db, decide, event=event, max_events=max_events,
                                      screen_abuse=screen_abuse, actor_id=actor_id,
-                                     compact=compact, split_cache=split_cache, character_id=character_id)
+                                     split_cache=split_cache, character_id=character_id)
     finally:
         connection.close()
 
 
 def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
-                          screen_abuse=None, actor_id=None, compact=True, split_cache=False, character_id=None):
+                          screen_abuse=None, actor_id=None, split_cache=False, character_id=None):
     with staged_transaction(connection):
         ensure_activity_schema(connection)
         owner = runtime_config(connection, character_id).get("character_id")
@@ -543,10 +544,8 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
             event_id = request["event"]["id"]
             if split_cache:
                 payload = prompt_cache_split(request)
-            elif compact:
-                payload = decision_context(request)
             else:
-                payload = request
+                payload = decision_context(request)
             decision = decide(payload)
             if not isinstance(decision, dict) or decision.get("id") != event_id:
                 raise ValueError("Host must return a decision matching the pending event ID")

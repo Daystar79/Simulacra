@@ -36,7 +36,7 @@ The Golem and loop commands return JSON objects on stdout. Errors go to stderr a
 
 For multiple characters on one VM, provision a private profile per character. Route every message and heartbeat from its configured character ID, use a separate model conversation per character, and return both the character ID and event ID on each profile decision. The shared checkout contains the code. Each profile directory contains the writable state. [Multi-character setup](README.md#multiple-characters-on-one-machine)
 
-Initialize one database per character. On incoming turns and scheduled heartbeats, invoke `scripts.golem_loop.wake_character(db_path, decide, compact=True, event=optional_event)` (or pass `split_cache=True` for KV-cached hosts to receive `{prefix_hash, static_prefix, dynamic_turn}`). `decide(request)` must run the Simulacra cognitive decision process and return the same event ID. The compact request carries computed `emotions`, current bodily cues, motivations, goals, recent events (active 2-hour window), `recalled_memories` (cue-matched durable memories plus relevant older episodes from SQLite), and `maintenance_needs` (hunger, fatigue, sleep debt, activity, and an evaluation hint). Decisions may also include `remember` (`{"summary": "...", "cues": ["..."]}`) to promote a durable memory in-turn.
+Initialize one database per character. On incoming turns and scheduled heartbeats, invoke `scripts.golem_loop.wake_character(db_path, decide, event=optional_event)` (or pass `split_cache=True` for KV-cached hosts to receive `{prefix_hash, static_prefix, dynamic_turn}`). `decide(request)` must run the Simulacra cognitive decision process and return the same event ID. The compact request carries computed `emotions`, current bodily cues, motivations, goals, recent events (active 2-hour window), `recalled_memories` (cue-matched durable memories plus relevant older episodes from SQLite), and `maintenance_needs` (hunger, fatigue, sleep debt, activity, and an evaluation hint). Decisions may also include `remember` (`{"summary": "...", "cues": ["..."]}`) to promote a durable memory in-turn.
 
 Maintenance handoff:
 
@@ -51,13 +51,17 @@ The host owns any scheduler/heartbeat. A plan only runs when `wake_character` or
 
 ## Time and calibration
 
-Loop time is timezone-aware elapsed wall-clock time between persisted event timestamps. Standalone ticks accept `elapsed_ms` or legacy `elapsed_minutes`. Body rates use simulated hours, and one Golem tick applies at most 24 hours of hunger/fatigue/sleep-debt progression to bound restart gaps. Defaults: hunger +4/hour awake and +2/hour asleep; fatigue +0.8/hour awake plus +0.04/hour per exertion point, recovery 2/hour resting and 5/hour sleeping; sleep debt +2.5/hour awake, +0.5/hour resting, and recovery 12/hour sleeping. Meals subtract the supplied 0–100 `food_intake` score. A wake stretch that pushes the fatigue load past `exhaustion_onset_load` (default 45) registers as exhaustion, so a full day without sleep already counts. Cards may override these defaults under `physiology_calibration`.
+Loop time is timezone-aware elapsed wall-clock time between persisted event timestamps; events earlier than the last processed tick are rejected, and equal timestamps advance with zero elapsed. Standalone ticks accept `elapsed_ms` (omit it for an immediate appraisal with zero elapsed time). Body rates use simulated hours, and one Golem tick applies at most 24 hours (`max_elapsed_hours_per_tick`) of hunger/fatigue/sleep-debt progression to bound restart gaps — while emotion and appraisal decay, pleasure, recovery countdowns, and sleep-cycle tracking use the full uncapped elapsed time, so long absences charge at most a day of physiological wear but fully fade lingering feelings. Defaults: hunger +4/hour awake and +2/hour asleep; fatigue +0.8/hour awake plus +0.04/hour per exertion point, recovery 2/hour resting and 5/hour sleeping; sleep debt +2.5/hour awake, +0.5/hour resting, and recovery 12/hour sleeping. Meals subtract the supplied 0–100 `food_intake` score. A wake stretch that pushes the fatigue load past `exhaustion_onset_load` (default 45) registers as exhaustion, so a full day without sleep already counts. Cards may override these defaults under `physiology_calibration`.
 
 Time is advanced by the loop once per persisted event. Post-decision appraisal and consequences are applied at that same timestamp and do not advance the event clock again. Do not pass explicit elapsed time into a timestamped loop event.
 
 ## Rendering an intimate scene
 
 The host sets the scene’s `depiction` ceiling and lists the portrayed character IDs in `scene_characters`. Use the effective `app_render` from the prepared turn. For eligible scenes it carries the guide and the permitted depiction. Ordinary scenes continue through the standard expression rules. Drafting hosts use the same card checks and the [adult expression guide](Framework/Mechanics/erotica.md).
+
+## Reply consistency guard
+
+`wake_character` rejects a `reply` that the character would not think, feel, or say: `character_consistency_violation(request, reply)` checks the pending tick's snapshot for `reactive_anti_concession`, `emotion_contradiction`, and `off_page_matrix` (see [scripts/README.md](scripts/README.md#character-replies-and-willingness-to-help)). A rejected reply raises `ValueError` and the event stays pending for a revised draft — deduplicate redelivery by event ID as usual.
 
 ## Example host decision
 
@@ -69,7 +73,7 @@ def decide(request):
     # come from the host environment, not from Golem.
     return {"id": request["event"]["id"]}
 
-result = wake_character(db_path, decide, compact=True)
+result = wake_character(db_path, decide)
 ```
 
 This no-action callback demonstrates transport only. A host must supply the actual cognitive pipeline for autonomous behavior.

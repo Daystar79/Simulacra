@@ -47,10 +47,10 @@ from scripts.golem_loop import initialize_character, wake_character
 initialize_character(db_path, card_path, log=log_path)
 
 # In the host's scheduled handler
-wake_character(db_path, decide, compact=True)
+wake_character(db_path, decide)
 
 # In the host's incoming-message handler
-wake_character(db_path, decide, compact=True, event={
+wake_character(db_path, decide, event={
     "id": message_id, "kind": "incoming", "context": message_text,
 })
 ```
@@ -79,7 +79,7 @@ from scripts.golem_loop import character_database, initialize_profile, wake_char
 initialize_profile("/srv/characters", "talia", "/cards/talia.yaml")
 # On each wake, the host supplies the ID bound to this chat or scheduled job.
 db = character_database("/srv/characters", character_id)
-wake_character(db, decide, event=event, compact=True, character_id=character_id)
+wake_character(db, decide, event=event, character_id=character_id)
 ```
 
 For an existing character, pause its host and use `init --from-db /absolute/path/to/character.sqlite3` in a fresh profile directory to retain pending work and history. The source database is preserved. Existing single-character integrations can continue using `--db`. Golem now resolves relative file arguments from the caller's working directory. Use absolute paths for jobs that previously relied on checkout-relative paths. [Muse setup and import](Muse.AI/INSTALLATION.md)
@@ -88,7 +88,7 @@ For an existing character, pause its host and use `init --from-db /absolute/path
 
 Between wakes, run `git pull --ff-only` in the VM's Simulacra checkout on the release branch you follow. Restart any long-running host that imports Golem or caches the pipeline. A fresh process on each cron invocation loads the updated files on its next wake. Resume with the existing database, card, and log paths.
 
-For a host running a copied installation, the release checkout supplies an in-place updater with a preview. The integration guide also covers refreshing learned expectations from older runs. [In-place update instructions](scripts/README.md#in-place-updates)
+For a host running a copied installation, the release checkout supplies an in-place updater with a preview. **The updater replaces the entire framework tree** (all of `Framework/`, `scripts/`, and the root specs) while preserving `Characters/`, SQLite databases, host configuration, and custom scripts. It also replaces the runtime API surface, so check the [changelog](CHANGELOG.md) for breaking removals — the current release dropped `elapsed_minutes`, `--history-file`, and `compact=False` — and update host calls before resuming wakes. The integration guide also covers refreshing learned expectations from older runs. [In-place update instructions](scripts/README.md#in-place-updates)
 
 ## Muse.AI
 
@@ -117,6 +117,8 @@ python3 -m venv .venv
 ```
 
 Downstream applications can extend the pipeline through documented module hooks. The project scope describes the contract between Simulacra and its hosts. [Module registry](Framework/modules.yaml) · [Project scope](PROJECT_SCOPE.md) · [Changelog](CHANGELOG.md)
+
+Maintainers should also see [MAINTENANCE.md](MAINTENANCE.md) for an audit of unused and doc-only paths, plus guidance on calibrating behavior and physiology toward more human-like responses.
 
 ## License
 

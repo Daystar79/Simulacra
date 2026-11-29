@@ -13,7 +13,7 @@
 ## Phase 1 — Inspect, do not guess
 
 - Locate the actual Simulacra checkout, Python environment, installed dependencies, character card, durable log, existing history file, SQLite DB, host message handler, and heartbeat/scheduler.
-- Determine whether the host currently calls the standalone CLI, uses `--history-file`, or is already connected to `golem_loop`.
+- Determine whether the host currently calls the standalone CLI or is already connected to `golem_loop`.
 - Check whether it creates a new DB, history, or character state for each message.
 - Identify the exact source of message IDs and timestamps. Check whether time is being forced to zero.
 - Record the current behavior before changing anything. If a required path or API is absent, stop and report it rather than inventing one.
@@ -38,9 +38,9 @@ For multiple characters on one VM, provision a private profile per character. Ro
 - Provision exactly one durable SQLite database per character, with the correct card and optional log.
 - Initialize only when the database does not already exist. For old CLI history, follow the documented `--import-history` migration rather than discarding state.
 - Make the repository importable to the host Python interpreter.
-- Connect incoming messages to `wake_character(db_path, decide, compact=True, event={"id": stable_message_id, "kind": "incoming", "context": message_text})` (or pass `split_cache=True` for hosts using LLM KV/prefix caching to receive `{prefix_hash, static_prefix, dynamic_turn}`).
+- Connect incoming messages to `wake_character(db_path, decide, event={"id": stable_message_id, "kind": "incoming", "context": message_text})` (or pass `split_cache=True` for hosts using LLM KV/prefix caching to receive `{prefix_hash, static_prefix, dynamic_turn}`).
 - Implement `decide(request)` using the supplied emotion values, identity anchor, memory, goals, and Simulacra cognitive pipeline. Return the pending event ID in the decision.
-- Wire a host-owned heartbeat to `wake_character(db_path, decide, compact=True)` (or `split_cache=True`). Configure an explicit idle interval and scheduling cadence.
+- Wire a host-owned heartbeat to `wake_character(db_path, decide)` (or `split_cache=True`). Configure an explicit idle interval and scheduling cadence.
 - Deliver accepted `reply` values only once. Use event IDs to deduplicate outbound messages and tool side effects.
 - Preserve pending work and resume it on reconnect/restart. Avoid competing independent writers to the same character state.
 

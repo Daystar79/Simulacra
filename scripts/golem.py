@@ -153,7 +153,6 @@ def main() -> int:
     parser.add_argument("--slug", default=None, help="Character slug for multi-character cards")
     parser.add_argument("--log", default=None, help="Path to durable *_log.yaml")
     parser.add_argument("--stimulus", help="JSON string or path to stimulus JSON (required for a tick)")
-    parser.add_argument("--history-file", default=None, help="Optional JSON history for state carried between ticks")
     parser.add_argument("--out", default=None, help="Path to write full output JSON (and *_snapshot.json)")
     parser.add_argument("--commit", action="store_true", help="Commit to --log if pressure >= Medium")
     parser.add_argument("--force-commit", action="store_true", help="Force commit to --log")
@@ -170,7 +169,7 @@ def main() -> int:
         memory = json.loads(args.remember.read_text(encoding="utf-8"))
         if not isinstance(memory, dict):
             parser.error("--remember requires a JSON object")
-        if not any((args.card, args.stimulus, args.slug, args.history_file, args.out, args.commit, args.force_commit)):
+        if not any((args.card, args.stimulus, args.slug, args.out, args.commit, args.force_commit)):
             _, saved_memory = update_log(log_path, memory=memory)
             print(json.dumps({"memory_saved": saved_memory}))
             return 0
@@ -183,15 +182,13 @@ def main() -> int:
     stim_path = Path(args.stimulus)
     stimulus = json.loads(stim_path.read_text(encoding="utf-8")) if stim_path.is_file() else json.loads(args.stimulus)
 
-    hist_path = Path(args.history_file) if args.history_file else None
     out_path = Path(args.out) if args.out else None
     snapshot_path = out_path.with_name(out_path.stem + "_snapshot.json") if out_path else None
-    paths = [path.resolve() for path in (Path(args.card), log_path, hist_path, out_path, snapshot_path) if path]
+    paths = [path.resolve() for path in (Path(args.card), log_path, out_path, snapshot_path) if path]
     if len(paths) != len(set(paths)):
-        parser.error("Card, log, history, output, and snapshot paths must be distinct")
-    history = json.loads(hist_path.read_text(encoding="utf-8")) if (hist_path and hist_path.is_file()) else {}
+        parser.error("Card, log, output, and snapshot paths must be distinct")
 
-    result = run_golem(state, stimulus, history=history)
+    result = run_golem(state, stimulus, history={})
 
     if log_path:
         committed, saved_memory = update_log(
@@ -201,9 +198,6 @@ def main() -> int:
             result["golem_meta"]["committed_to_log"] = committed
         if args.remember:
             result["golem_meta"]["memory_saved"] = saved_memory
-
-    if hist_path:
-        replace_text(hist_path, json.dumps(result["next_history"], indent=2))
 
     if out_path and snapshot_path:
         out_path.write_text(json.dumps(result, indent=2), encoding="utf-8")

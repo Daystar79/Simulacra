@@ -20,7 +20,7 @@ class TestPhysiologyFidelity(unittest.TestCase):
         stimulus.setdefault("elapsed_ms", 0)
         if minutes:
             stimulus.pop("elapsed_ms")
-            stimulus["elapsed_minutes"] = minutes
+            stimulus["elapsed_ms"] = minutes * 60_000
         result = golem.run_golem(adult(), stimulus, self.realms, history or {})
         return result["next_history"], result["psychosomatic_snapshot"]["autonomic_state"]
 
@@ -64,7 +64,7 @@ class TestPhysiologyFidelity(unittest.TestCase):
         recovering = dict(settling, orgasm_recovery_minutes_left=8,
                           orgasm_recovery_duration=10)
         for history in (settling, recovering):
-            result = golem.run_golem(peak_state, {"elapsed_minutes": 6},
+            result = golem.run_golem(peak_state, {"elapsed_ms": (6) * 60_000},
                                      self.realms, history)
             history.update(result["next_history"])
         self.assertAlmostEqual(settling["sexual_excitation"], 80 * 2 ** -0.5)
@@ -102,16 +102,16 @@ class TestStressAndEnduranceFidelity(unittest.TestCase):
 
     def test_cortisol_clears_over_roughly_an_hour(self):
         # A strong stressor raises cortisol well above baseline.
-        crisis = {"elapsed_minutes": 20, "threat_level": 80}
+        crisis = {"elapsed_ms": (20) * 60_000, "threat_level": 80}
         peak, _ = self.history(**dict(crisis))
         self.assertGreater(peak["cortisol"], 35)
         # From an identical raised level, an hour of calm closes about three
         # quarters of the gap to the calm target and another 45 minutes
         # halves it again: a 45-minute decay half-life, not the pre-fidelity
         # 20-minute constant.
-        calm_45 = golem.run_golem(self.state, {"elapsed_minutes": 45},
+        calm_45 = golem.run_golem(self.state, {"elapsed_ms": (45) * 60_000},
                                   self.realms, {"cortisol": 60.0})["next_history"]
-        calm_90 = golem.run_golem(self.state, {"elapsed_minutes": 90},
+        calm_90 = golem.run_golem(self.state, {"elapsed_ms": (90) * 60_000},
                                   self.realms, {"cortisol": 60.0})["next_history"]
         self.assertLess(calm_45["cortisol"], 50)
         self.assertLess(calm_90["cortisol"], calm_45["cortisol"])
@@ -124,7 +124,7 @@ class TestStressAndEnduranceFidelity(unittest.TestCase):
         self.assertRaises(ValueError, golem.overlay_log, card, None)
 
     def test_a_full_day_without_sleep_is_exhausting(self):
-        clock = golem.run_golem(self.state, {"elapsed_minutes": 24 * 60}, self.realms, {})
+        clock = golem.run_golem(self.state, {"elapsed_ms": (24 * 60) * 60_000}, self.realms, {})
         day = clock["next_history"]
         body = clock["psychosomatic_snapshot"]["autonomic_state"]
         self.assertGreaterEqual(day["sleep_debt"], 60)
@@ -132,7 +132,7 @@ class TestStressAndEnduranceFidelity(unittest.TestCase):
         # already substantially impairing.
         self.assertGreater(body["exhaustion"], 30)
         # A normal active day leaves exhaustion alone.
-        usual = golem.run_golem(self.state, {"elapsed_minutes": 16 * 60}, self.realms, {})
+        usual = golem.run_golem(self.state, {"elapsed_ms": (16 * 60) * 60_000}, self.realms, {})
         self.assertEqual(usual["psychosomatic_snapshot"]["autonomic_state"]["exhaustion"], 0)
 
     def test_moderate_threat_clips_excitation_below_ceiling(self):

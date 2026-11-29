@@ -27,7 +27,8 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
             for turn, owner in enumerate(("talia", "sophia", "other", "talia")):
                 with self.subTest(owner=owner, turn=turn):
                     def decide(request):
-                        snap = request["tick"]["psychosomatic_snapshot"]
+                        with golem_loop.transaction(Path(tmp) / f"{owner}.sqlite3") as conn:
+                            snap = golem_loop.pending_request(conn)["tick"]["psychosomatic_snapshot"]
                         bias = snap["subconscious_bias"]
                         drives = [d["drive_name"] for d in snap["priority_arbitration"]["competing_drives"]]
                         self.assertEqual("deflect_and_protect_closed_file" in drives, owner == "talia")
@@ -36,7 +37,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
                             self.assertEqual(bias["subconscious_visceral_truth"], "An entry is missing.")
                             self.assertEqual(bias["conscious_rationalization"], "I want an accurate count.")
                         return {"id": request["event"]["id"]}
-                    golem_loop.wake_character(Path(tmp) / f"{owner}.sqlite3", decide, compact=False, event={
+                    golem_loop.wake_character(Path(tmp) / f"{owner}.sqlite3", decide, event={
                         "id": str(turn), "kind": "incoming", "stimulus": {"threat_level": 45}})
 
     def test_lock_releases_after_host_import_error(self):
@@ -79,22 +80,19 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
         gen_tick = golem.run_golem(
             state,
             {"elapsed_ms": 1000, "appraisal": {"interest": 70, "delight": 50}},
-            history=dormant_tick["next_history"],
-        )
+            history=dormant_tick["next_history"])
         sb_gen = gen_tick["psychosomatic_snapshot"]["subconscious_bias"]
         self.assertEqual(sb_gen["bias_state"], "GENERATIVE_ACTIVE")
         self.assertIn("The Ledger", sb_gen["subconscious_visceral_truth"])
         self.assertEqual(
             gen_tick["psychosomatic_snapshot"]["priority_arbitration"]["winning_drive"],
-            "warm_presence_and_intake",
-        )
+            "warm_presence_and_intake")
 
         # 3. Threat activates DEFENSIVE_ACTIVE with character-specific defensive drive
         def_tick = golem.run_golem(
             state,
             {"elapsed_ms": 1000, "threat_level": 45, "appraisal": {"unease": 50}},
-            history=gen_tick["next_history"],
-        )
+            history=gen_tick["next_history"])
         sb_def = def_tick["psychosomatic_snapshot"]["subconscious_bias"]
         self.assertEqual(sb_def["bias_state"], "DEFENSIVE_ACTIVE")
         self.assertEqual(sb_def["defense_posture"], "intellectualize")
@@ -127,8 +125,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
                         }
                     },
                 }),
-                encoding="utf-8",
-            )
+                encoding="utf-8")
             start = datetime(2026, 11, 21, 12, 0, tzinfo=timezone.utc)
             golem_loop.initialize_character(
                 db, card, log=log, character_id="sophia", history_at=start.isoformat()
@@ -156,16 +153,20 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
                     "at": (start + timedelta(minutes=10)).isoformat(),
                     "stimulus": {"caller_or_target": "Robert"},
                     "context": "A tense exchange.",
-                },
-            )
+                })
 
             # Turn 2: 1 day later, emotional_safety has drifted half-way back (60 -> 67) and feeds relational_vectors
             seen = []
+
+            def collect(req):
+                with golem_loop.transaction(db) as conn:
+                    seen.append(golem_loop.pending_request(conn))
+                return {"character_id": "sophia", "id": req["event"]["id"]}
+
             golem_loop.wake_character(
                 db,
-                lambda req: (seen.append(req) or {"character_id": "sophia", "id": req["event"]["id"]}),
+                collect,
                 character_id="sophia",
-                compact=False,
                 event={
                     "character_id": "sophia",
                     "id": "rel-2",
@@ -173,8 +174,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
                     "at": (start + timedelta(days=1, minutes=10)).isoformat(),
                     "stimulus": {"caller_or_target": "Robert"},
                     "context": "Checking in the next day.",
-                },
-            )
+                })
             req = seen[0]
             self.assertEqual(req["relationship_state"]["values"]["emotional_safety"], 67.0)
             vec = req["tick"]["psychosomatic_snapshot"]["relational_vectors"]["Robert"]
@@ -211,8 +211,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
                     "at": (start + timedelta(minutes=5)).isoformat(),
                     "topic": "cooking",
                     "context": "Making stroganoff.",
-                },
-            )
+                })
 
             # Wipe runtime expectations and recalculate from ledger
             with golem_loop.transaction(db) as connection:
@@ -237,8 +236,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
                     "at": (start + timedelta(hours=3)).isoformat(),
                     "expectation_context": {"situation": "kitchen with robert"},
                     "context": "Do you feel like cooking dinner tonight?",
-                },
-            )
+                })
             self.assertIn("cooking", seen[0]["expectations"])
             self.assertEqual(seen[0]["situational_expectations"]["cooking"], {"benefit": 88, "cost": 20})
 
@@ -269,8 +267,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
                     "kind": "incoming",
                     "at": (start + timedelta(minutes=5)).isoformat(),
                     "context": "Let's talk soup.",
-                },
-            )
+                })
 
             seen = []
             golem_loop.wake_character(
@@ -283,8 +280,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
                     "kind": "incoming",
                     "at": (start + timedelta(hours=4)).isoformat(),
                     "context": "Did we put sherry and tarragon in that recipe?",
-                },
-            )
+                })
             learned = seen[0].get("learned", [])
             self.assertEqual(len(learned), 1)
             self.assertEqual(learned[0]["topic"], "sherry, white pepper, tarragon")

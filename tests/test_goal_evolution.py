@@ -25,13 +25,14 @@ class TestGoalEvolution(unittest.TestCase):
         requests = []
 
         def decide(request):
-            requests.append(request)
+            with loop.transaction(self.db) as conn:
+                requests.append(loop.pending_request(conn))
             decision = {"id": event_id, **kwargs}
             if changes is not None:
                 decision["goal_events"] = changes
             return decision
 
-        loop.wake_character(self.db, decide, compact=False, event={"id": event_id, "kind": "world"})
+        loop.wake_character(self.db, decide, event={"id": event_id, "kind": "world"})
         return requests[0]
 
     def test_choices_and_goals_carry_across_wakes_and_log_commit(self):

@@ -37,11 +37,9 @@ phase_1_yellow:
     max_history_entries: 3
   reference_file_unload:
     standard: "Load formatting_rules.md, stubs, and full reference guidelines."
-    rule: "Unload formatting_rules.md, load_protocol.md, and all stubs (psyche_framework.md, etc.). Rely exclusively on the concise Framework/rules_index.yaml for style and cleanup."
+    rule: "Unload formatting_rules.md and all stub/reference files. Rely exclusively on the concise Framework/rules_index.yaml for style and cleanup."
     unload:
       - Framework/formatting_rules.md
-      - load_protocol.md
-      - Framework/psyche_framework.md
     keep:
       - Framework/rules_index.yaml
 

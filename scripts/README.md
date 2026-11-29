@@ -36,7 +36,9 @@ python3 scripts/run.py deploy --update /path/to/installed/Simulacra --check
 python3 scripts/run.py deploy --update /path/to/installed/Simulacra
 ```
 
-The preview lists the framework documents and runtime scripts that will be replaced, including local edits at those paths. The updater leaves the entire `Characters/` tree, SQLite files, host configuration, and custom scripts in place. You can repeat it after an interruption. Before resuming wakes, run `python3 scripts/run.py validate` in the installed directory and restart any host process that keeps Python modules or framework instructions in memory.
+The preview lists the framework documents and runtime scripts that will be replaced, including local edits at those paths. **The update replaces the entire framework tree** — every shipped document under `Framework/`, all of `scripts/`, and the root specs — so check the preview for local edits you want to preserve. The updater leaves the entire `Characters/` tree, SQLite files, host configuration, and custom scripts in place. You can repeat it after an interruption. Before resuming wakes, run `python3 scripts/run.py validate` in the installed directory and restart any host process that keeps Python modules or framework instructions in memory.
+
+Because a full-framework replacement also replaces the runtime API surface, check [CHANGELOG.md](../CHANGELOG.md) for breaking removals before resuming. The current release removed the `elapsed_minutes` stimulus field, the standalone `golem --history-file` flag, and `wake_character(..., compact=False)` — hosts using any of these must update their calls before the next wake.
 
 To apply the revised risk/reward calculation to an existing character's past outcomes, run this once with that character's existing database path. The calculation uses the stored outcomes and refreshes expectations on any pending request.
 
@@ -154,7 +156,7 @@ interpretation in [benchmarks/RESULTS.md](../benchmarks/RESULTS.md).
 
 ## Golem memory and conversation
 
-For each tick, pass the existing `--log` for durable memory and reuse `--history-file` for carried state. Put both files in persistent project storage. The optional stimulus fields can be used together:
+For each tick, pass the existing `--log` for durable memory. Put it in persistent project storage. The optional stimulus fields can be used together:
 
 ```json
 {
@@ -182,7 +184,7 @@ To save a selected memory after approval without advancing the scene clock, run 
 
 Cue matching ignores case and surrounding whitespace. Repeating the same approved record is safe and reports `memory_saved: false`. Reusing an ID with different contents is an error. Memory is available on subsequent ticks. See [the cognitive pipeline](../Framework/CognitivePipeline.md#memory-pushback-and-curiosity) for renderer guidance.
 
-For an always-on host, serialize ticks per character and pass a timezone-aware `event_at` on each event with the same persistent `--history-file`. For example, use `"event_at": "2026-11-19T05:49:00Z"` in place of `elapsed_ms`. Golem computes elapsed time from the last successful tick, even across process restarts. The first timestamp establishes a baseline at zero elapsed. Earlier timestamps are rejected, and events with equal timestamps advance the sequence with zero elapsed. Once a history file is timestamped, subsequent ticks using it require `event_at`.
+For an always-on host, use the persistent loop below: it serializes ticks per character in SQLite and computes elapsed time from a timezone-aware `event_at` on each event, for example `"event_at": "2026-11-19T05:49:00Z"` in place of `elapsed_ms`. Golem computes elapsed time from the last successful tick, even across process restarts. The first timestamp establishes a baseline at zero elapsed. Earlier timestamps are rejected, and events with equal timestamps advance the sequence with zero elapsed. Once a timestamped history exists, subsequent events using it require `event_at`.
 
 The host owns event scheduling, ordering events that share a timestamp, and deduplication. It can wait for an incoming turn or schedule an idle tick when a state change should be rendered before the next turn. Elapsed time is applied at the next event.
 
@@ -199,10 +201,10 @@ from scripts.golem_loop import initialize_character, wake_character
 initialize_character(db_path, card_path, log=log_path, idle_seconds=3600)
 
 # In the host's scheduled handler
-wake_character(db_path, decide, compact=True)
+wake_character(db_path, decide)
 
 # In the host's incoming-message handler
-wake_character(db_path, decide, compact=True, event={
+wake_character(db_path, decide, event={
     "id": message_id, "kind": "incoming", "context": message_text,
 })
 ```
@@ -232,6 +234,8 @@ When deciding whether to pursue a topic again, consider what the character gaine
 The host can pass `{"conversation":{"willing_to_help":false}}` in a request's stimulus when the character would decline. Golem returns a `decline` intent even at low pressure. Supply this appraisal only for a request the character has considered. Willingness can arise from affection, obligation, generosity, or the mood of the moment.
 
 Return the host-rendered dialogue in the decision's optional `reply` field. Omit it for silence. Before delivery, `wake_character` checks the reply against the active character's descriptive card fields. Eight consecutive matching words, ignoring case and punctuation, flag the source field and leave the event pending for a revised draft. Hosts can call `copied_card_field(card, reply)` during drafting to get the field name and revise just the spoken line. Publish the accepted `reply` from the resolved event. Keep internal actions, memories, and decision notes in their existing fields. For profile-like paraphrases, use the scene-level rendering check in the cognitive pipeline.
+
+The loop also pushes back on replies the character would not think, feel, or say, using the pending tick's live psychosomatic snapshot. `character_consistency_violation(request, reply)` returns a rule id — or `None` — for three hard checks: `reactive_anti_concession` (no calm concession at stress/arousal ≥ 40 or in the reactive regime), `emotion_contradiction` (no asserted joy while sadness, fear, or alarm dominates at ≥ 70, or the reverse), and `off_page_matrix` (no framework terminology in rendered dialogue). A violating reply raises `ValueError`, leaves the event pending for a revised draft, and does not advance the clock; hosts can call `character_consistency_violation(request, reply)` during drafting, the same way as `copied_card_field`.
 
 On incoming turns, put the speaker's words and observable action in `event.context`. Put a private scene association in the optional text field `event.host_notes`. For example, a visitor might say “I used to live near here,” while the host privately recalls that the character's brother left town. In `decide(request)`, use `request["reply_guidance"]` when drafting the response. It asks the host to decide what the character believes and how much they want this listener to know. The brother might come to mind every time the character sees this visitor, even if his name never comes up between them.
 
@@ -341,7 +345,7 @@ On any wake the character may include a free-text dialect preference in its deci
 
 For a normal turn call `golem loop --db DB prepare --event -` with event JSON on stdin, or `prepare` alone for a scheduled wake. A pending result contains `request.emotions` with the already computed emotion intensities, plus the event, identity, current cues and decision context. Resolve the returned event ID with `resolve --receipt -` and decision JSON on stdin. The receipt contains the accepted reply when present. Serialise host decisions per character and deduplicate delivery by event ID, including on retries. If another event comes first, finish it and retry the original event. Use the screened Python API for incoming messages on deletion-enabled runtimes.
 
-Python callbacks receive the same view by default: `wake_character(..., compact=True)` is the default, since the projection is what a host prompt needs. Existing callbacks that read `request["tick"]` can pass `compact=False` to keep the full request. The SQLite record and diagnostic `pending` command retain the complete tick. [Muse host example](../Muse.AI/SKILL.md#prepare-and-resolve-one-turn)
+Python callbacks always receive the compact view: the projection a host prompt needs. The SQLite record and diagnostic `pending` command retain the complete tick, including `request["tick"]` for inspection. [Muse host example](../Muse.AI/SKILL.md#prepare-and-resolve-one-turn)
 
 The host receives `current_cues` from the live regional `somatic_map`. For example, `{"somatic_map":{"left_temple":{"pressure":85},"right_fingertip":{"tingling":95}}}` in the stimulus localizes both sensations across realms. A zero clears that sensation at that location for the turn. Character cue exclusions apply to either the sensation name or its full cue, such as `tingling (right fingertip)`. A quiet turn can have an empty cue list.
 

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Removed
+
+- Deleted dead documentation and assets: `Characters/Relationships.canvas` (orphaned Obsidian graph of a deleted draft cast), `Framework/source_changes.md` (stub with a broken link), `Framework/psyche_framework.md` (superseded stub), and `Muse.AI/rendering-regressions.md` (orphan). References were removed from `deploy_framework.py`, the drafting docs, and the test suite.
+- Removed legacy compatibility surfaces: the `elapsed_minutes` stimulus field (use `elapsed_ms`, or omit it for zero elapsed), the standalone `golem --history-file` CLI flag (carried state belongs to the persistent loop), and the `compact=False` parameter of `wake_character` (callbacks always receive the compact decision context; the full saved request remains available via the `pending` command and SQLite). Database-internal migrations for older SQLite files are unchanged.
+
+### Added
+
+- Character-consistency guard on rendered replies. `wake_character` now rejects a `reply` that contradicts the pending tick's live psychosomatic snapshot — calm concession under acute pressure (`reactive_anti_concession`), an asserted emotion opposing the dominant feeling at ≥ 70 (`emotion_contradiction`), or leaked framework terminology (`off_page_matrix`). A violating reply raises `ValueError` and leaves the event pending for a revised draft without advancing the clock. Hosts can pre-check drafts with `golem_loop.character_consistency_violation(request, reply)`, mirroring `copied_card_field`.
+
 ### Changed
 
 - Failed turns leave the durable YAML log untouched. Accepted memory batches mirror after SQLite commits and can be retried after an interrupted write. Cue-free turns skip the stored-memory lookup.

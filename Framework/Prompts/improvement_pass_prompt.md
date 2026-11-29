@@ -43,13 +43,12 @@ Do **not** produce findings or fixes until every file below is read for the targ
 5. `Framework/formatting_rules.md` — especially §8 scene transitions
 6. `Framework/Prose_Script.md`
 7. `Framework/Continuity_Ledger.md` — active band row
-8. `Framework/source_changes.md` — first ~100 lines (recent locks)
-9. On-scene character cards in the `Characters/` directory for the target band
+8. On-scene character cards in the `Characters/` directory for the target band
 
 ### Load when band touches
 
 - `Framework/Rite_Reference.md` — rites, rank, vestments, training, drugs
-- `Framework/psyche_framework.md` + `Framework/Psychology/` — behavior only; **never** nomenclature on page
+- `Framework/Psychology/` — behavior only; **never** nomenclature on page
 
 ### On-page prose (target band only)
 
@@ -199,9 +198,8 @@ Apply these targeted corrections only. Do not broaden into a prose rewrite.
 [repeat per fix]
 
 ## Post-application
-1. Log in `Framework/source_changes.md`
-2. Delete this correction file
-3. Run `Build/build.sh` (or appropriate build script)
+1. Delete this correction file
+2. Run `Build/build.sh` (or appropriate build script)
 ```
 
 ---

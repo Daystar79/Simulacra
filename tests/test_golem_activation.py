@@ -83,7 +83,7 @@ class TestGolemActivation(unittest.TestCase):
             "orgasm_threshold": 90, "orgasm_recovery_minutes": 4}}, None)
 
         def tick(history, minutes=0, **stimulus):
-            result = golem.run_golem(state, {"elapsed_minutes": minutes, **stimulus}, realms, history)
+            result = golem.run_golem(state, {"elapsed_ms": (minutes) * 60_000, **stimulus}, realms, history)
             return result["next_history"], result["psychosomatic_snapshot"]["autonomic_state"]
 
         history, before = tick({}, sexual_pleasure=89, physical_pleasure=100, sexual_arousal=60)
@@ -128,7 +128,7 @@ class TestGolemActivation(unittest.TestCase):
         def tick(sex, **card):
             state, _ = golem.overlay_log(
                 {"age": 30, "canon_adult": True, "biological_sex": sex, **card}, None)
-            return golem.run_golem(state, {"elapsed_minutes": 12, "threat_level": 55,
+            return golem.run_golem(state, {"elapsed_ms": (12) * 60_000, "threat_level": 55,
                                           "appraisal": {"attraction": 45}}, realms, {})
 
         female = tick("female")
@@ -169,7 +169,7 @@ class TestGolemActivation(unittest.TestCase):
                 self.assertEqual(sites, set(regions).intersection(golem.GENITAL_RESPONSE_SITES))
                 self.assertEqual(regions["pelvis"]["arousal"], body["sexual_arousal"])
                 self.assertTrue({"pelvic_floor", "perineum", "lower_abdomen", "inner_thigh", "nipple"} <= regions.keys())
-                quiet = golem.run_golem(state, {"elapsed_minutes": 180}, realms, stimulated["next_history"])
+                quiet = golem.run_golem(state, {"elapsed_ms": (180) * 60_000}, realms, stimulated["next_history"])
                 cooled = quiet["psychosomatic_snapshot"]["autonomic_state"]["somatic_map"]
                 self.assertTrue((sites | {"pelvis", "perineum", "nipple"}).isdisjoint(cooled))
         with self.assertRaisesRegex(ValueError, "arousal_regions"):
@@ -206,7 +206,7 @@ class TestGolemActivation(unittest.TestCase):
             for age, confirmed in ((16, True), (32, False), (32, True)):
                 state, _ = golem.overlay_log({"age": age, "canon_adult": confirmed,
                                               "biological_sex": sex}, None)
-                stressed = golem.run_golem(state, {"elapsed_minutes": 15, "threat_level": 70,
+                stressed = golem.run_golem(state, {"elapsed_ms": (15) * 60_000, "threat_level": 70,
                                                    "appraisal": {"attraction": 90}}, realms, {})
                 body = stressed["psychosomatic_snapshot"]["autonomic_state"]
                 self.assertEqual(body["sexual_arousal"] > 0, age >= 18 and confirmed)
@@ -221,7 +221,7 @@ class TestGolemActivation(unittest.TestCase):
         realms = yaml.safe_load(golem.REALM_DATA_PATH.read_text())
         state, _ = golem.overlay_log({"age": 32, "biological_sex": "female"}, None)
         def tick(minutes, threat, history):
-            return golem.run_golem(state, {"elapsed_minutes": minutes, "threat_level": threat},
+            return golem.run_golem(state, {"elapsed_ms": (minutes) * 60_000, "threat_level": threat},
                                    realms, history)
         first = tick(0, 80, {})
         tense = tick(8, 80, first["next_history"])
@@ -235,7 +235,7 @@ class TestGolemActivation(unittest.TestCase):
         split = tick(4, 80, first_half["next_history"])
         self.assertAlmostEqual(split["next_history"]["cortisol"], tense["next_history"]["cortisol"])
         for feeling in ("vulnerability", "protectiveness"):
-            response = golem.run_golem(state, {"elapsed_minutes": 0, "threat_level": 0,
+            response = golem.run_golem(state, {"elapsed_ms": (0) * 60_000, "threat_level": 0,
                                               "emotions": {feeling: 90}}, realms, {})
             baseline = tick(0, 0, {})
             self.assertGreater(response["next_history"]["arousal"], baseline["next_history"]["arousal"])
@@ -246,7 +246,7 @@ class TestGolemActivation(unittest.TestCase):
         realms = yaml.safe_load(golem.REALM_DATA_PATH.read_text())
         state["relational_baselines"] = {"friend": {"emotional_safety": 90}, "stranger": {"emotional_safety": 10}}
         snapshots = [
-            golem.run_golem(state, {"elapsed_minutes": 0, "threat_level": 0, "caller_or_target": who,
+            golem.run_golem(state, {"elapsed_ms": (0) * 60_000, "threat_level": 0, "caller_or_target": who,
                                     "appraisal": {"delight": 80}}, realms, {})["psychosomatic_snapshot"]
             for who in ("friend", "stranger")
         ]
@@ -265,7 +265,7 @@ class TestGolemActivation(unittest.TestCase):
         state["relational_baselines"] = {"caller": {"attraction_emotional": 72, "attraction_physical": 48}}
         first = golem.run_golem(state, {"elapsed_ms": 0, "caller_or_target": "caller",
                                         "appraisal": {"attraction": 80}}, realms, {})
-        idle = golem.run_golem(state, {"elapsed_minutes": 24 * 60, "caller_or_target": "caller"},
+        idle = golem.run_golem(state, {"elapsed_ms": (24 * 60) * 60_000, "caller_or_target": "caller"},
                                realms, first["next_history"])
         vectors = idle["psychosomatic_snapshot"]["relational_vectors"]["caller"]
         self.assertEqual((vectors["attraction_emotional"], vectors["attraction_physical"]), (72, 48))
@@ -274,23 +274,23 @@ class TestGolemActivation(unittest.TestCase):
     def test_calibrated_elapsed_time_and_sleep_recovery(self):
         realms = yaml.safe_load(golem.REALM_DATA_PATH.read_text())
         state, _ = golem.overlay_log({"name": "Rowan"}, None)
-        one_hour = golem.run_golem(state, {"elapsed_minutes": 60}, realms, {})["next_history"]
+        one_hour = golem.run_golem(state, {"elapsed_ms": (60) * 60_000}, realms, {})["next_history"]
         self.assertAlmostEqual(one_hour["hunger"], 4)
         self.assertAlmostEqual(one_hour["last_fatigue"], 15.8)
-        eight_hours = golem.run_golem(state, {"elapsed_minutes": 480}, realms, {})["next_history"]
+        eight_hours = golem.run_golem(state, {"elapsed_ms": (480) * 60_000}, realms, {})["next_history"]
         self.assertAlmostEqual(eight_hours["hunger"], 32)
-        one_day = golem.run_golem(state, {"elapsed_minutes": 24 * 60}, realms, {})["next_history"]
+        one_day = golem.run_golem(state, {"elapsed_ms": (24 * 60) * 60_000}, realms, {})["next_history"]
         self.assertAlmostEqual(one_day["hunger"], 96)
-        working = golem.run_golem(state, {"elapsed_minutes": 8 * 60, "exertion": 50}, realms, {})["next_history"]
+        working = golem.run_golem(state, {"elapsed_ms": (8 * 60) * 60_000, "exertion": 50}, realms, {})["next_history"]
         self.assertAlmostEqual(working["last_fatigue"], 37.4)
         # Sleep debt accrues at the fidelity default of 2.5/hour awake.
         self.assertAlmostEqual(working["sleep_debt"], 20)
-        slept = golem.run_golem(state, {"elapsed_minutes": 480, "activity": "sleeping"}, realms,
+        slept = golem.run_golem(state, {"elapsed_ms": (480) * 60_000, "activity": "sleeping"}, realms,
                                 {"last_fatigue": 40, "sleep_debt": 40})["next_history"]
         self.assertEqual(slept["last_fatigue"], 0)
         self.assertEqual(slept["sleep_debt"], 0)
         self.assertEqual(slept["hunger"], 16)
-        multi_day = golem.run_golem(state, {"elapsed_minutes": 5 * 24 * 60}, realms, {})["next_history"]
+        multi_day = golem.run_golem(state, {"elapsed_ms": (5 * 24 * 60) * 60_000}, realms, {})["next_history"]
         self.assertEqual(multi_day["hunger"], 96)  # One tick is capped at 24 simulated hours.
 
     def test_65_turns_through_the_host_loop(self):
@@ -303,14 +303,15 @@ class TestGolemActivation(unittest.TestCase):
             snapshots = []
 
             def decide(request):
-                snapshots.append(request["tick"]["psychosomatic_snapshot"]["autonomic_state"])
+                with golem_loop.transaction(db) as conn:
+                    snapshots.append(golem_loop.pending_request(conn)["tick"]["psychosomatic_snapshot"]["autonomic_state"])
                 decision = {"id": request["event"]["id"]}
                 if decision["id"] == "30":
                     decision["appraisal"] = {"interest": 80, "attraction": 70}
                 return decision
 
             for turn in range(65):
-                result = golem_loop.wake_character(db, decide, compact=False, event={
+                result = golem_loop.wake_character(db, decide, event={
                     "id": str(turn), "kind": "incoming",
                     "at": (start + timedelta(minutes=turn)).isoformat(),
                     "stimulus": {"activity": "sleeping" if turn < 10 else "awake",
@@ -347,7 +348,7 @@ class TestGolemActivation(unittest.TestCase):
                 level = tick["next_history"]["sexual_arousal"]
                 self.assertEqual(level > 0, attraction > 0)
                 self.assertNotIn("conversation_intent", tick)
-                later = golem.run_golem(state, {"elapsed_minutes": 12}, realms, tick["next_history"])
+                later = golem.run_golem(state, {"elapsed_ms": (12) * 60_000}, realms, tick["next_history"])
                 self.assertAlmostEqual(later["next_history"]["sexual_arousal"], level / 2)
 
     def test_lingering_response_uses_scene_time_and_jarring_events_cut_carryover(self):
@@ -356,7 +357,7 @@ class TestGolemActivation(unittest.TestCase):
         state, _ = golem.overlay_log(card, None)
 
         def tick(minutes, history, **stimulus):
-            return golem.run_golem(state, {"elapsed_minutes": minutes, **stimulus}, realms, history)
+            return golem.run_golem(state, {"elapsed_ms": (minutes) * 60_000, **stimulus}, realms, history)
 
         initial = tick(0, {}, sexual_arousal=80)["next_history"]
         quiet = tick(5, initial, caller_or_target="another person")
@@ -408,7 +409,7 @@ class TestGolemActivation(unittest.TestCase):
             state, _ = golem.overlay_log(card, None)
             history = {}
             for minutes in (50, 25):
-                tick = golem.run_golem(state, {"elapsed_minutes": minutes, "activity": "sleeping"},
+                tick = golem.run_golem(state, {"elapsed_ms": (minutes) * 60_000, "activity": "sleeping"},
                                        realms, history)
                 history = tick["next_history"]
             eligible = adult and age is not None and age >= 18
@@ -418,7 +419,7 @@ class TestGolemActivation(unittest.TestCase):
             self.assertNotIn("conversation_intent", tick)
             bond = tick["psychosomatic_snapshot"]["relational_vectors"]["caller"]
             self.assertEqual((bond["attraction_physical"], bond["attraction_emotional"]), (0, 0))
-            woke = golem.run_golem(state, {"elapsed_minutes": 12, "activity": "awake"}, realms, history)
+            woke = golem.run_golem(state, {"elapsed_ms": (12) * 60_000, "activity": "awake"}, realms, history)
             self.assertEqual(woke["next_history"]["minutes_asleep"], 0)
             self.assertAlmostEqual(woke["next_history"]["sexual_arousal"], history["sexual_arousal"] / 2)
 
@@ -427,7 +428,7 @@ class TestGolemActivation(unittest.TestCase):
         for age, confirmed, expected in [(30, True, 25), (17, True, 0), (30, False, 0)]:
             with self.subTest(age=age, confirmed=confirmed):
                 state, _ = golem.overlay_log({"age": age, "canon_adult": confirmed, "sexual_drive_baseline": 0}, None)
-                tick = golem.run_golem(state, {"elapsed_minutes": 12}, realms, {"sexual_arousal": 50})
+                tick = golem.run_golem(state, {"elapsed_ms": (12) * 60_000}, realms, {"sexual_arousal": 50})
                 self.assertEqual(tick["next_history"]["sexual_arousal"], expected)
                 self.assertEqual(tick["psychosomatic_snapshot"]["autonomic_state"]["sexual_arousal"], expected)
 
@@ -438,8 +439,7 @@ class TestGolemActivation(unittest.TestCase):
             state,
             {"elapsed_ms": 0, "threat_level": 10, "social_pressure": 20, "exertion": 100, "appraisal": {"interest": 90}},
             realms,
-            {},
-        )
+            {})
         auto = tick["psychosomatic_snapshot"]["autonomic_state"]
         self.assertGreaterEqual(auto["arousal"], 75)
         self.assertLess(auto["stress"], 70)

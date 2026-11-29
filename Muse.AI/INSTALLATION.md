@@ -45,7 +45,7 @@ Pass `--split-cache` to `prepare` if your host uses LLM KV/prefix caching; it re
 
 Have the messaging adapter call `prepare --event -` (optionally with `--split-cache`) with the stable transport ID and message as event JSON on stdin. Feed the returned decision context to Simulacra once. Resolve its decision with `resolve --receipt -` and deliver the accepted reply, deduplicated by character and event ID. Follow the same guide for retries and earlier pending work. Replace any older per-message job instructions that request a full tick, separate snapshot files, or a written emotional rationale.
 
-For a Python adapter, use `wake_character(db, decide, event=incoming, character_id=character_id, compact=True)` (or `split_cache=True` for KV-cached hosts). Preserve the host's boundary screening and trusted actor ID. Runtimes with registered owned files require the screened Python adapter for incoming events.
+For a Python adapter, use `wake_character(db, decide, event=incoming, character_id=character_id)` (or `split_cache=True` for KV-cached hosts). Preserve the host's boundary screening and trusted actor ID. Runtimes with registered owned files require the screened Python adapter for incoming events.
 
 ## 5. VM replacement recovery
 

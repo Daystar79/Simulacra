@@ -28,7 +28,7 @@ class TestRelationshipMemory(unittest.TestCase):
             if change:
                 decision["experience"] = {"relationship_change": change}
             return decision
-        loop.wake_character(db or self.db, decide, compact=True, actor_id=speaker,
+        loop.wake_character(db or self.db, decide, actor_id=speaker,
                             event={"id": event_id, "kind": "incoming"})
         return seen
 

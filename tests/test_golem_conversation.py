@@ -1,4 +1,4 @@
-"""Regression tests for memory and conversational intent at the Golem CLI."""
+"""Regression tests for memory and conversational intent at the Golem runtime."""
 
 import json
 import subprocess
@@ -10,6 +10,9 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import golem  # noqa: E402
 
 
 class TestGolemConversation(unittest.TestCase):
@@ -19,14 +22,21 @@ class TestGolemConversation(unittest.TestCase):
         self.directory = Path(directory.name)
         self.log = self.directory / "log.yaml"
         self.log.write_text("revision: 1\nmemories: {detailed: [], footnote: []}\nhistory: []\n")
-        self.history = self.directory / "history.json"
+        self.history = {}
 
-    def tick(self, stimulus, *args):
+    def tick(self, stimulus):
+        card = golem.load_character(ROOT / "Characters/_template.yaml", None)
+        state, _ = golem.overlay_log(card, self.log)
+        result = golem.run_golem(state, stimulus, history=self.history)
+        self.history = result["next_history"]
+        return result
+
+    def cli(self, stimulus, *args):
         result = subprocess.run(
             [
                 sys.executable, "scripts/run.py", "golem",
                 "--card", "Characters/_template.yaml", "--log", str(self.log),
-                "--history-file", str(self.history), "--stimulus", json.dumps(stimulus), *args,
+                "--stimulus", json.dumps(stimulus), *args,
             ],
             cwd=ROOT, check=True, capture_output=True, text=True,
         )
@@ -86,12 +96,11 @@ class TestGolemConversation(unittest.TestCase):
             "summary": "A guest likes unusual rhythms.",
             "reason": "It gave her a way to connect.", "cues": ["Music"],
         }))
-        result = self.tick({}, "--remember", str(memory), "--commit")
+        result = self.cli({}, "--remember", str(memory), "--commit")
         self.assertTrue(result["golem_meta"]["memory_saved"])
         self.assertFalse(result["golem_meta"]["committed_to_log"])
-        self.assertFalse(self.tick({}, "--remember", str(memory))["golem_meta"]["memory_saved"])
+        self.assertFalse(self.cli({}, "--remember", str(memory))["golem_meta"]["memory_saved"])
 
-        self.history.unlink()
         self.assertNotIn("recalled_memories", self.tick({"memory_cues": ["weather"]}))
         recalled = self.tick({"memory_cues": [" music "]})["recalled_memories"]
         self.assertEqual(recalled, [{
@@ -130,8 +139,7 @@ class TestGolemConversation(unittest.TestCase):
         self.assertAlmostEqual(half_hour["next_history"]["appraisal_effects"]["unease"], 40)
         next_day = self.tick({"event_at": "2026-11-20T05:49:00Z"})
         self.assertAlmostEqual(next_day["next_history"]["appraisal_effects"]["interest"], 45)
-        saved = self.history.read_bytes()
-        with self.assertRaises(subprocess.CalledProcessError) as error:
+        saved = dict(self.history)
+        with self.assertRaisesRegex(ValueError, "earlier than the last processed event"):
             self.tick({"event_at": "2026-11-20T05:48:59Z"})
-        self.assertIn("earlier than the last processed event", error.exception.stderr)
-        self.assertEqual(self.history.read_bytes(), saved)
+        self.assertEqual(self.history, saved)

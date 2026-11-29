@@ -29,7 +29,7 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertNotIn("pleasure", request["emotions"])
                 return {"id": request["event"]["id"], "experience": {"stimulus": {"emotions": {"pleasure": 80}}}}
 
-            result = golem_loop.wake_character(db, hear_music, compact=True, event={
+            result = golem_loop.wake_character(db, hear_music, event={
                 "id": "duet", "kind": "incoming", "text": "Fancy playing duets?",
                 "at": now.isoformat()})
             after = result["events"][0]["body_response"]["after"]
@@ -43,7 +43,7 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertIn("savors", request["expression_guidance"])
                 return {"id": request["event"]["id"]}
 
-            golem_loop.wake_character(db, hear_next_bar, compact=True, event={
+            golem_loop.wake_character(db, hear_next_bar, event={
                 "id": "next", "kind": "incoming", "at": (now + timedelta(seconds=10)).isoformat()})
 
     def test_body_reports_both_pleasures_across_host_wakes(self):
@@ -64,7 +64,7 @@ class TestGolemLoop(unittest.TestCase):
 
             event = {"id": "observe", "kind": "incoming", "at": start.isoformat(),
                      "stimulus": {"physical_pleasure": 70}}
-            first = golem_loop.wake_character(db, observe, compact=True, event=event)["events"][0]
+            first = golem_loop.wake_character(db, observe, event=event)["events"][0]
             self.assertEqual(first["body_response"]["after"]["physical_pleasure"], 70)
             self.assertEqual(first["body_response"]["after"]["sexual_pleasure"], 44)
             # Direct stimulation of a private preference raises a modest genital
@@ -78,7 +78,7 @@ class TestGolemLoop(unittest.TestCase):
                 return {"id": "later", "experience": {"stimulus": {"physical_pleasure": 0}}}
 
             later = {"id": "later", "kind": "incoming", "at": (start + timedelta(minutes=2)).isoformat()}
-            last = golem_loop.wake_character(db, clear_sensation, compact=True, event=later)["events"][0]
+            last = golem_loop.wake_character(db, clear_sensation, event=later)["events"][0]
             self.assertEqual(last["body_response"]["after"]["physical_pleasure"], 0)
             self.assertEqual(last["body_response"]["after"]["sexual_pleasure"], 22)
             with golem_loop.transaction(db) as connection:
@@ -98,11 +98,11 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertFalse(request["body"].get("orgasm", False))
                 return {"id": "peak", "experience": {"stimulus": {"sexual_pleasure": 90}}}
 
-            result = golem_loop.wake_character(db, observe, compact=True, event=event)
+            result = golem_loop.wake_character(db, observe, event=event)
             after = result["events"][0]["body_response"]["after"]
             self.assertTrue(after["orgasm"])
             self.assertEqual(after["orgasm_recovery"], 100)
-            golem_loop.wake_character(db, self.fail, compact=True, event=event)
+            golem_loop.wake_character(db, self.fail, event=event)
             with golem_loop.transaction(db) as connection:
                 history = golem_loop.runtime_config(connection)["history"]
                 self.assertEqual(history["last_fatigue"], after["fatigue"])
@@ -111,7 +111,7 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertFalse(request["body"].get("orgasm", False))
                 self.assertEqual(request["body"]["orgasm_recovery"], 80)
                 return {"id": "later"}
-            golem_loop.wake_character(db, later, compact=True, event={
+            golem_loop.wake_character(db, later, event={
                 "id": "later", "kind": "incoming", "at": (start + timedelta(minutes=2)).isoformat()})
 
     def test_depiction_ceiling_uses_cast_cards_and_leaves_body_intact(self):
@@ -133,17 +133,19 @@ class TestGolemLoop(unittest.TestCase):
             for index, (mode, cast, expected) in enumerate(cases):
                 with self.subTest(mode=mode, cast=cast):
                     def decide(request):
+                        with golem_loop.transaction(db) as conn:
+                            full = golem_loop.pending_request(conn)
                         render = request["app_render"]
                         self.assertEqual(render["depiction"], expected)
                         self.assertEqual(request["event"]["depiction"], expected)
                         self.assertEqual("guide" in render, expected != "sfw")
-                        self.assertEqual(golem_loop.decision_context(request)["app_render"], render)
-                        body = request["tick"]["psychosomatic_snapshot"]["autonomic_state"]
+                        self.assertEqual(golem_loop.decision_context(full)["app_render"], render)
+                        body = full["tick"]["psychosomatic_snapshot"]["autonomic_state"]
                         self.assertEqual(body["physical_pleasure"], 40)
                         return {"id": request["event"]["id"]}
                     event = {"id": str(index), "at": now.isoformat(), "kind": "incoming", "depiction": mode,
                              "scene_characters": cast, "stimulus": {"physical_pleasure": 40}}
-                    golem_loop.wake_character(db, decide, compact=False, event=event)
+                    golem_loop.wake_character(db, decide, event=event)
 
     def test_unknown_actor_age_keeps_the_scene_ordinary(self):
         with TemporaryDirectory() as directory:
@@ -154,7 +156,7 @@ class TestGolemLoop(unittest.TestCase):
             def decide(request):
                 self.assertEqual(request["app_render"], {"depiction": "sfw"})
                 return {"id": request["event"]["id"]}
-            golem_loop.wake_character(db, decide, compact=True, event={
+            golem_loop.wake_character(db, decide, event={
                 "id": "scene", "kind": "incoming", "scene_characters": ["rowan"], "depiction": "explicit"})
 
     def test_transport_message_fields_survive_recall_echo_check_and_recent_history(self):
@@ -271,7 +273,7 @@ class TestGolemLoop(unittest.TestCase):
                 return {"id": request["event"]["id"]}
 
             event = {"kind": "incoming", "id": "news", "stimulus": {"appraisal": {"frustration": 84}}}
-            result = golem_loop.wake_character(db, decide, compact=True, event=event)
+            result = golem_loop.wake_character(db, decide, event=event)
             self.assertEqual(seen, [84])
             self.assertNotIn("reply", result["events"][0])
 
@@ -355,8 +357,7 @@ class TestGolemLoop(unittest.TestCase):
             db = Path(directory) / "character.sqlite3"
             args = Namespace(
                 card=golem.ROOT / "Characters" / "_template.yaml", slug=None, log=None,
-                import_history=None, history_at=None, idle_seconds=60,
-            )
+                import_history=None, history_at=None, idle_seconds=60)
             with golem_loop.transaction(db) as connection:
                 golem_loop.setup(connection, args, start)
             with golem_loop.transaction(db) as connection:
@@ -597,7 +598,7 @@ class TestGolemLoop(unittest.TestCase):
                 original = golem_loop.pending_request(connection)
 
             def decide(request):
-                self.assertEqual(request, original)
+                self.assertEqual(request, golem_loop.decision_context(original))
                 return {"id": "attempt", "experience": {"benefit": 75, "cost": 60,
                         "appraisal": {"interest": 80, "unease": 70}},
                         "plans": [{"id": "retry", "topic": "performing", "at": request["at"]}]}
@@ -610,7 +611,7 @@ class TestGolemLoop(unittest.TestCase):
                     return decide(request)
                 return {"id": "retry"}
 
-            golem_loop.wake_character(db, host, compact=False, event=event)
+            golem_loop.wake_character(db, host, event=event)
             self.assertEqual([r["event"]["id"] for r in requests], ["attempt", "retry"])
             estimates = requests[1]["expectations"]["performing"]
             self.assertEqual(estimates, {"benefit": 48.75, "cost": 37.5})
@@ -700,6 +701,56 @@ class TestGolemLoop(unittest.TestCase):
             self.assertIsNone(golem_loop.copied_card_field(
                 golem.load_character(card_path, None), "Put a pin in it until the next train."))
 
+    def test_consistency_guard_pushes_back_on_out_of_character_replies(self):
+        with TemporaryDirectory() as directory:
+            db = Path(directory) / "character.sqlite3"
+            card_path = Path(directory) / "card.yaml"
+            card_path.write_text("name: Rowan\nage: 30\n")
+            golem_loop.initialize_character(db, card_path)
+            threat = {"id": "menace", "kind": "incoming", "stimulus": {"threat_level": 90}}
+            with self.assertRaisesRegex(ValueError, "reactive_anti_concession"):
+                golem_loop.wake_character(db, lambda req: {
+                    "id": "menace", "reply": "You're right, I was wrong. Fair enough.",
+                }, event=threat)
+            with golem_loop.transaction(db) as connection:
+                self.assertIsNotNone(golem_loop.pending_request(connection))
+            outcome = golem_loop.wake_character(db, lambda req: {"id": "menace", "reply": "No. Leave me alone."})
+            self.assertEqual(outcome["events"][0]["reply"], "No. Leave me alone.")
+
+    def test_consistency_guard_rejects_emotion_contradiction_and_system_jargon(self):
+        with TemporaryDirectory() as directory:
+            db = Path(directory) / "character.sqlite3"
+            card_path = Path(directory) / "card.yaml"
+            card_path.write_text("name: Rowan\nage: 30\n")
+            golem_loop.initialize_character(db, card_path)
+            loss = {"id": "bereavement", "kind": "incoming", "stimulus": {"appraisal": {"loss": 90}}}
+            with self.assertRaisesRegex(ValueError, "emotion_contradiction"):
+                golem_loop.wake_character(db, lambda req: {"id": "bereavement", "reply": "I'm overjoyed!"},
+                                         event=loss)
+            with self.assertRaisesRegex(ValueError, "off_page_matrix"):
+                golem_loop.wake_character(db, lambda req: {
+                    "id": "bereavement", "reply": "My polyvagal mode is sympathetic_mobilized.",
+                })
+            outcome = golem_loop.wake_character(db, lambda req: {"id": "bereavement", "reply": "I can't talk about it."})
+            self.assertEqual(outcome["events"][0]["reply"], "I can't talk about it.")
+
+    def test_consistency_guard_accepts_in_character_reply(self):
+        with TemporaryDirectory() as directory:
+            db = Path(directory) / "character.sqlite3"
+            card_path = Path(directory) / "card.yaml"
+            card_path.write_text("name: Rowan\nage: 30\n")
+            now = datetime.now(timezone.utc) - timedelta(minutes=1)
+            golem_loop.initialize_character(db, card_path, history_at=now.isoformat())
+            event = {"id": "chat", "kind": "incoming", "at": now.isoformat(),
+                     "stimulus": {"appraisal": {"interest": 60}}}
+            outcome = golem_loop.wake_character(db, lambda req: {"id": req["event"]["id"], "reply": "Tell me more."},
+                                               event=event)
+            self.assertEqual(outcome["events"][0]["reply"], "Tell me more.")
+            with golem_loop.transaction(db) as connection:
+                row = connection.execute("SELECT request FROM events WHERE id='chat'").fetchone()
+            import json as _json
+            self.assertIsNone(golem_loop.character_consistency_violation(_json.loads(row["request"]), "Tell me more."))
+
     def test_boundary_end_and_repeat_deletion_are_distinct(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -713,8 +764,7 @@ class TestGolemLoop(unittest.TestCase):
             def send(actor, message, screen):
                 return golem_loop.wake_character(
                     db, lambda _: self.fail("Unexpected character tick"),
-                    event={"kind": "incoming", "id": message}, actor_id=actor, screen_abuse=screen,
-                )
+                    event={"kind": "incoming", "id": message}, actor_id=actor, screen_abuse=screen)
 
             def boundary(event, context):
                 self.assertIsNone(context["previous_boundary"])
@@ -824,28 +874,26 @@ class TestGolemLoop(unittest.TestCase):
             seen_requests = []
 
             def decide(req):
-                seen_requests.append(req)
+                with golem_loop.transaction(db) as conn:
+                    seen_requests.append(golem_loop.pending_request(conn))
                 return {"id": req["event"]["id"], "action": "Responds.", "reply": "Noted."}
 
             golem_loop.wake_character(
                 db, decide,
-                compact=False,
-                event={"id": "e1", "kind": "incoming", "at": (start + timedelta(minutes=10)).isoformat(), "text": "Hello"},
-            )
+
+                event={"id": "e1", "kind": "incoming", "at": (start + timedelta(minutes=10)).isoformat(), "text": "Hello"})
             golem_loop.wake_character(
                 db, decide,
-                compact=False,
-                event={"id": "e2", "kind": "incoming", "at": (start + timedelta(hours=1)).isoformat(), "text": "Still here"},
-            )
+
+                event={"id": "e2", "kind": "incoming", "at": (start + timedelta(hours=1)).isoformat(), "text": "Still here"})
             golem_loop.wake_character(
                 db, decide,
-                compact=False,
+
                 event={
                     "id": "e3", "kind": "incoming",
                     "at": (start + timedelta(hours=2, minutes=30)).isoformat(),
                     "text": "Remember the harbor?",
-                },
-            )
+                })
 
             latest = seen_requests[-1]
             self.assertEqual(latest["active_memory_window_seconds"], 7200)
@@ -869,8 +917,7 @@ class TestGolemLoop(unittest.TestCase):
                 "default_somatic_alignment: {focus: 'Realm I'}\n"
                 "cognitive_bias: {name: 'Debt Ledger'}\n"
                 "cognitive_gift: {name: 'Sacred Stewardship'}\n",
-                encoding="utf-8",
-            )
+                encoding="utf-8")
             start = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
             golem_loop.initialize_character(db, card, history_at=start.isoformat())
 
@@ -886,14 +933,12 @@ class TestGolemLoop(unittest.TestCase):
             golem_loop.wake_character(
                 db, decide,
                 event={"id": "day1", "kind": "incoming", "at": (start + timedelta(minutes=10)).isoformat(),
-                       "relationship_target": "alex", "text": "Did you fix the bicycle brake on Elm Street?"},
-            )
+                       "relationship_target": "alex", "text": "Did you fix the bicycle brake on Elm Street?"})
             # Next day, unrelated greeting: recent is empty and no unrelated episode is pulled in.
             golem_loop.wake_character(
                 db, decide,
                 event={"id": "day2", "kind": "incoming", "at": (start + timedelta(days=1)).isoformat(),
-                       "relationship_target": "alex", "text": "Good morning!"},
-            )
+                       "relationship_target": "alex", "text": "Good morning!"})
             self.assertEqual(seen[-1]["recent"], [])
             self.assertNotIn("recalled_memories", seen[-1])
 
@@ -901,8 +946,7 @@ class TestGolemLoop(unittest.TestCase):
             golem_loop.wake_character(
                 db, decide,
                 event={"id": "day3", "kind": "incoming", "at": (start + timedelta(days=2)).isoformat(),
-                       "relationship_target": "alex", "text": "How is the bicycle brake holding up?"},
-            )
+                       "relationship_target": "alex", "text": "How is the bicycle brake holding up?"})
             self.assertEqual(seen[-1]["recent"], [])
             recalled = seen[-1].get("recalled_memories", [])
             self.assertTrue(any(m["id"] == "episode:day1" and m["kind"] == "episode" for m in recalled))
@@ -966,8 +1010,7 @@ class TestGolemLoop(unittest.TestCase):
             card.write_text(
                 "name: Talia\ncall_name: Talia\ncharacter_id: talia\nage: 29\n"
                 "default_somatic_alignment: {focus: 'Realm I'}\n",
-                encoding="utf-8",
-            )
+                encoding="utf-8")
             log.write_text("character_id: talia\n", encoding="utf-8")
             start = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
             golem_loop.initialize_character(db, card, log=log, history_at=start.isoformat())
@@ -992,8 +1035,7 @@ class TestGolemLoop(unittest.TestCase):
             out = golem_loop.wake_character(
                 db, decide,
                 event={"id": "t1", "kind": "incoming", "at": (start + timedelta(minutes=5)).isoformat(),
-                       "text": "I like dark roast espresso."},
-            )
+                       "text": "I like dark roast espresso."})
             self.assertEqual(out["events"][0]["remembered"], ["mem_elena_coffee"])
             self.assertIn("mem_elena_coffee", log.read_text(encoding="utf-8"))
 
@@ -1001,8 +1043,7 @@ class TestGolemLoop(unittest.TestCase):
             golem_loop.wake_character(
                 db, decide,
                 event={"id": "t2", "kind": "incoming", "at": (start + timedelta(days=2)).isoformat(),
-                       "text": "Should I grab coffee?"},
-            )
+                       "text": "Should I grab coffee?"})
             recalled_ids = [m["id"] for m in seen[-1].get("recalled_memories", [])]
             self.assertIn("mem_elena_coffee", recalled_ids)
 
@@ -1013,8 +1054,7 @@ class TestGolemLoop(unittest.TestCase):
             card.write_text(
                 "name: Talia\ncall_name: Talia\ncharacter_id: talia\nage: 29\n"
                 "default_somatic_alignment: {focus: 'Realm I'}\n",
-                encoding="utf-8",
-            )
+                encoding="utf-8")
             start = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
             golem_loop.initialize_character(db, card, history_at=start.isoformat())
 
@@ -1029,17 +1069,14 @@ class TestGolemLoop(unittest.TestCase):
 
             golem_loop.wake_character(
                 db, decide, split_cache=True,
-                event={"id": "s1", "kind": "incoming", "at": (start + timedelta(minutes=5)).isoformat(), "text": "Hi"},
-            )
+                event={"id": "s1", "kind": "incoming", "at": (start + timedelta(minutes=5)).isoformat(), "text": "Hi"})
             golem_loop.wake_character(
                 db, decide, split_cache=True,
                 event={"id": "s2", "kind": "incoming", "at": (start + timedelta(minutes=25)).isoformat(),
-                       "text": "Second turn", "stimulus": {"stress_delta": 30}},
-            )
+                       "text": "Second turn", "stimulus": {"stress_delta": 30}})
             golem_loop.wake_character(
                 db, decide, split_cache=True,
-                event={"id": "s3", "kind": "incoming", "at": (start + timedelta(minutes=40)).isoformat(), "text": "Third"},
-            )
+                event={"id": "s3", "kind": "incoming", "at": (start + timedelta(minutes=40)).isoformat(), "text": "Third"})
 
             # Turns 1 and 2 have different timestamps/body/events, but byte-identical static_prefix and prefix_hash.
             self.assertEqual(splits[0]["prefix_hash"], splits[1]["prefix_hash"])

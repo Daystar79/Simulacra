@@ -54,7 +54,6 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
             core.assert_called_once_with("validate", [])
 
     def test_dynamic_subconscious_bias_and_three_state_bias_transitions(self):
-        realms = golem_loop.load_cached_realm_data()
         sophia_card = {
             "character_id": "sophia",
             "name": "Sophia",
@@ -69,7 +68,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
         state, _ = golem.overlay_log(sophia_card, None)
 
         # 1. Mundane low-stakes turn initializes/stays DORMANT and never leaks Talia's "Account stays closed"
-        dormant_tick = golem.run_golem(state, {"elapsed_ms": 0}, realms, {})
+        dormant_tick = golem.run_golem(state, {"elapsed_ms": 0}, history={})
         sb_dormant = dormant_tick["psychosomatic_snapshot"]["subconscious_bias"]
         self.assertEqual(sb_dormant["bias_state"], "DORMANT")
         self.assertEqual(sb_dormant["active_wound"], "Completeness")
@@ -80,8 +79,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
         gen_tick = golem.run_golem(
             state,
             {"elapsed_ms": 1000, "appraisal": {"interest": 70, "delight": 50}},
-            realms,
-            dormant_tick["next_history"],
+            history=dormant_tick["next_history"],
         )
         sb_gen = gen_tick["psychosomatic_snapshot"]["subconscious_bias"]
         self.assertEqual(sb_gen["bias_state"], "GENERATIVE_ACTIVE")
@@ -95,8 +93,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
         def_tick = golem.run_golem(
             state,
             {"elapsed_ms": 1000, "threat_level": 45, "appraisal": {"unease": 50}},
-            realms,
-            gen_tick["next_history"],
+            history=gen_tick["next_history"],
         )
         sb_def = def_tick["psychosomatic_snapshot"]["subconscious_bias"]
         self.assertEqual(sb_def["bias_state"], "DEFENSIVE_ACTIVE")

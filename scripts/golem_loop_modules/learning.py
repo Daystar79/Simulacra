@@ -14,7 +14,7 @@ if _scripts_dir not in sys.path:
     sys.path.insert(0, _scripts_dir)
 
 from golem_loop_modules import recall
-from golem_loop_modules.projection import message_text, resolve_relationship_target  # noqa: E402
+from golem_loop_modules.projection import memory_cue_text, message_text, resolve_relationship_target  # noqa: E402
 
 RECENT_LIMIT = 12
 
@@ -280,10 +280,7 @@ def recall_stored_memories(connection, event, stimulus=None, limit=8, *, authore
         if isinstance(c, str) and c.strip()
     }
     conv = stim.get("conversation") if isinstance(stim.get("conversation"), dict) else {}
-    haystack = " ".join(
-        str(t) for t in (message_text(event), event.get("context"), event.get("topic"), conv.get("open_topic"))
-        if isinstance(t, str) and t.strip()
-    ).casefold()
+    haystack = memory_cue_text(event, conv)
     if not haystack and not explicit_cues:
         return []
     recall.ensure_schema(connection)

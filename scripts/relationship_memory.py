@@ -41,7 +41,7 @@ def state_at(connection, target, at, baselines):
         days = max(0, (datetime.fromisoformat(at) - datetime.fromisoformat(last)).total_seconds() / 86400)
         for key, rate in entry["drift_per_day"].items():
             value = entry["values"].get(key)
-            baseline = entry.get("baseline", {}).get(key, 50)
+            baseline = entry.get("baseline", {}).get(key, 0)
             if type(value) in (int, float) and type(baseline) in (int, float):
                 step = abs(rate) * days
                 projected = min(baseline, value + step) if value < baseline else max(baseline, value - step)
@@ -66,7 +66,7 @@ def apply_change(connection, change, at, baselines, *, speaker=None):
         if (not isinstance(key, str) or not 1 <= len(key) <= 60 or type(amount) not in (int, float)
                 or (isinstance(amount, float) and not math.isfinite(amount))):
             raise ValueError("relationship dimensions and finite numeric deltas required")
-        prior = values.get(key, entry.get("baseline", {}).get(key, 50))
+        prior = values.get(key, entry.get("baseline", {}).get(key, 0))
         values[key] = round(max(0, min(100, prior + amount)), 2)
     drift = change.get("drift_per_day")
     if drift is not None:

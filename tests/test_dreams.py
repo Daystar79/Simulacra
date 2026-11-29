@@ -81,6 +81,44 @@ class TestDreams(unittest.TestCase):
         later, _ = self.turn("later", 32)
         self.assertNotIn("waking_dream", later[0])
 
+    def test_scheduled_sleep_completes_when_host_returns_only_a_dream(self):
+        self.turn("bed", 0, {"activity": {"op": "start", "kind": "nap", "state": "sleeping",
+                                         "id": "nap", "duration_seconds": 30 * 60}})
+        def decide(req):
+            self.assertEqual(req["activity"]["status"], "due")
+            return {"id": req["event"]["id"], "dream": {"scene": "An empty harbor", "mood": {"wonder": 30}}}
+        loop.wake_character(self.db, decide, max_events=1)
+        with loop.transaction(self.db) as connection:
+            state = loop.runtime_config(connection)["history"]
+            self.assertEqual(state["activity"], "awake")
+            self.assertEqual(state["last_wake_event_id"], "activity:nap:due:1")
+            self.assertEqual(connection.execute("SELECT status FROM activities").fetchone()[0], "completed")
+        after, _ = self.turn("after", 31)
+        self.assertEqual(after[0]["waking_dream"]["mood"], {"wonder": 30})
+
+    def test_missed_wake_is_recovered_without_replaying_resolved_event(self):
+        self.turn("bed", 0, {"activity": {"op": "start", "kind": "nap", "state": "sleeping",
+                                         "id": "nap", "duration_seconds": 30 * 60}})
+        # Reproduce a stored profile from before due sleep auto-completed.
+        original = "activity:nap:due:1"
+        with loop.transaction(self.db) as connection:
+            config = loop.runtime_config(connection)
+            loop.advance(connection, config, self.start + timedelta(minutes=30))
+            connection.execute("UPDATE events SET status='resolved', decision=? WHERE id=?",
+                               (json.dumps({"id": original}), original))
+        seen = []
+        def decide(request):
+            seen.append(request["event"]["id"])
+            return {"id": request["event"]["id"]}
+        loop.wake_character(self.db, decide, max_events=1)
+        self.assertEqual(seen, ["activity:nap:due:2"])
+        with loop.transaction(self.db) as connection:
+            self.assertEqual(loop.runtime_config(connection)["history"]["activity"], "awake")
+            rows = connection.execute("SELECT id, status FROM events WHERE id LIKE 'activity:%' ORDER BY id")
+            self.assertEqual([tuple(row) for row in rows], [(original, "resolved"), (seen[0], "resolved")])
+            activity = connection.execute("SELECT status, end_event_id FROM activities WHERE id='nap'").fetchone()
+            self.assertEqual(tuple(activity), ("completed", seen[0]))
+
     def test_sparse_sleep_and_forgotten_dream(self):
         with self.assertRaisesRegex(ValueError, "sleep opportunity"):
             self.turn("day", 0, {"dream": {"scene": "Impossible while awake"}})

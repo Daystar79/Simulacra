@@ -48,8 +48,8 @@ from golem_logs import (  # noqa: E402
 )
 from golem_time import event_clock, parse_event_time  # noqa: E402
 from golem_somatic import (  # noqa: E402
-    REGION_ZONE, RENDERING_CUES, SOMATIC_ZONES, ZONE_MAP, arousal_sensations,
-    parse_realm_num, select_somatic_cues, somatic_map,
+    REGION_ZONE, SOMATIC_ZONES, ZONE_MAP, arousal_sensations,
+    parse_realm_num, somatic_map,
 )
 from golem_stages.intake import stage_intake  # noqa: E402
 from golem_stages.maintenance import stage_maintenance  # noqa: E402
@@ -63,12 +63,11 @@ from golem_stages.presentation import stage_presentation  # noqa: E402
 def run_golem(
     state: dict[str, Any],
     stimulus: dict[str, Any],
-    realm_data: dict[str, Any],
-    history: dict[str, Any],
+    realm_data: dict[str, Any] | None = None,
+    history: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Orchestrate one deterministic body tick over the shared tick context."""
-    t = SimpleNamespace(state=state, stimulus=stimulus, realm_data=realm_data,
-                        history=history)
+    """Orchestrate a deterministic tick. Older hosts may still pass realm_data."""
+    t = SimpleNamespace(state=state, stimulus=stimulus, history={} if history is None else history)
     stage_intake(t)
     stage_maintenance(t)
     stage_autonomic(t)
@@ -113,6 +112,7 @@ def finalize_tick(t):
         "next_history": {
             "character_id": t.state["character_id"],
             **t.clock_state,
+            **t.wake_clock,
             "release_state": t.release,
             "cortisol": t.cortisol,
             "felt_emotions": t.felt,
@@ -191,7 +191,7 @@ def main() -> int:
         parser.error("Card, log, history, output, and snapshot paths must be distinct")
     history = json.loads(hist_path.read_text(encoding="utf-8")) if (hist_path and hist_path.is_file()) else {}
 
-    result = run_golem(state, stimulus, {}, history)
+    result = run_golem(state, stimulus, history=history)
 
     if log_path:
         committed, saved_memory = update_log(

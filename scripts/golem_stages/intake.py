@@ -16,7 +16,7 @@ if _scripts_dir not in sys.path:
 
 import math
 
-from golem_physiology import APPRAISAL_HALF_LIFE_SECONDS, APPRAISAL_SIGNALS, EMOTIONAL_DISTRESS_HALF_LIFE_MINUTES, PHYSICAL_PAIN_HALF_LIFE_MINUTES, clamp, recover_distress
+from golem_physiology import APPRAISAL_HALF_LIFE_SECONDS, APPRAISAL_HALF_LIVES, APPRAISAL_SIGNALS, FELT_EMOTION_HALF_LIVES, EMOTIONAL_DISTRESS_HALF_LIFE_MINUTES, PHYSICAL_PAIN_HALF_LIFE_MINUTES, clamp, recover_distress
 
 from golem_time import event_clock
 
@@ -49,18 +49,20 @@ def stage_intake(t):
     t.prior_appraisal_effects = t.history.get("appraisal_effects", {})
     # These are immediate appraisals, not enduring relationship measures.
     # Durable attraction/attachment remains in relational_baselines.
-    t.remaining_appraisal = 2 ** (-t.elapsed_ms / (1_000 * APPRAISAL_HALF_LIFE_SECONDS))
+    elapsed_seconds = t.elapsed_ms / 1000
+    t.remaining_appraisal = 2 ** (-elapsed_seconds / APPRAISAL_HALF_LIFE_SECONDS)
     t.appraisal_effects = {
-        t.signal: max(t.appraisal.get(t.signal, 0), t.prior_appraisal_effects.get(t.signal, 0) * t.remaining_appraisal)
-        for t.signal in APPRAISAL_SIGNALS
+        signal: max(t.appraisal.get(signal, 0), t.prior_appraisal_effects.get(signal, 0)
+                    * 2 ** (-elapsed_seconds / APPRAISAL_HALF_LIVES[signal]))
+        for signal in APPRAISAL_SIGNALS
     }
-    # The host can recognize feelings whose meaning depends on the character's interpretation.
     # Keep fractional carryover so that repeated short ticks equal one longer interval.
-    t.felt = {
-        t.name: t.intensity * t.remaining_appraisal
-        for t.name, t.intensity in t.history.get("felt_emotions", {}).items()
-        if t.intensity * t.remaining_appraisal >= 0.5
-    }
+    t.felt = {}
+    for name, intensity in t.history.get("felt_emotions", {}).items():
+        half_life = FELT_EMOTION_HALF_LIVES.get(name, APPRAISAL_HALF_LIFE_SECONDS)
+        remaining = intensity * 2 ** (-elapsed_seconds / half_life)
+        if remaining >= 0.5:
+            t.felt[name] = remaining
     t.updates = t.stimulus.get("emotions", {})
     if not isinstance(t.updates, dict):
         raise ValueError("emotions must map names to intensity scores")

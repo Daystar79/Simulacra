@@ -27,6 +27,11 @@ def message_text(event):
     return ""
 
 
+def memory_cue_text(event, conversation):
+    fields = (message_text(event), event.get("context"), event.get("topic"), conversation.get("open_topic"))
+    return " ".join(text for text in fields if isinstance(text, str) and text.strip()).casefold()
+
+
 def resolve_relationship_target(event, stimulus=None):
     """Extract a relationship target from event.relationship_target or stimulus.caller_or_target."""
     if isinstance(event, dict):
@@ -153,12 +158,12 @@ def expression_guidance(snapshot, medium=None):
         cue = "Consider a held stance, a delayed step, or the effort it takes to sustain eye contact."
     elif telemetry["energy_expenditure"] >= 40 or telemetry["register_shift"] >= 56:
         cue = "Consider where breath interrupts a phrase or effort shifts the speaker’s usual register."
-    elif bond.get("emotional_safety", 50) < 35:
+    elif bond.get("emotional_safety", 0) < 35:
         cue = "Consider preserving distance, looking back to the task, or letting a question go unanswered."
     elif body.get("lingering_arousal"):
         cue = "Residual warmth can stay private while attention returns to the current topic or task."
     elif telemetry["peripheral_perfusion"] >= 62 and bond.get("intimacy", 0) >= 50:
-        cue = "If closeness is welcome in this scene, consider staying within reach or letting eye contact linger."
+        cue = "Consider whether the character feels at ease enough to relax their stance or voice."
     elif telemetry["peripheral_perfusion"] >= 62:
         cue = "Consider whether warmth is felt privately or becomes visible in the scene."
     else:
@@ -166,7 +171,7 @@ def expression_guidance(snapshot, medium=None):
     if medium == "text":
         if body.get("involuntary_response") == "freeze" or telemetry["postural_bracing"] >= 40:
             cue = "In text, pressure might shorten an answer or leave the message unanswered."
-        elif bond.get("emotional_safety", 50) < 35:
+        elif bond.get("emotional_safety", 0) < 35:
             cue = "Keep private details off the page if the character would answer only the practical question."
         else:
             cue = "In text, a specific remembered detail or a second question can carry interest when it fits."
@@ -175,6 +180,8 @@ def expression_guidance(snapshot, medium=None):
             cue = "On a voice call, breath may break a phrase early or shift its pitch."
         else:
             cue = "On a voice call, use a pause, a change of subject, or an unhurried reply if it fits."
+    if not bond.get("emotional_safety"):
+        cue += " Emotional safety is unestablished with this person. Curiosity can support a conversation while private disclosures and intimacy wait for evidence of trust."
     if snapshot.get("affective_state", {}).get("emotions", {}).get("pleasure", 0) >= 40:
         cue += " If enjoyment matters here, let it show in what the character savors or returns to."
     if body.get("physical_pleasure", 0) >= 40:
@@ -191,6 +198,8 @@ def expression_guidance(snapshot, medium=None):
             "could perceive. Decide what the character would say or leave "
             "unsaid. For welcome flirting or affection, let a particular action carry the subtext. "
             "Use a pet name only when established for this speaker and listener. "
+            "Choose any intimate action from the character’s values, commitments and present willingness "
+            "with the specific people involved. Each participant's willingness must be established in the scene. "
             "A bodily response alone establishes neither intent nor consent.")
 
 
@@ -284,12 +293,44 @@ def pending_request(connection):
                 "affect the reply while every identifying detail stays private."
             ),
         }
-        if request.get("relationship_state"):
-            request["reply_guidance"]["relationship"] = (
-                "Consider what this character has learned about this speaker when choosing whether "
-                "to confide, challenge, help, or keep their distance. Weigh it alongside the present "
-                "exchange and the character's own goals."
+        request["reply_guidance"]["relationship"] = (
+            "Use the established kind of bond, including relationship_state.card_context when present, "
+            "and the character's own goals, commitments, and limits. High scores can fit a trusted colleague, "
+            "friend, relative, or partner. Even with someone they trust deeply, the character can leave, "
+            "refuse a request, keep a confidence, or put another obligation first."
+        )
+        if request.get("scene_time", {}).get("previous_contact"):
+            request["reply_guidance"]["continuity"] = (
+                "Use scene_time.previous_contact to judge the pause with this person. "
+                "Reassess what is happening now and how the character would return to the exchange. "
+                "If time has passed during an intimate, vulnerable, or tense exchange, use the current body, "
+                "relationship, and scene to decide whether to acknowledge the pause, check in, or move on."
             )
+        if request.get("relationship_state"):
+            request["reply_guidance"]["relationship_update"] = (
+                "Did something in this exchange give the character a reason to trust this person more or less, "
+                "feel safer or less safe, or change another specific part of the bond? If so, use "
+                "experience.relationship_change.delta for that speaker. Choose a signed change proportional "
+                "to what happened. Leave the scores alone when the exchange supplies no new evidence."
+            )
+    snapshot = request["tick"]["psychosomatic_snapshot"]
+    if snapshot["autonomic_state"].get("activity") != "sleeping" and (request.get("current_goals") or request.get("motivations")):
+        guidance = (
+            "Choose how to spend this turn using current_goals, motivations, incentives, and past progress. "
+            "Weigh competing commitments, the current opportunity, and what the body can do. "
+            "A relationship or request can matter while another obligation takes priority."
+        )
+        if request["event"]["kind"] != "incoming":
+            guidance += (
+                " Take a concrete feasible step on a goal when the opportunity fits. Use action for work done now "
+                "and plans with a scene timestamp for a later step. If resting, waiting, or changing course better "
+                "serves the character, choose that. Private work can proceed with an empty outward response."
+            )
+        request["goal_guidance"] = guidance + (
+            " Use scene_time and the dated evidence to judge whether priorities have changed since earlier events. "
+            "Use goal_events for goal choices and progress. Use motivation_events when experience changes a "
+            "motivation's strength, reason, or status. Base changes on what the character experienced."
+        )
     if "depiction" in request["event"]:
         request["app_render"] = intimacy_render(request, profile)
         request["event"]["depiction"] = request["app_render"]["depiction"]
@@ -346,10 +387,16 @@ def decision_context(request):
         if key in affect:
             context[key] = affect[key]
     for key in ("character_id", "identity_anchor", "dialect", "current_goals", "motivations", "incentives",
-                "recalled_memories", "learned", "activity", "maintenance_needs", "expectations",
+                "goal_guidance", "scene_time", "motivation_evidence", "recalled_memories", "learned", "activity", "maintenance_needs", "expectations",
                 "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations", "relationship_state", "reply_guidance", "expression_guidance", "app_render"):
         if request.get(key):
             context[key] = request[key]
+    if context.get("goal_guidance"):
+        evidence = request.get("goal_evidence", {})
+        current_evidence = {key: evidence[key] for key, goal in (request.get("current_goals") or {}).items()
+                            if key in evidence and goal.get("status", "active") not in ("completed", "abandoned")}
+        if current_evidence:
+            context["goal_evidence"] = current_evidence
     if "identity_anchor" not in context:
         context["character"] = request["character"]
     if "conversation_intent" in tick:

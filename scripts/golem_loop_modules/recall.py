@@ -3,6 +3,10 @@ import json
 import re
 from datetime import datetime, timezone
 
+def cue_occurs(cue: str, text: str) -> bool:
+    """Match a normalized cue at word boundaries in normalized text."""
+    return re.search(rf"(?<!\w){re.escape(cue)}(?!\w)", text) is not None
+
 
 def key_point(summary):
     sentence = re.split(r"(?<=[.!?])\s+|\n", summary.strip(), maxsplit=1)[0]
@@ -105,7 +109,7 @@ def ranked(db, haystack, explicit, at, limit):
         anchors = set(re.findall(r"\w+|[^\w\s]", haystack))
         for cue, in db.execute("""SELECT DISTINCT cue FROM memory_cues
                 WHERE anchor IN (SELECT value FROM json_each(?))""", (json.dumps(sorted(anchors)),)):
-            if re.search(r"(?<!\w)" + re.escape(cue) + r"(?!\w)", haystack):
+            if cue_occurs(cue, haystack):
                 matched.add(cue)
     if not matched:
         return []

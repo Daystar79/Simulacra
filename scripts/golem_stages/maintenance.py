@@ -18,6 +18,7 @@ if _scripts_dir not in sys.path:
 import math
 
 from golem_physiology import DEFAULT_PHYSIOLOGY_CALIBRATION, EXPOSURE_RESPONSES, PLEASURE_HALF_LIFE_MINUTES, SOMATIC_BASELINES, canon_adult, clamp, felt_pleasure
+from golem_time import parse_event_time
 
 
 
@@ -27,15 +28,21 @@ def stage_maintenance(t):
     t.activity = t.stimulus.get("activity", t.history.get("activity", "awake"))
     if t.activity not in ("awake", "resting", "sleeping"):
         raise ValueError("Activity must be awake, resting, or sleeping")
+    previous_activity = t.history.get("activity", "awake")
+    at = t.clock_state.get("last_event_at")
+    # A timestamped event changes activity at the end of the elapsed interval.
+    interval_activity = previous_activity if at else t.activity
+    t.wake_clock = {key: t.history[key] for key in ("last_wake_at", "last_wake_event_id") if key in t.history}
+    if at and previous_activity == "sleeping" and t.activity != "sleeping":
+        t.wake_clock = {"last_wake_at": at, "last_wake_event_id": t.event_label}
+    if at and "last_wake_at" in t.wake_clock:
+        elapsed = parse_event_time(at) - parse_event_time(t.wake_clock["last_wake_at"])
+        t.wake_clock["hours_since_wake"] = max(0.0, elapsed.total_seconds() / 3600)
     t.minutes_asleep = 0.0
-    if t.activity == "sleeping":
-        # A timestamped transition starts sleep now. Explicit durations describe
-        # the supplied activity over the whole interval.
-        entering = "event_at" in t.stimulus and t.history.get("activity") != "sleeping"
-        if not entering:
-            t.minutes_asleep = t.history.get("minutes_asleep", 0) + t.elapsed_minutes
+    if t.activity == "sleeping" and interval_activity == "sleeping":
+        t.minutes_asleep = t.history.get("minutes_asleep", 0) + t.elapsed_minutes
     t.elapsed_hours = min(t.elapsed_minutes / 60, float(t.calibration["max_elapsed_hours_per_tick"]))
-    t.hunger_rate = t.calibration["hunger_sleeping_per_hour"] if t.activity == "sleeping" else t.calibration["hunger_awake_per_hour"]
+    t.hunger_rate = t.calibration["hunger_sleeping_per_hour"] if interval_activity == "sleeping" else t.calibration["hunger_awake_per_hour"]
     t.accumulated_hunger = min(100.0, t.history.get("hunger", 0) + t.hunger_rate * t.elapsed_hours)
     t.food_intake = clamp(t.stimulus.get("food_intake", 0))
     t.hunger_level = max(0.0, t.accumulated_hunger - t.food_intake)
@@ -97,16 +104,16 @@ def stage_maintenance(t):
         if t.recovery_minutes_left > 0:
             t.recovery_fraction = t.recovery_minutes_left / t.recovery_duration
             t.peak_pulse = max(0.0, 1 - (t.recovery_duration - t.recovery_minutes_left) / 0.5)
-    t.exertion = 0
-    if t.activity == "sleeping":
+    t.exertion = clamp(t.stimulus.get("exertion", t.history.get("exertion", 0))) if t.activity == "awake" else 0
+    if interval_activity == "sleeping":
         t.fatigue_rate = -float(t.calibration["fatigue_sleep_recovery_per_hour"])
         t.sleep_debt_rate = -float(t.calibration["sleep_debt_sleep_recovery_per_hour"])
-    elif t.activity == "resting":
+    elif interval_activity == "resting":
         t.fatigue_rate = -float(t.calibration["fatigue_resting_recovery_per_hour"])
         t.sleep_debt_rate = float(t.calibration["sleep_debt_resting_per_hour"])
     else:
-        t.exertion = clamp(t.stimulus.get("exertion", t.history.get("exertion", 0)))
-        t.fatigue_rate = float(t.calibration["fatigue_awake_per_hour"]) + float(t.calibration["fatigue_exertion_per_hour"]) * t.exertion * t.adrenergic_gain
+        interval_exertion = t.exertion if t.activity == "awake" else clamp(t.history.get("exertion", 0))
+        t.fatigue_rate = float(t.calibration["fatigue_awake_per_hour"]) + float(t.calibration["fatigue_exertion_per_hour"]) * interval_exertion * t.adrenergic_gain
         t.sleep_debt_rate = float(t.calibration["sleep_debt_awake_per_hour"])
 
     t.previous_fatigue = t.history.get("last_fatigue", 15)

@@ -20,7 +20,6 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "Framework"))
 
 from scripts.validate_state import validate, load_json, main as validate_main, DEFAULT_SCHEMA, EXAMPLE
-from scripts.golem_somatic import select_somatic_cues
 from Framework.linter import audit_file, SYSTEM_LEAKS_PATTERNS, BANNED_PHRASES_PATTERNS, _load_rules_index, RULES_INDEX_PATH
 import deploy_framework
 
@@ -206,34 +205,6 @@ Beat.
             self.assertEqual(payload["total_findings"], 1)
             findings = payload["results"][str(clean_except_broadcast.resolve())]
             self.assertEqual(findings[0]["type"], "Broadcast Constraint")
-
-    def test_select_somatic_cues_prefers_current_tier_before_expanding(self):
-        realm_data = {
-            "realms": {
-                "I": {
-                    "micro": ["lift collarbones", "shallow swallowing"],
-                    "moderate": ["stiff neck", "chin precise"],
-                    "macro": ["posture locks rigidly", "white-knuckled grip"],
-                }
-            }
-        }
-        micro_pick = select_somatic_cues(realm_data, "I", "micro", [], "seed-1")
-        self.assertEqual(set(micro_pick), {"lift collarbones", "shallow swallowing"})
-
-        expanded_pick = select_somatic_cues(
-            realm_data, "I", "micro", ["lift collarbones", "shallow swallowing"], "seed-1"
-        )
-        self.assertEqual(len(expanded_pick), 2)
-        self.assertTrue(set(expanded_pick).issubset({"stiff neck", "chin precise", "posture locks rigidly", "white-knuckled grip"}))
-
-        exhausted_pick = select_somatic_cues(
-            realm_data,
-            "I",
-            "micro",
-            ["lift collarbones", "shallow swallowing", "stiff neck", "chin precise", "posture locks rigidly", "white-knuckled grip"],
-            "seed-1",
-        )
-        self.assertEqual(len(exhausted_pick), 2)
 
 
 class TestDeploymentDecoupling(unittest.TestCase):

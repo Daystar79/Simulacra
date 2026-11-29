@@ -59,6 +59,25 @@ EXPOSURE_RESPONSES = {
 APPRAISAL_SIGNALS = ("interest", "attraction", "disgust", "unease", "uncertainty",
                      "anticipation", "loss", "frustration", "delight", "relief")
 APPRAISAL_HALF_LIFE_SECONDS = 10
+# Scene-time half-lives expressed against one simulated day.
+SCENE_DAY_SECONDS = 24 * 60 * 60
+APPRAISAL_HALF_LIVES = {
+    "interest": SCENE_DAY_SECONDS,
+    "loss": SCENE_DAY_SECONDS,
+    "anticipation": SCENE_DAY_SECONDS / 8,
+    "attraction": SCENE_DAY_SECONDS / 48,
+    "delight": SCENE_DAY_SECONDS / 24,
+    "relief": SCENE_DAY_SECONDS / 24,
+    "frustration": SCENE_DAY_SECONDS / 48,
+    "unease": SCENE_DAY_SECONDS / 48,
+    "uncertainty": SCENE_DAY_SECONDS / 48,
+    "disgust": SCENE_DAY_SECONDS / 288,
+}
+FELT_EMOTION_HALF_LIVES = {
+    **APPRAISAL_HALF_LIVES,
+    "curiosity": APPRAISAL_HALF_LIVES["interest"],
+    "grief": APPRAISAL_HALF_LIVES["loss"],
+}
 ACTIVATION_RECOVERY_MINUTES = 1
 SLEEP_PULSE_HALF_LIFE_MINUTES = 2
 

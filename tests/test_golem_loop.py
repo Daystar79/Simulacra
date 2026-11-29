@@ -246,7 +246,7 @@ class TestGolemLoop(unittest.TestCase):
             self.assertEqual(second_request["event"]["id"], "two")
             self.assertIn("pride", second_request["emotions"])
             self.assertNotIn("reply", run(["resolve", "--receipt", "-"], {"id": "two"}))
-            self.assertEqual(run(["prepare"]), {"status": "sleeping"})
+            self.assertEqual(run(["prepare"]), {"status": "idle"})
 
     def test_prepare_preserves_incoming_boundary_screen(self):
         with TemporaryDirectory() as directory:
@@ -362,7 +362,7 @@ class TestGolemLoop(unittest.TestCase):
                 golem_loop.setup(connection, args, start)
             with golem_loop.transaction(db) as connection:
                 config = json.loads(connection.execute("SELECT data FROM runtime").fetchone()["data"])
-                self.assertEqual(golem_loop.advance(connection, config, start)["status"], "sleeping")
+                self.assertEqual(golem_loop.advance(connection, config, start)["status"], "idle")
                 first = golem_loop.advance(connection, config, start + timedelta(minutes=1))
                 self.assertEqual(first["status"], "pending")
 

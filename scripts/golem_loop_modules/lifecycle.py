@@ -542,7 +542,7 @@ def advance(connection, config, now, allow_idle=True):
             (event["id"], at.timestamp(), json.dumps(event)),
         )
     else:
-        return {"status": "sleeping"}
+        return {"status": "idle"}
 
     stimulus = {**event.get("stimulus", {}), "event_label": event["id"], "event_at": at.isoformat()}
     try:

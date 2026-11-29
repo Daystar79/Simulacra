@@ -45,7 +45,7 @@ python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS
 JSON
 ```
 
-Deliver the receipt's exact `reply` once per character and event ID when present. On retry, use the same event and ID. A resolved event returns its receipt directly from preparation. A different pending ID means older work came first. Resolve that event and retry the original input to reach its turn. A scheduler status of `sleeping` means there is no work due. Read the body’s `activity` for the character’s sleep state. Failed and closed statuses also require no character generation. Serialize decision and delivery work per character. Use `pending` when inspecting the full saved tick for diagnostics.
+Deliver the receipt's exact `reply` once per character and event ID when present. On retry, use the same event and ID. A resolved event returns its receipt directly from preparation. A different pending ID means older work came first. Resolve that event and retry the original input to reach its turn. A scheduler status of `idle` means there is no work due. Read the body’s `activity` for the character’s sleep state. Failed and closed statuses also require no character generation. Serialize decision and delivery work per character. Use `pending` when inspecting the full saved tick for diagnostics.
 
 ## Duration-based maintenance activity
 

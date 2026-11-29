@@ -534,7 +534,7 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
                 if request is None:
                     result = advance(connection, config, datetime.now(timezone.utc),
                                      allow_idle=not handled)
-                    if result["status"] == "sleeping":
+                    if result["status"] == "idle":
                         break
                     if result["status"] == "failed":
                         handled.append(result)

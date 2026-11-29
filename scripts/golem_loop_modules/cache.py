@@ -1,14 +1,12 @@
-"""Resident character hydration, realm-data cache, runtime config, and setup."""
+"""Resident character hydration, runtime config, and setup."""
 
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 import sys
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
 
 import yaml
 
@@ -18,15 +16,15 @@ if _scripts_dir not in sys.path:
 
 import golem  # noqa: E402
 import relationship_memory  # noqa: E402
+from golem_loop_modules.recall import cue_occurs
 from golem_loop_modules.db import (  # noqa: E402
     check_character_files,
     clear_activity_and_archive,
     ensure_activity_schema,
+    ensure_contact_indexes,
     read_object,
 )
-from golem_loop_modules.projection import message_text  # noqa: E402
-
-_REALM_CACHE: dict[str, Any] = {}
+from golem_loop_modules.projection import memory_cue_text  # noqa: E402
 
 # Resident character instances. The hydrated character survives between
 # cognitive wakes inside one host process; the persistent database remains
@@ -34,14 +32,6 @@ _REALM_CACHE: dict[str, Any] = {}
 # Golem's tick reads the shared instance and never writes into it, so a
 # resident host avoids both the YAML parse and the deep-copy round trip.
 _RESIDENT_CHARACTERS: dict[tuple, dict] = {}
-
-
-def load_cached_realm_data() -> dict[str, Any]:
-    mtime = golem.REALM_DATA_PATH.stat().st_mtime_ns
-    if _REALM_CACHE.get("mtime") != mtime:
-        _REALM_CACHE["data"] = yaml.safe_load(golem.REALM_DATA_PATH.read_text(encoding="utf-8"))
-        _REALM_CACHE["mtime"] = mtime
-    return _REALM_CACHE["data"]
 
 
 def _character_cache_key(config, card_mtime, log_mtime):
@@ -176,6 +166,11 @@ def build_identity_anchor(card, state):
                     "pleasure_sources", "physical_pleasure_sources")
         if key in card
     }
+    boundaries = card.get("intimacy_boundaries")
+    if isinstance(boundaries, list):
+        boundaries = [item for item in boundaries if isinstance(item, str) and item.strip()]
+        if boundaries:
+            anchor["intimacy_boundaries"] = boundaries
     if golem.canon_adult(state) and card.get("sexual_pleasure_sources"):
         anchor["sexual_pleasure_sources"] = card["sexual_pleasure_sources"]
     for key in ("active_focus", "defense_posture", "social_facade"):
@@ -191,13 +186,7 @@ def extract_memory_cues(event, stimulus, memories):
     conversation = stimulus.get("conversation", {})
     if not isinstance(conversation, dict):
         raise ValueError("Conversation must be an object")
-    texts = [
-        message_text(event),
-        event.get("context"),
-        event.get("topic"),
-        conversation.get("open_topic"),
-    ]
-    haystack = " ".join(str(t) for t in texts if isinstance(t, str) and t.strip()).casefold()
+    haystack = memory_cue_text(event, conversation)
     if not haystack or not isinstance(memories, dict):
         return explicit
     matched = list(explicit)
@@ -209,7 +198,7 @@ def extract_memory_cues(event, stimulus, memories):
                 cue_text = str(cue).strip()
                 if not cue_text or cue_text.casefold() in seen:
                     continue
-                if re.search(rf"(?<!\w){re.escape(cue_text.casefold())}(?!\w)", haystack):
+                if cue_occurs(cue_text.casefold(), haystack):
                     matched.append(cue_text)
                     seen.add(cue_text.casefold())
     return matched
@@ -285,6 +274,7 @@ def setup(connection, args, now):
         )
     """)
     connection.execute("CREATE INDEX due_events ON events (status, due)")
+    ensure_contact_indexes(connection)
     connection.execute("CREATE TABLE observations (event_id TEXT PRIMARY KEY, topic TEXT NOT NULL, data TEXT NOT NULL)")
     connection.execute("CREATE INDEX observation_topics ON observations (topic)")
     relationship_memory.initialize(connection, config)

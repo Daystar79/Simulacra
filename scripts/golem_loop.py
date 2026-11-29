@@ -40,7 +40,6 @@ from golem_loop_modules.activities import (  # noqa: E402, F401
     schedule_activity_due,
 )
 from golem_loop_modules.cache import (  # noqa: E402, F401
-    _REALM_CACHE,
     _RESIDENT_CHARACTERS,
     _character_cache_key,
     _ensure_character_cache_table,
@@ -50,7 +49,6 @@ from golem_loop_modules.cache import (  # noqa: E402, F401
     cached_identity,
     extract_memory_cues,
     load_cached_character,
-    load_cached_realm_data,
     migrate_runtime_row,
     runtime_config,
     setup,

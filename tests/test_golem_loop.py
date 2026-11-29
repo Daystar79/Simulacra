@@ -343,7 +343,7 @@ class TestGolemLoop(unittest.TestCase):
 
             def resume(request):
                 self.assertEqual(request["event"], event)
-                self.assertEqual(set(request["reply_guidance"]), {"stance", "disclosure"})
+                self.assertEqual(set(request["reply_guidance"]), {"stance", "disclosure", "relationship"})
                 return {"id": "visitor", "reply": "Which street?"}
 
             result = golem_loop.wake_character(db, resume)
@@ -481,6 +481,18 @@ class TestGolemLoop(unittest.TestCase):
                 row = connection.execute("SELECT status,start_event_id,end_event_id FROM activities WHERE id='overnight'").fetchone()
                 self.assertEqual((row["status"], row["start_event_id"], row["end_event_id"]),
                                  ("completed", "sleep-start", result["id"]))
+
+            with golem_loop.transaction(db) as connection:
+                config = golem_loop.runtime_config(connection)
+                history = config["history"]
+                self.assertEqual(history["last_wake_at"], due.isoformat())
+                self.assertEqual(history["last_wake_event_id"], result["id"])
+                self.assertEqual(history["hours_since_wake"], 0)
+                later = due + timedelta(hours=25)
+                golem_loop.advance(connection, config, later)
+                needs = golem_loop.pending_request(connection)["maintenance_needs"]
+                self.assertEqual(needs["last_wake_event_id"], result["id"])
+                self.assertEqual(needs["hours_since_wake"], 25)
 
     def test_interrupted_activity_can_resume_after_restart(self):
         start = datetime(2026, 11, 19, 17, tzinfo=timezone.utc)

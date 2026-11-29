@@ -82,6 +82,13 @@ def stage_presentation(t):
     else:
         t.visceral_truth = f"Baseline {t.state['active_focus']} awareness; {t.wound or 'the defensive response'} stays unactivated."
 
+    safety = clamp(t.bond.get("emotional_safety", t.bond.get("trust", 0)))
+    intimacy = 0
+    if safety:
+        intimacy = clamp(t.stimulus.get("willingness_to_be_seen",
+                         safety - t.threat * 0.5 - t.unease * 0.25
+                         - t.bond.get("resentment_friction", 0) * 0.25))
+
     t.snapshot = {
         "character_id": t.state["character_id"],
         "timestamp_or_movement": t.event_label,
@@ -149,13 +156,11 @@ def stage_presentation(t):
         },
         "relational_vectors": {
             t.target: {
-                "intimacy": clamp(t.stimulus.get("willingness_to_be_seen",
-                                      t.bond.get("emotional_safety", 0) - t.threat * 0.5
-                                      - t.unease * 0.25 - t.bond.get("resentment_friction", 0) * 0.25)),
-                "emotional_safety": clamp(t.bond.get("emotional_safety", 60)),
+                "intimacy": intimacy,
+                "emotional_safety": safety,
                 "attraction_physical": t.phys_attr,
                 "attraction_emotional": t.emot_attr,
-                "respect_competence": clamp(t.bond.get("respect_competence", 45)),
+                "respect_competence": clamp(t.bond.get("respect_competence", 0)),
                 "status_dynamic": t.status_dynamic,
                 "resentment_friction": clamp(int(t.bond.get("resentment_friction", 0)) + int(0.3 * t.threat)),
                 "relational_momentum": t.momentum,

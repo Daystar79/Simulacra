@@ -33,6 +33,8 @@ class TestGolemConversation(unittest.TestCase):
         return json.loads(result.stdout)
 
     def test_spontaneous_urge_and_deliberate_restraint(self):
+        with self.log.open("a") as stream:
+            stream.write("relational_baselines: {friend: {emotional_safety: 80}}\n")
         stimulus = {
             "urge": {"action": "reach for a hug", "strength": 100},
             "caller_or_target": "friend", "willingness_to_be_seen": 80,
@@ -46,9 +48,12 @@ class TestGolemConversation(unittest.TestCase):
         deliberate = self.tick({**stimulus, "time_pressure": "deliberate"})["psychosomatic_snapshot"]
         self.assertEqual(deliberate["affective_state"]["impulse"], "reach for a hug")
         self.assertEqual(deliberate["priority_arbitration"]["arbitration_status"], "arbitrated")
-        later = self.tick({"caller_or_target": "stranger"})["psychosomatic_snapshot"]
+        later = self.tick({"caller_or_target": "stranger", "willingness_to_be_seen": 100,
+                           "appraisal": {"interest": 90}})["psychosomatic_snapshot"]
         self.assertNotEqual(later["affective_state"]["impulse"], "reach for a hug")
-        self.assertEqual(later["relational_vectors"]["stranger"]["intimacy"], 0)
+        stranger = later["relational_vectors"]["stranger"]
+        self.assertEqual([stranger[key] for key in ("intimacy", "emotional_safety", "respect_competence")], [0, 0, 0])
+        self.assertEqual(later["affective_state"]["emotions"]["interest"], 90)
 
     def test_concurrent_feelings_survive_decay_and_selective_revision(self):
         mix = {"pride": 80, "grief": 68, "gratitude": 54, "envy": 12}
@@ -58,7 +63,7 @@ class TestGolemConversation(unittest.TestCase):
         later = self.tick({"emotions": {"pride": 0, "envy": 3}, "elapsed_ms": 10000})
         emotions = later["psychosomatic_snapshot"]["affective_state"]["emotions"]
         self.assertNotIn("pride", emotions)
-        self.assertEqual([emotions[k] for k in ("grief", "gratitude", "envy")], [34, 27, 3])
+        self.assertEqual([emotions[k] for k in ("grief", "gratitude", "envy")], [68, 27, 3])
 
     def test_full_body_localization_and_diffuse_discomfort(self):
         sites = {"scalp": {"tingle": 8}, "throat": {"tightness": 10}, "upper_back": {"ache": 11},
@@ -115,14 +120,18 @@ class TestGolemConversation(unittest.TestCase):
         self.assertNotIn("conversation_intent", self.tick(stimulus))
 
     def test_event_clock_orders_ticks_and_applies_idle_decay(self):
-        first = self.tick({"event_at": "2026-11-18T21:49:00-08:00", "appraisal": {"interest": 90}})
+        first = self.tick({"event_at": "2026-11-18T21:49:00-08:00", "appraisal": {"interest": 90, "unease": 80}})
         self.assertEqual(first["golem_meta"]["elapsed_ms"], 0)
         second = self.tick({"event_at": "2026-11-19T05:49:10Z"})
         self.assertEqual(second["next_history"]["event_sequence"], 2)
         self.assertEqual(second["golem_meta"]["elapsed_ms"], 10_000)
-        self.assertEqual(second["next_history"]["appraisal_effects"]["interest"], 45)
+        self.assertGreater(second["next_history"]["appraisal_effects"]["interest"], 89)
+        half_hour = self.tick({"event_at": "2026-11-19T06:19:00Z"})
+        self.assertAlmostEqual(half_hour["next_history"]["appraisal_effects"]["unease"], 40)
+        next_day = self.tick({"event_at": "2026-11-20T05:49:00Z"})
+        self.assertAlmostEqual(next_day["next_history"]["appraisal_effects"]["interest"], 45)
         saved = self.history.read_bytes()
         with self.assertRaises(subprocess.CalledProcessError) as error:
-            self.tick({"event_at": "2026-11-19T05:49:05Z"})
+            self.tick({"event_at": "2026-11-20T05:48:59Z"})
         self.assertIn("earlier than the last processed event", error.exception.stderr)
         self.assertEqual(self.history.read_bytes(), saved)

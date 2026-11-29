@@ -10,6 +10,7 @@ somatic_baselines: {}  # Optional independent 0–100 estradiol, testosterone, r
 pleasure_sources: []  # General enjoyment, e.g. solving a puzzle with a friend
 physical_pleasure_sources: []  # Bodily comfort, e.g. warm water on tired hands
 sexual_pleasure_sources: []  # Optional private preferences for a confirmed adult
+intimacy_boundaries: []  # Optional authored commitments and limits that guide intimate choices
 sexual_drive_baseline: 50
 physiology_calibration:
   hunger_awake_per_hour: 4.0

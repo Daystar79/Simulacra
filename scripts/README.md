@@ -254,7 +254,7 @@ To enable deletion for a privately owned character, pass `owned_files=[card_path
 
 ### Evolving goals
 
-Read `request["current_goals"]` before choosing an action. It merges authored goals, the YAML log's `goal_updates`, and the persistent runtime's latest amendments. Each goal defaults to active. The original card goals and log fields remain available individually. `goal_evidence` includes cumulative counts of pursued, passed, and prevented opportunities per goal and its latest observation. Event IDs link to the timeline for the decision and any bodily assessment.
+Read `request["current_goals"]` before choosing an action. It merges authored goals, the YAML log's `goal_updates`, and the persistent runtime's latest amendments. Each goal defaults to active. The original card goals and log fields remain available individually. `goal_evidence` includes cumulative counts of pursued, passed, and prevented opportunities per goal and its latest observation. Event IDs link to the timeline for the decision and any bodily assessment. Awake background turns carry `goal_guidance` and compact packets include evidence for current goals. Use these turns to take a concrete step or schedule one when feasible. A character can work in private by returning `action` without `reply`.
 
 A host decision can include `goal_events` keyed by stable goal ID. Each entry gives observable `evidence` plus a choice or changed fields. For example:
 
@@ -276,9 +276,17 @@ A new ID requires an `objective`. For existing goals send only the changed field
 
 Resolved changes take effect on the next wake and survive restarts in SQLite. When the pending batch is approved for the configured YAML log, call `scripts.golem_loop.commit_goal_updates(db_path)`. This merges changed fields into `goal_updates`. The timeline retains the supporting episodes. A runtime provisioned without a YAML log uses SQLite for persistence.
 
+### Evolving motivations and tracking scene time
+
+Return `motivation_events` keyed by motivation ID when the character has a reason to revise a motivation. Each change requires `evidence` and can change `reason`, `strength` (0–100), or `status` (`active`, `dormant`, or `abandoned`). New motivations require a reason. The character's SQLite database retains the updates and the latest supporting evidence with its scene timestamp. A changing motivation can lead the character to revise any related goal through `goal_events` on the same turn or later.
+
+Use the packet's `at` as the current scene timestamp. `scene_time.elapsed_seconds` measures time since the prior processed body tick, and `scene_time.seconds_since_last_incoming` measures time since the most recent resolved incoming turn from any speaker. That second field is present once an incoming turn has resolved. On an incoming turn with a stable speaker ID, `scene_time.previous_contact` gives the previous event ID, scene timestamp, elapsed seconds, and topic when available for that same speaker. This works beyond the recent-memory window. Background work and conversations with other people leave that speaker’s contact time intact. Use the gap to decide how the character would resume, acknowledge the pause, or move on.
+
 ### Reporting a turn's bodily response
 
-The host interprets the character's reaction to message text. Supply a known appraisal in `event.stimulus.appraisal` to include it in the snapshot used to render the turn. If the host forms its appraisal during `decide(request)`, the decision may return `{"id":"turn-18","appraisal":{"interest":70}}`. Golem applies it at the same scene time and returns `body_response.before` and `body_response.after` on the resolved event. The timeline also records these measurements. Use either this field or `experience.appraisal` for one outcome.
+The host interprets the character's reaction to message text. Supply a known appraisal in `event.stimulus.appraisal` to include it in the snapshot used to render the turn. If the host forms its appraisal during `decide(request)`, the decision may return `{"id":"turn-18","appraisal":{"interest":70}}`. Golem applies it at the same scene time and returns `body_response.before` and `body_response.after` on the resolved event. The timeline also records these measurements. Use either this field or `experience.appraisal` for one outcome. Cards can specify `intimacy_boundaries` as a list of authored commitments or limits. The host receives them in `identity_anchor` while choosing the character’s response.
+
+Appraisals decay by elapsed scene time. The default half-lives are 24 hours for interest and loss, 3 hours for anticipation, 1 hour for delight and relief, 30 minutes for attraction, frustration, unease and uncertainty, and 5 minutes for disgust. Corresponding host-reported feelings use those rates, with curiosity following interest and grief following loss. Other host-reported feelings and acute alarm use the short 10-second base. These are simulation defaults. Standing interests and relationship values can persist independently of a passing reaction.
 
 For an intimate scene, the host supplies its depiction ceiling and complete roster of portrayed character IDs as event metadata, for example `{"depiction":"fade_to_black","scene_characters":["rowan","alex"]}`. Supported ceilings are `sfw`, `fade_to_black`, and `explicit`. Use stable private profile IDs or slugs in the active card pack. A solo scene lists the viewpoint character. The trusted scene setup supplies this metadata independently of dialogue. Use the effective `request.app_render` and its guide when present. If a participant cannot be verified, use ordinary expression. A previous scene’s guide applies only to its prepared turn.
 
@@ -373,7 +381,7 @@ Normal `golem.load_character()` calls are read-only: incoming messages never rew
 
 Each character keeps one SQLite relationship record per known speaker in its own runtime database. Supply a stable `relationship_target` on the event or a named `stimulus.caller_or_target`. For a direct incoming message, `wake_character(..., actor_id=...)` uses the host's actor ID when neither scene field identifies a speaker. Anonymous turns have no shared stranger record.
 
-The host receives `relationship_state.target` and the speaker's current `values` in both full and compact decision requests. A matching `relationships[].other` on the card supplies the character’s description of that bond. The durable log’s `relational_baselines` supplies its initial values. An unknown speaker starts with empty values. Golem uses emotional safety and friction in its intimacy vector. Simulacra can weigh trust, familiarity, and those bodily cues when deciding whether to help, disclose something, or keep its distance.
+The host receives `relationship_state.target` and the speaker's current `values` in both full and compact decision requests. A matching `relationships[].other` on the card supplies the character’s description of that bond. The durable log’s `relational_baselines` supplies its initial values. An unknown speaker starts at zero standing. An interaction can generate interest while emotional safety and intimacy remain zero. Golem uses emotional safety and friction in its intimacy vector. Simulacra can weigh trust, familiarity, and those bodily cues when deciding whether to help, disclose something, or keep its distance.
 
 For example, after person-7 keeps a difficult confidence, the host could resolve their incoming turn with this decision.
 
@@ -381,7 +389,7 @@ For example, after person-7 keeps a difficult confidence, the host could resolve
 {"id":"message-42","experience":{"relationship_change":{"delta":{"trust":3,"emotional_safety":2},"drift_per_day":{"emotional_safety":0.1}}}}
 ```
 
-An omitted target uses the incoming speaker. An explicit target on a bound incoming turn must match that speaker. For an off-scene change on a world event, supply the target explicitly. Each delta starts from the current value, the authored baseline, or 50 for a new dimension. Values stay between 0 and 100. Optional daily drift moves a dimension back toward its authored baseline, or 50 when unspecified. Opening an older database migrates its existing relationship values, baselines, drift rates, and timestamps on first runtime access.
+An omitted target uses the incoming speaker. An explicit target on a bound incoming turn must match that speaker. For an off-scene change on a world event, supply the target explicitly. Each delta starts from the current value, the authored baseline, or zero for a new dimension. Values stay between 0 and 100. Optional daily drift moves a dimension back toward its authored baseline, or zero when unspecified. Opening an older database migrates its existing relationship values, baselines, drift rates, and timestamps on first runtime access.
 
 Within **identical due timestamps**, incoming messages now take precedence over background events. Older due events still execute first to maintain monotonic physiological time. This does not guarantee instant incoming replies when a previously due background event is already pending; hosts should limit background decision cost separately.
 
@@ -402,6 +410,10 @@ This stores complete resolved/failed request JSON in the `request_archive` table
 ### Modularizing Golem with Mistral
 
 Give Mistral the Markdown assignment in a cloud workspace with the Simulacra checkout. It identifies the tick stages to extract and the tests that verify host compatibility and relationship isolation. [Mistral cloud assignment](../Framework/Prompts/mistral_modularize_golem.md)
+
+### Time since waking
+
+A timestamped transition out of sleep saves `last_wake_at` and `last_wake_event_id` in the character’s history. The host can read both and `hours_since_wake` in `maintenance_needs`. The runtime calculates elapsed scene time from the recorded wake across midnight and restarts. The next actual wake resets the anchor. A scheduled sleep wakes the character when the due event resolves unless the host explicitly extends it. Existing histories get a wake anchor at their next recorded transition out of sleep. If an older runtime resolved a scheduled sleep event without closing the activity, the next background tick queues a recovery wake at the original due time or the latest processed scene timestamp, whichever is later.
 
 ### Dreams during sleep
 

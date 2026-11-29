@@ -1,7 +1,6 @@
 """Somatic cue staging and body-region mapping.
 
-Regional sensations drive the live cues and six-zone snapshot. The realm
-catalog selector remains available to callers staging character expression.
+Regional sensations drive the live cues and six-zone snapshot.
 """
 from __future__ import annotations
 
@@ -12,9 +11,7 @@ _scripts_dir = str(Path(__file__).resolve().parent)
 if _scripts_dir not in sys.path:
     sys.path.insert(0, _scripts_dir)
 
-import hashlib
 import re
-from typing import Any
 
 from golem_physiology import GENITAL_RESPONSE_SITES, clamp
 
@@ -32,94 +29,6 @@ ZONE_MAP = {
 def parse_realm_num(focus_str: str) -> str:
     m = re.search(r"\b(I|II|III|IV|V|VI|VII|VIII|IX|X)\b", str(focus_str))
     return m.group(1) if m else "X"
-
-
-
-# The shared realm catalog includes staging and dialogue cues for the renderer.
-RENDERING_CUES = {
-    "adjust collar",
-    "adjust cuffs/sleeves",
-    "align geometrically",
-    "avoid organic shapes",
-    "check exits",
-    "check fingernails",
-    "code-switch no transition",
-    "compulsive rearranging",
-    "controlled blink",
-    "echo other's speech",
-    "echolalia/repetition",
-    "flat managed voice",
-    "fold objects repeatedly",
-    "lean forward shield",
-    "measured speech",
-    "micro-adjust vocal register",
-    "monosyllabic speech",
-    "parse speech for threats",
-    "performance of composure",
-    "performed open hands",
-    "performed stillness",
-    "push gifts away",
-    "rapid nodding soothe",
-    "refuse raw textures",
-    "repeat words under breath",
-    "rotate objects",
-    "singsong voice",
-    "slow speaking rhythm",
-    "speech offers no commit",
-    "speech fragmented",
-    "speech hammer beats",
-    "smooth clothing",
-    "spine deliberate",
-    "spine display posture",
-    "straighten items",
-    "talk fast prevent silence",
-    "talk over pauses",
-    "trace edges",
-    "vocal chords tighten/monotone",
-    "voice abrupt switches",
-    "voice clipped/technical",
-    "voice core tone",
-    "voice drone",
-    "voice growl/monotone",
-    "voice projects artificially",
-    "voice singsong",
-    "voice tones switch mid-sentence",
-    "voice trembles false",
-    "wait fear to pass",
-    "wipe surfaces obsessively",
-}
-
-
-
-def select_somatic_cues(
-    realm_data: dict[str, Any],
-    realm_key: str,
-    tier: str,
-    recent_cues: list[str],
-    seed_str: str,
-    exclude_extra: set[str] | None = None,
-) -> list[str]:
-    realms = realm_data.get("realms", {})
-    r = realms.get(realm_key) or realms.get("X") or next(iter(realms.values()))
-    excluded = RENDERING_CUES | (exclude_extra or set())
-    # Prefer fresh cues from the current tier so low-stress ticks don't emit
-    # macro-tier cues; expand to other tiers only when the tier's fresh cues
-    # are exhausted.
-    tier_pool = [c for c in r.get(tier, []) if c not in excluded]
-    pool = list(tier_pool)
-    for other_tier in ("micro", "moderate", "macro"):
-        if other_tier != tier:
-            pool.extend(c for c in r.get(other_tier, []) if c not in excluded and c not in pool)
-    if not pool:
-        return []
-    fresh = [c for c in tier_pool if c not in recent_cues]
-    if not fresh:
-        fresh = [c for c in pool if c not in recent_cues] or pool
-    idx = int(hashlib.sha256(seed_str.encode("utf-8")).hexdigest(), 16) % len(fresh)
-    chosen = [fresh[idx]]
-    if len(fresh) > 1:
-        chosen.append(fresh[(idx + 1) % len(fresh)])
-    return chosen
 
 
 

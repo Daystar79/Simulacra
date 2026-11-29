@@ -39,6 +39,23 @@ def schedule_activity_due(connection, activity_id, kind, at, revision):
     return due_id
 
 
+def recover_missed_sleep_completion(connection, history):
+    """Requeue a legacy sleep whose due turn resolved without closing it."""
+    row = connection.execute("""SELECT a.id, a.kind, a.due_at, a.revision
+        FROM activities a JOIN events e ON e.id = a.due_event_id
+        WHERE a.state='sleeping' AND a.status='due' AND e.status='resolved'
+        ORDER BY a.started_at LIMIT 1""").fetchone()
+    if row is None:
+        return
+    at = golem.parse_event_time(row["due_at"])
+    if history.get("last_event_at"):
+        at = max(at, golem.parse_event_time(history["last_event_at"]))
+    revision = row["revision"] + 1
+    connection.execute("UPDATE activities SET status='active',due_at=?,revision=? WHERE id=?",
+                       (at.isoformat(), revision, row["id"]))
+    schedule_activity_due(connection, row["id"], row["kind"], at.isoformat(), revision)
+
+
 def apply_activity_decision(connection, activity, event_id, at):
     """Persist a selected duration activity and its scheduled transition atomically."""
     if not isinstance(activity, dict):

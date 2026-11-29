@@ -251,7 +251,10 @@ class TestGolemActivation(unittest.TestCase):
             for who in ("friend", "stranger")
         ]
         self.assertEqual(snapshots[0]["autonomic_state"], snapshots[1]["autonomic_state"])
-        self.assertIn("within reach", golem_loop.expression_guidance(snapshots[0]))
+        guidance = golem_loop.expression_guidance(snapshots[0])
+        self.assertIn("relax their stance or voice", guidance)
+        self.assertIn("Each participant's willingness", guidance)
+        self.assertNotIn("within reach", guidance)
         self.assertIn("preserving distance", golem_loop.expression_guidance(snapshots[1]))
         del snapshots[0]["autonomic_state"]["somatic_telemetry"]
         self.assertIsNone(golem_loop.expression_guidance(snapshots[0]))
@@ -266,7 +269,7 @@ class TestGolemActivation(unittest.TestCase):
                                realms, first["next_history"])
         vectors = idle["psychosomatic_snapshot"]["relational_vectors"]["caller"]
         self.assertEqual((vectors["attraction_emotional"], vectors["attraction_physical"]), (72, 48))
-        self.assertEqual(idle["next_history"]["appraisal_effects"]["attraction"], 0)
+        self.assertAlmostEqual(idle["next_history"]["appraisal_effects"]["attraction"], 0)
 
     def test_calibrated_elapsed_time_and_sleep_recovery(self):
         realms = yaml.safe_load(golem.REALM_DATA_PATH.read_text())

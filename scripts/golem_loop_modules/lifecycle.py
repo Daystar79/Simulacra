@@ -18,7 +18,7 @@ from golem_logs import mirror_memories
 import goal_evolution  # noqa: E402
 import relationship_memory  # noqa: E402
 from golem_loop_modules import dreams, recall
-from golem_loop_modules.activities import active_activity, apply_activity_decision  # noqa: E402
+from golem_loop_modules.activities import active_activity, apply_activity_decision, recover_missed_sleep_completion  # noqa: E402
 from golem_loop_modules.cache import (  # noqa: E402
     build_identity_anchor,
     cached_identity,
@@ -26,7 +26,7 @@ from golem_loop_modules.cache import (  # noqa: E402
     load_cached_character,
     runtime_config,
 )
-from golem_loop_modules.db import ensure_activity_schema, pending_log_entries  # noqa: E402
+from golem_loop_modules.db import ensure_activity_schema, last_incoming, pending_log_entries  # noqa: E402
 from golem_loop_modules.learning import (  # noqa: E402
     RECENT_LIMIT,
     contextual_forecast,
@@ -151,7 +151,7 @@ def body_tick(config, stimulus, event=None, connection=None, *, relationship_tar
             effective_stimulus["memory_cues"] = cues
     # The persistent loop ranks YAML and SQLite memories together after the body tick.
     body_state = {**state, "memories": {}} if connection is not None else state
-    return golem.run_golem(body_state, effective_stimulus, {}, config["history"]), card, durable, state
+    return golem.run_golem(body_state, effective_stimulus, history=config["history"]), card, durable, state
 
 
 def apply_appraisal(connection, request, appraisal, experience=None):
@@ -172,6 +172,7 @@ def apply_appraisal(connection, request, appraisal, experience=None):
         stimulus.update(observed_stimulus)
     if isinstance(experience, dict) and "food_intake" in experience:
         stimulus["food_intake"] = experience["food_intake"]
+    stimulus["event_label"] = event["id"]
     prior_sequence = config["history"].get("event_sequence")
     prior_cues = config["history"].get("recent_cues")
     target = resolve_relationship_target(event) or resolve_relationship_target(event, stimulus)
@@ -343,11 +344,18 @@ def resolve(connection, decision, history, now):
         if field:
             raise ValueError(f"Draft reply copies card field {field}. Render this beat in the character's own words.")
     result = {"id": event_id, "resolved": True}
+    request = json.loads(row["request"])
     activity_transition = None
-    if "activity" in decision:
-        activity_transition = apply_activity_decision(
-            connection, decision["activity"], event_id, json.loads(row["request"])["at"]
-        )
+    activity = decision.get("activity")
+    if "activity" not in decision and request["event"].get("activity_due"):
+        due_sleep = connection.execute(
+            "SELECT id FROM activities WHERE due_event_id=? AND status='due' AND state='sleeping'",
+            (event_id,),
+        ).fetchone()
+        if due_sleep:
+            activity = {"op": "complete", "id": due_sleep["id"]}
+    if activity is not None:
+        activity_transition = apply_activity_decision(connection, activity, event_id, request["at"])
     if "experience" in decision or "appraisal" in decision or activity_transition:
         raw_experience = decision.get("experience", {})
         if not isinstance(raw_experience, dict):
@@ -371,12 +379,14 @@ def resolve(connection, decision, history, now):
             raise ValueError("Food intake must be an integer score from 0 to 100")
         appraisal = decision.get("appraisal", experience.get("appraisal", {}))
         result["body_response"] = apply_appraisal(
-            connection, json.loads(row["request"]), appraisal, experience,
+            connection, request, appraisal, experience,
         )
-    if "goal_events" in decision or "dialect" in decision:
+    if {"goal_events", "motivation_events", "dialect"} & decision.keys():
         config = runtime_config(connection)
         if "goal_events" in decision:
-            goal_evolution.record_goal_events(config, json.loads(row["request"]), decision["goal_events"])
+            goal_evolution.record_goal_events(config, request, decision["goal_events"])
+        if "motivation_events" in decision:
+            goal_evolution.record_motivation_events(config, request, decision["motivation_events"])
         if "dialect" in decision:
             dialect = decision["dialect"]
             if dialect is not None and (not isinstance(dialect, str) or not dialect.strip()):
@@ -387,7 +397,7 @@ def resolve(connection, decision, history, now):
             or "sleep_dream" in config or "waking_dream" in config):
         # Appraisal may just have completed or interrupted a sleep activity.
         config = runtime_config(connection)
-        dreams.finish_turn(config, json.loads(row["request"]), decision, remember_entries)
+        dreams.finish_turn(config, request, decision, remember_entries)
         connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     for plan in plans:
         enqueue(connection, {**plan, "kind": "plan"}, history, now)
@@ -397,8 +407,7 @@ def resolve(connection, decision, history, now):
             (event_id, topic_key(learning["topic"]), json.dumps(learning)),
         )
     if "notebook" in decision:
-        request_at = json.loads(row["request"])["at"]
-        page = recall.use_notebook(connection, decision["notebook"], event_id, request_at)
+        page = recall.use_notebook(connection, decision["notebook"], event_id, request["at"])
         if page is not None:
             config = runtime_config(connection)
             config["notebook_page"] = page
@@ -406,7 +415,6 @@ def resolve(connection, decision, history, now):
             connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     if remember_entries:
         ensure_activity_schema(connection)
-        request = json.loads(row["request"])
         created_at = request["at"]
         affect = request["tick"]["psychosomatic_snapshot"]["affective_state"]
         emotions = result.get("body_response", {}).get("after", {}).get("emotions", affect.get("emotions", {}))
@@ -444,6 +452,7 @@ def advance(connection, config, now, allow_idle=True):
 
     if connection.execute("SELECT 1 FROM events WHERE status = 'pending'").fetchone():
         return {"status": "waiting_for_host"}
+    recover_missed_sleep_completion(connection, config["history"])
     row = connection.execute(
         """SELECT * FROM events WHERE status = 'queued' AND due <= ?
            ORDER BY due, CASE WHEN json_extract(input, '$.kind') = 'incoming' THEN 0 ELSE 1 END, rowid LIMIT 1""",
@@ -504,12 +513,25 @@ def advance(connection, config, now, allow_idle=True):
             seen_mem_ids.add(mem_id)
             merged_memories.append(mem)
     merged_memories.sort(key=lambda m: (m.get("strength", m.get("emotional_intensity", 50)), m.get("at") or ""), reverse=True)
+    last_contact = last_incoming(connection, at.timestamp())
+    scene_time = {"elapsed_seconds": tick["golem_meta"]["elapsed_ms"] / 1000}
+    if last_contact:
+        scene_time["seconds_since_last_incoming"] = at.timestamp() - last_contact["due"]
+    if event["kind"] == "incoming" and rel_target:
+        previous = last_incoming(connection, at.timestamp(), rel_target)
+        if previous:
+            scene_time["previous_contact"] = {
+                "event_id": previous["id"],
+                "at": datetime.fromtimestamp(previous["due"], timezone.utc).isoformat(),
+                "elapsed_seconds": at.timestamp() - previous["due"],
+                **({"topic": previous["topic"]} if previous["topic"] else {}),
+            }
     request = {
         **({"character_id": config["character_id"]} if config.get("character_id") else {}),
         **({"relationship_state": relationship} if relationship else {}),
         "identity_anchor": build_identity_anchor(card, state),
         "dialect": config.get("dialect"),
-        "event": event, "at": at.isoformat(),
+        "event": event, "at": at.isoformat(), "scene_time": scene_time,
         **({"recalled_memories": merged_memories} if merged_memories else {}),
         "tick": compact_tick,
         "character": {key: config[key] for key in ("card", "slug", "log")},
@@ -518,7 +540,9 @@ def advance(connection, config, now, allow_idle=True):
             topic: contextual_forecast(config, topic, current_dimensions, at.isoformat())
             for topic in rel_expects
         },
-        "motivations": card.get("motivations", {}), "incentives": card.get("incentives", {}),
+        "motivations": goal_evolution.current_motivations(card.get("motivations", {}), config.get("motivation_changes")),
+        "motivation_evidence": config.get("motivation_evidence", {}),
+        "incentives": card.get("incentives", {}),
         "goals": card.get("goals", {}), "goal_updates": (durable or {}).get("goal_updates", {}),
         "current_goals": tick.get("current_goals", {}),
         "goal_evidence": config.get("goal_evidence", {}),
@@ -594,6 +618,8 @@ def advance(connection, config, now, allow_idle=True):
     # appraisal, never automatic action orders or claims about available food.
     body = tick["psychosomatic_snapshot"]["autonomic_state"]
     request["maintenance_needs"] = {
+        **{key: tick["next_history"][key] for key in ("last_wake_at", "last_wake_event_id", "hours_since_wake")
+           if key in tick["next_history"]},
         "hunger": body["hunger"], "fatigue": body["fatigue"],
         "sleep_debt": body["sleep_debt"], "activity": body["activity"],
         "suggested_evaluation": any(body[key] >= 60 for key in ("hunger", "fatigue", "sleep_debt")),

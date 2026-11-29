@@ -51,6 +51,31 @@ def file_lock(lock_path: Path):
 
 from golem_loop_modules import recall
 
+# Match resolve_relationship_target for both current and legacy event payloads.
+_SQL_WHITESPACE = "char(9,10,11,12,13,28,29,30,31,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)"
+_EVENT_SPEAKER = f"""coalesce(
+    CASE json_type(input, '$.relationship_target') WHEN 'text'
+         THEN nullif(trim(json_extract(input, '$.relationship_target'), {_SQL_WHITESPACE}), '') END,
+    CASE json_type(input, '$.stimulus.caller_or_target') WHEN 'text'
+         THEN nullif(nullif(trim(json_extract(input, '$.stimulus.caller_or_target'), {_SQL_WHITESPACE}), ''), 'caller') END
+)"""
+_RESOLVED_INCOMING = "status='resolved' AND json_extract(input,'$.kind')='incoming'"
+
+
+def ensure_contact_indexes(connection):
+    connection.execute(f"CREATE INDEX IF NOT EXISTS incoming_due ON events(due) WHERE {_RESOLVED_INCOMING}")
+    connection.execute(f"""CREATE INDEX IF NOT EXISTS incoming_speaker_due
+        ON events(({_EVENT_SPEAKER}),due) WHERE {_RESOLVED_INCOMING}""")
+
+
+def last_incoming(connection, at, speaker=None):
+    condition = f" AND {_EVENT_SPEAKER}=?" if speaker is not None else ""
+    args = (at, speaker) if speaker is not None else (at,)
+    return connection.execute(f"""SELECT id, due, json_extract(input,'$.topic') AS topic
+        FROM events WHERE {_RESOLVED_INCOMING} AND due <= ? {condition}
+        ORDER BY due DESC,rowid DESC LIMIT 1""", args).fetchone()
+
+
 _SCHEMA_ENSURED: dict[str, int] = {}
 
 
@@ -96,6 +121,8 @@ def ensure_activity_schema(connection):
         id TEXT PRIMARY KEY NOT NULL, entry TEXT NOT NULL
     )""")
     recall.ensure_schema(connection)
+    if connection.execute("SELECT 1 FROM sqlite_master WHERE name='events' AND type='table'").fetchone():
+        ensure_contact_indexes(connection)
     if db_file and stamp is not None:
         _SCHEMA_ENSURED[db_file] = stamp
 

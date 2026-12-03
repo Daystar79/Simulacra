@@ -106,7 +106,7 @@ UPDATE_FILES = [
     "scripts/golem_loop.py",
     "scripts/golem_loop_modules/__init__.py",
     *(f"scripts/golem_loop_modules/{name}.py" for name in (
-        "db", "activities", "projection", "cache", "dreams", "recall", "learning", "lifecycle",
+        "db", "activities", "projection", "cache", "dreams", "recall", "learning", "lifecycle", "host_notes",
     )),
     "scripts/golem_paths.py",
     "scripts/golem_physiology.py",
@@ -208,7 +208,7 @@ def update_installation(source: Path, target: Path, *, check: bool = False, char
     changes = []
     release_files = UPDATE_FILES
     if (target / "Muse.AI/SKILL.md").is_file():
-        release_files = [*release_files, "Muse.AI/SKILL.md", "Muse.AI/INSTALLATION.md"]
+        release_files = [*release_files, "Muse.AI/SKILL.md", "Muse.AI/INSTALLATION.md", "Muse.AI/MEMORY.md"]
     for name in release_files:
         src, dst = source / name, target / name
         if not src.is_file():

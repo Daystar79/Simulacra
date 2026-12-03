@@ -49,7 +49,7 @@ def file_lock(lock_path: Path):
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-from golem_loop_modules import recall
+from golem_loop_modules import host_notes, recall
 
 # Match resolve_relationship_target for both current and legacy event payloads.
 _SQL_WHITESPACE = "char(9,10,11,12,13,28,29,30,31,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)"
@@ -121,6 +121,7 @@ def ensure_activity_schema(connection):
         id TEXT PRIMARY KEY NOT NULL, entry TEXT NOT NULL
     )""")
     recall.ensure_schema(connection)
+    host_notes.initialize(connection)
     if connection.execute("SELECT 1 FROM sqlite_master WHERE name='events' AND type='table'").fetchone():
         ensure_contact_indexes(connection)
     if db_file and stamp is not None:
@@ -166,6 +167,8 @@ def read_object(path: Path) -> dict[str, Any]:
 def clear_activity_and_archive(connection):
     connection.execute("PRAGMA secure_delete=ON")
     connection.execute("DELETE FROM activities")
+    if connection.execute("SELECT 1 FROM sqlite_master WHERE name='host_notes' AND type='table'").fetchone():
+        connection.execute("DELETE FROM host_notes")
     if connection.execute("SELECT 1 FROM sqlite_master WHERE name='recall_cards'").fetchone():
         for table in ("recall_cards", "memory_cues", "authored_recall_version", "notebook"):
             connection.execute(f"DELETE FROM {table}")

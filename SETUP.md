@@ -24,7 +24,7 @@ From the repository root on Linux:
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install PyYAML==6.0.3
+.venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python scripts/run.py validate
 ```

@@ -62,27 +62,39 @@ The host provides the paths, message data, and `decide(request)` function. The c
 Use one checkout for the code and a persistent directory for the cast. Provision each character once, for example:
 
 ```bash
-python3 scripts/run.py golem loop --characters-dir /srv/characters --character-id talia init --card /cards/talia.yaml
-python3 scripts/run.py golem loop --characters-dir /srv/characters --character-id selene init --card /cards/selene.yaml
+python3 scripts/run.py golem loop --characters-dir /srv/characters --character-id rowan init --card /cards/rowan.yaml
+python3 scripts/run.py golem loop --characters-dir /srv/characters --character-id mira init --card /cards/mira.yaml
 ```
 
 Each directory contains its own `character.yaml`, `character_log.yaml`, and `runtime.sqlite3`. The database holds that character's event queue, memories recorded through learning, goals, and decisions. A shared source card pack can supply both characters. Provisioning copies the selected entry into each directory. Use `--log` to seed the private log. Use the card's stable `character_id` when present. A standalone source card without one receives the chosen ID in its private copy. For a pack the default selection key is the requested ID.
 
 Bind chat sessions, scheduled jobs, model history, delivery receipts, and any host-generated files to that directory's character. Return both `character_id` and `id` from the request when resolving a decision. Two characters can receive the same message ID independently.
 
-Use the same character route for durable memory writes. For example, `golem loop --characters-dir /srv/characters --character-id talia remember memory.json` saves an approved memory to Talia's log. The host can store any extra transcript or snapshot files alongside her database.
+Use the same character route for durable memory writes. For example, `golem loop --characters-dir /srv/characters --character-id rowan remember memory.json` saves an approved memory to Rowan’s log. The host can store any extra transcript or snapshot files alongside the character’s database.
 
 ```python
 from scripts.golem_loop import character_database, initialize_profile, wake_character
 
 # For a new installation this provisions the same layout as the CLI.
-initialize_profile("/srv/characters", "talia", "/cards/talia.yaml")
+initialize_profile("/srv/characters", "rowan", "/cards/rowan.yaml")
 # On each wake, the host supplies the ID bound to this chat or scheduled job.
 db = character_database("/srv/characters", character_id)
 wake_character(db, decide, event=event, character_id=character_id)
 ```
 
 For an existing character, pause its host and use `init --from-db /absolute/path/to/character.sqlite3` in a fresh profile directory to retain pending work and history. The source database is preserved. Existing single-character integrations can continue using `--db`. Golem now resolves relative file arguments from the caller's working directory. Use absolute paths for jobs that previously relied on checkout-relative paths. [Muse setup and import](Muse.AI/INSTALLATION.md)
+
+
+## Try two starter characters
+
+[Mira Vale](Examples/characters/mira_vale.yaml) has a ferry to repair. [Rowan Chen](Examples/characters/rowan_chen.yaml) wants to start a beginners’ ensemble while protecting time for personal practice. Initialize each card into a fresh profile to test distinct goals, voices, and histories.
+
+```sh
+python3 scripts/run.py golem loop --characters-dir ./profiles --character-id mira_vale init --card Examples/characters/mira_vale.yaml
+python3 scripts/run.py golem loop --characters-dir ./profiles --character-id rowan_chen init --card Examples/characters/rowan_chen.yaml
+```
+
+Persistent LLM hosts can bind each profile to its own context GUID and verify the active context at every turn. The GUID stays outside the model prompt. [Host context setup](scripts/README.md#bind-a-persistent-host-context)
 
 ## Update an existing host
 
@@ -111,7 +123,7 @@ From the repository root, set up Python and run the checks used in this project.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install PyYAML==6.0.3
+.venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python scripts/run.py validate
 ```

@@ -314,12 +314,24 @@ def pending_request(connection):
                 "to what happened. Leave the scores alone when the exchange supplies no new evidence."
             )
     snapshot = request["tick"]["psychosomatic_snapshot"]
-    if snapshot["autonomic_state"].get("activity") != "sleeping" and (request.get("current_goals") or request.get("motivations")):
+    idle = request["event"]["kind"] == "idle"
+    if idle:
+        request["event"].setdefault("context", "Time has passed without a new incoming event.")
+    if snapshot["autonomic_state"].get("activity") != "sleeping" and (
+        idle or request.get("current_goals") or request.get("motivations")
+    ):
         guidance = (
             "Choose how to spend this turn using current_goals, motivations, incentives, and past progress. "
             "Weigh competing commitments, the current opportunity, and what the body can do. "
             "A relationship or request can matter while another obligation takes priority."
         )
+        if idle:
+            guidance += (
+                " This is a quiet interval available for the character's own activities. "
+                "Consider a concrete step on an open project, time spent reading or making something tied "
+                "to an established interest, or reaching out to someone the character has reason to contact. "
+                "Use only resources and opportunities supported by the scene."
+            )
         if request["event"]["kind"] != "incoming":
             guidance += (
                 " Take a concrete feasible step on a goal when the opportunity fits. Use action for work done now "

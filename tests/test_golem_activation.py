@@ -11,6 +11,21 @@ from scripts import golem, golem_loop
 
 
 class TestGolemActivation(unittest.TestCase):
+    def test_maintenance_values_stay_visible_when_routine_cues_are_quiet(self):
+        state, _ = golem.overlay_log({"name": "Rowan"}, None)
+        def tick(level):
+            return golem.run_golem(state, {"elapsed_ms": 0},
+                                   history={"hunger": level, "last_fatigue": level, "sleep_debt": level})
+        quiet = tick(39)
+        snapshot = quiet["psychosomatic_snapshot"]
+        self.assertEqual([snapshot["autonomic_state"][key] for key in ("hunger", "fatigue", "sleep_debt")],
+                         [39, 39, 39])
+        self.assertNotIn("hunger (stomach)", quiet["next_history"]["recent_cues"])
+        self.assertNotIn("Physical fatigue", snapshot["output_vector"]["feels"])
+        salient = tick(40)["psychosomatic_snapshot"]
+        self.assertEqual(salient["autonomic_state"]["somatic_map"]["stomach"]["hunger"], 40)
+        self.assertIn("Sleep debt: 40/100", salient["output_vector"]["feels"])
+
     def test_live_somatic_cues_follow_regions_across_realms(self):
         scene = {"elapsed_ms": 0, "somatic_map": {
             "left_temple": {"pressure": 85}, "right_fingertip": {"tingling": 95}}}

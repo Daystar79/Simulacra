@@ -19,6 +19,7 @@ import time
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import UUID
 
 import yaml
 
@@ -158,6 +159,51 @@ def transaction(db: Path, *, mirror=True):
         connection.close()
 
 
+def context_guid(value):
+    try:
+        guid = UUID(value)
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise ValueError("Host context GUID must be a UUID") from exc
+    if not guid.int:
+        raise ValueError("Host context GUID must be nonzero")
+    return str(guid)
+
+
+def verify_host_context(config, context_file):
+    """Verify a trusted host loader's manifest outside the model packet."""
+    expected = config.get("host_context_guid")
+    if expected is None:
+        if context_file is not None:
+            raise ValueError("Register a host context GUID for this profile first")
+        return
+    path = context_file() if callable(context_file) else context_file
+    if path is None:
+        raise ValueError("This character requires a host context file")
+    try:
+        manifest = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise ValueError("Cannot read host context file") from exc
+    if (not isinstance(manifest, dict) or manifest.get("character_id") != config["character_id"]
+            or context_guid(manifest.get("context_guid")) != expected):
+        raise ValueError("Host context GUID does not match the character binding")
+
+
+def bind_host_context(connection, config, value):
+    if not config.get("character_id"):
+        raise ValueError("A host context binding requires a stable character ID")
+    guid = context_guid(value)
+    current = config.get("host_context_guid")
+    if current == guid:
+        return {"status": "bound"}
+    if current is not None:
+        raise ValueError("This character already has a different host context binding")
+    if connection.execute("SELECT 1 FROM events WHERE status='pending'").fetchone():
+        raise ValueError("Finish the pending turn before binding a host context")
+    config["host_context_guid"] = guid
+    connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+    return {"status": "bound"}
+
+
 def execute(db, args):
     with transaction(db) as connection:
         now = datetime.now(timezone.utc)
@@ -170,6 +216,9 @@ def execute(db, args):
         tag = {"character_id": config["character_id"]} if config.get("character_id") else {}
         if config.get("lifecycle"):
             return {"status": config["lifecycle"]}
+        if args.command == "bind-context":
+            return {**tag, **bind_host_context(connection, config, args.context_guid)}
+        verify_host_context(config, getattr(args, "context_file", None))
         if args.command == "run":
             return advance(connection, config, now)
         if args.command == "recalculate-expectations":
@@ -465,13 +514,14 @@ def assess_contact(db, event, actor_id, screen):
 
 
 def wake_character(db, decide, *, event=None, max_events=64, screen_abuse=None, actor_id=None,
-                   split_cache=False, character_id=None):
+                   split_cache=False, character_id=None, context_file=None):
     """Run a host heartbeat. decide(request) returns one JSON-compatible character decision.
 
     The callback receives the compact decision context: the projection a
     host prompt needs, without the full tick internals that remain stored in
     SQLite. Pass split_cache=True for a KV-cache-ready
-    {prefix_hash, static_prefix, dynamic_turn} split.
+    {prefix_hash, static_prefix, dynamic_turn} split. Bound profiles require
+    context_file, a manifest path or a callback returning the active manifest path.
     """
     db = Path(db).resolve()
     if not db.is_file():
@@ -482,16 +532,19 @@ def wake_character(db, decide, *, event=None, max_events=64, screen_abuse=None, 
     try:
         return _wake_with_connection(connection, db, decide, event=event, max_events=max_events,
                                      screen_abuse=screen_abuse, actor_id=actor_id,
-                                     split_cache=split_cache, character_id=character_id)
+                                     split_cache=split_cache, character_id=character_id, context_file=context_file)
     finally:
         connection.close()
 
 
 def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
-                          screen_abuse=None, actor_id=None, split_cache=False, character_id=None):
+                          screen_abuse=None, actor_id=None, split_cache=False, character_id=None, context_file=None):
     with staged_transaction(connection):
         ensure_activity_schema(connection)
-        owner = runtime_config(connection, character_id).get("character_id")
+        config = runtime_config(connection, character_id)
+        if config.get("lifecycle") != "deleted":
+            verify_host_context(config, context_file)
+        owner = config.get("character_id")
         if owner and event is not None and event.get("character_id", owner) != owner:
             raise ValueError("Event character ID does not match the selected database")
     flush_memory_log(connection)
@@ -511,6 +564,8 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
 
     with staged_transaction(connection):
         config = runtime_config(connection)
+        if config.get("lifecycle") != "deleted":
+            verify_host_context(config, context_file)
         if config.get("lifecycle") == "deleting":
             _finish_deletion(db, connection, config)
             return {"status": "deleted"}
@@ -526,6 +581,7 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
                 config = runtime_config(connection)
                 if config.get("lifecycle"):
                     return {"status": config["lifecycle"]}
+                verify_host_context(config, context_file)
                 if not handled and event is not None:
                     receipt = completed_event(connection, event["id"])
                     if receipt:
@@ -553,6 +609,7 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
                 config = runtime_config(connection)
                 if config.get("lifecycle"):
                     return {"status": config["lifecycle"]}
+                verify_host_context(config, context_file)
                 result = resolve(connection, decision, config["history"], datetime.now(timezone.utc))
             if result.get("remembered"):
                 flush_memory_log(connection)
@@ -568,6 +625,7 @@ def main(argv):
     paths.add_argument("--db", type=Path, help="Existing single-character database path")
     paths.add_argument("--characters-dir", type=Path, help="Parent of private character directories")
     parser.add_argument("--character-id", help="Stable character ID from the host route")
+    parser.add_argument("--context-file", type=Path, help="Manifest from the host's selected context loader")
     commands = parser.add_subparsers(dest="command", required=True)
     init = commands.add_parser("init")
     init_source = init.add_mutually_exclusive_group(required=True)
@@ -583,6 +641,8 @@ def main(argv):
     prepare = commands.add_parser("prepare", help="Prepare or resume one compact host decision")
     prepare.add_argument("--event", type=Path, help="Queue this event first (use - for stdin)")
     prepare.add_argument("--split-cache", action="store_true", help="Split output into static_prefix + dynamic_turn for KV caching")
+    binding = commands.add_parser("bind-context", help="Register the trusted context GUID")
+    binding.add_argument("context_guid")
     commands.add_parser("pending")
     commands.add_parser("status")
     commands.add_parser("recalculate-expectations", help="Refresh current estimates from recorded outcomes")

@@ -31,6 +31,67 @@ class TestCharacterProfiles(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         return result.stderr
 
+    def test_bound_profiles_reject_cross_context_and_mid_turn_switch(self):
+        mira_guid = "2c353bbe-6e94-4db5-a566-efc544e4aab5"
+        rowan_guid = "a897146b-f378-4999-932c-b381ab30c287"
+        for who, guid in (("mira_vale", mira_guid), ("rowan_chen", rowan_guid)):
+            card = golem.ROOT / "Examples" / "characters" / f"{who}.yaml"
+            self.cli(who, "init", "--card", str(card))
+            self.assertEqual(self.cli(who, "bind-context", guid)["status"], "bound")
+            (self.root / f"{who}.json").write_text(json.dumps({"character_id": who, "context_guid": guid}))
+
+        mira = self.root / "mira_vale.json"
+        rowan = self.root / "rowan_chen.json"
+        db = loop.character_database(self.profiles, "mira_vale")
+        event = {"id": "same-id", "kind": "incoming", "text": "Morning."}
+        self.assertIn("requires a host context file", self.cli("mira_vale", "prepare", check=False))
+        self.assertIn("does not match", self.cli("mira_vale", "--context-file", str(rowan), "prepare",
+                                                 "--event", "-", payload=event, check=False))
+        selected_file = mira
+        def switching_host(packet):
+            nonlocal selected_file
+            self.assertNotIn("host_context_guid", json.dumps(packet))
+            selected_file = rowan
+            return {"id": event["id"], "character_id": "mira_vale", "reply": "Morning."}
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            loop.wake_character(db, switching_host, event=event, context_file=lambda: selected_file)
+        pending = self.cli("mira_vale", "--context-file", str(mira), "prepare")
+        self.assertEqual(pending["request"]["event"]["id"], event["id"])
+        decision = {"id": event["id"], "character_id": "mira_vale", "reply": "Morning."}
+        self.assertIn("does not match", self.cli("mira_vale", "--context-file", str(rowan), "resolve",
+                                                 "-", payload=decision, check=False))
+        self.assertEqual(self.cli("mira_vale", "--context-file", str(mira), "resolve",
+                                  "--receipt", "-", payload=decision)["reply"], "Morning.")
+        other = self.cli("rowan_chen", "--context-file", str(rowan), "prepare", "--event", "-", payload=event)
+        self.assertEqual(other["request"]["character_id"], "rowan_chen")
+
+    def test_card_builder_previews_and_creates_a_fresh_private_profile(self):
+        command = [sys.executable, str(golem.ROOT / "scripts/run.py"), "build-card",
+                   "--characters-dir", "characters"]
+        answers = "\n".join(("Éda Vale", "32", "", "Repair the ferry", "Keep the island connected",
+                             "Assumes no one will help", "Plain and brisk", "carving; tide pools", "VI", ""))
+        preview = subprocess.run([*command, "--preview"], cwd=self.root, input=answers,
+                                 text=True, capture_output=True, check=True)
+        draft = yaml.safe_load(preview.stdout)
+        self.assertFalse(self.profiles.exists())
+        self.assertEqual(draft["character_id"], "eda_vale")
+        self.assertFalse(draft["canon_adult"])
+        self.assertEqual(draft["active_focus"], "Realm VI — Compassion")
+        built = subprocess.run(command, cwd=self.root, input=answers + "yes\n",
+                               text=True, capture_output=True, check=True)
+        directory = self.profiles / "eda_vale"
+        self.assertEqual(Path(json.loads(built.stdout)["database"]), directory / "runtime.sqlite3")
+        self.assertEqual(yaml.safe_load((directory / "character.yaml").read_text(encoding="utf-8")), draft)
+        self.assertEqual(yaml.safe_load((directory / "character_log.yaml").read_text()), {"character_id": "eda_vale"})
+        request = self.cli("eda_vale", "prepare", "--event", "-",
+                           payload={"id": "morning", "kind": "world"})["request"]
+        self.assertEqual(request["current_goals"]["primary_goal"]["objective"], "Repair the ferry")
+        self.assertEqual(request["motivations"]["primary_motivation"]["reason"], "Keep the island connected")
+        duplicate = subprocess.run(command, cwd=self.root, input=answers + "yes\n",
+                                   text=True, capture_output=True)
+        self.assertEqual(duplicate.returncode, 1)
+        self.assertIn("already contains files", duplicate.stderr)
+
     def test_scene_render_rechecks_profile_cards_on_resume(self):
         self.pack.write_text("characters:\n  talia: {name: Talia, age: 30, canon_adult: true}\n"
                              "  selene: {name: Selene, age: 27, canon_adult: true, cognitive_bias: PRIVATE_TEST_VALUE}\n")

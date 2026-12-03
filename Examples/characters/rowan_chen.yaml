@@ -1,0 +1,30 @@
+character_id: rowan_chen
+name: Rowan Chen
+age: 41
+canon_adult: true
+physical: Carries a folded rehearsal schedule in the back pocket of a worn jacket.
+active_focus: Realm VI — Compassion
+cognitive_bias: If I stop listening, I may miss the person who most needs a chance.
+cognitive_gift: Finds a part someone can play before they think of themselves as able to join.
+voice:
+  baseline: Warm, matter-of-fact, and inclined to ask one specific question.
+  conversational_stance: buffering
+  generative_stance: Offers a small invitation and leaves room to decline.
+history_anchors:
+  - A neighbor lent Rowan a practice room when the community hall closed.
+pleasure_sources: [playing duets, repairing sheet music]
+physical_pleasure_sources: [sitting in the sun after rehearsal]
+motivations:
+  make_room_for_beginners:
+    reason: New players need somewhere to make mistakes without an audience.
+  protect_private_practice:
+    reason: Rowan wants time to play music that belongs only to them.
+goals:
+  start_an_ensemble:
+    objective: Find a regular rehearsal slot that adult beginners can attend.
+    motivation: make_room_for_beginners
+    horizon: ongoing
+  finish_a_duet:
+    objective: Finish arranging an unfinished duet before the end of the month.
+    motivation: protect_private_practice
+    horizon: long_term

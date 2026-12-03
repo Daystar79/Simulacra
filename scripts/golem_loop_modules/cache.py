@@ -79,7 +79,7 @@ def _store_character_cache(connection, key, entry):
     _ensure_character_cache_table(connection)
     connection.execute(
         "INSERT OR REPLACE INTO character_cache (id, data) VALUES (1, ?)",
-        (json.dumps({"key": list(key), "entry": entry}, separators=(",", ":")),),
+        (json.dumps({"key": list(key), "entry": entry}, separators=(",", ":"), default=str),),
     )
 
 
@@ -153,7 +153,7 @@ def migrate_runtime_row(connection, config):
         "durable": legacy.get("durable"),
     }
     connection.execute("INSERT OR REPLACE INTO character_cache (id, data) VALUES (1, ?)",
-                       (json.dumps({"key": list(key), "entry": stored}, separators=(",", ":")),))
+                       (json.dumps({"key": list(key), "entry": stored}, separators=(",", ":"), default=str),))
     connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     return config
 

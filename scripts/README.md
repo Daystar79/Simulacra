@@ -469,3 +469,5 @@ python3 scripts/run.py golem loop --characters-dir ./profiles --character-id mir
 Pass `--context-file` for subsequent access to a bound profile, including background jobs and receipt retries. With the Python host API, pass `context_file` to `wake_character`. Supply a callback returning the loader’s active manifest path if that path can change during generation. The runtime checks again after the decision callback and leaves the event pending if the context changed. An unbound profile retains its existing behavior.
 
 The GUID is an identity check between the trusted loader and the database. Keep the desk and character retrieval and write paths isolated, and keep manifest selection under host control. The host still owns delivery routing and verification before sending a receipt to a room.
+
+For host-only continuity and Daylight notes, use `context-notes` on a private bound profile. These records travel with the profile database. [Muse scoped memory charter](../Muse.AI/MEMORY.md)

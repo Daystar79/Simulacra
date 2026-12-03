@@ -47,10 +47,24 @@ class TestCharacterProfiles(unittest.TestCase):
         self.assertIn("requires a host context file", self.cli("mira_vale", "prepare", check=False))
         self.assertIn("does not match", self.cli("mira_vale", "--context-file", str(rowan), "prepare",
                                                  "--event", "-", payload=event, check=False))
+        day_note = {"id": "move-1", "kind": "daylight", "author": "operator",
+                    "at": "2026-11-30T10:00:00-08:00", "note": "Moved the room."}
+        mira_route = ("--context-file", str(mira), "context-notes")
+        self.assertTrue(self.cli("mira_vale", *mira_route, "append", "-", payload=day_note)["created"])
+        self.assertFalse(self.cli("mira_vale", *mira_route, "append", "-", payload=day_note)["created"])
+        first_note, = self.cli("mira_vale", *mira_route, "list", "daylight")["notes"]
+        self.assertEqual(first_note["at"], "2026-11-30T18:00:00.000000+00:00")
+        self.assertEqual(first_note["note"], day_note["note"])
+        self.assertEqual(self.cli("mira_vale", *mira_route, "list", "continuity")["notes"], [])
+        self.assertEqual(self.cli("rowan_chen", "--context-file", str(rowan), "context-notes",
+                                  "list", "daylight")["notes"], [])
+        self.assertIn("does not match", self.cli("mira_vale", "--context-file", str(rowan),
+                                                 "context-notes", "list", "daylight", check=False))
         selected_file = mira
         def switching_host(packet):
             nonlocal selected_file
             self.assertNotIn("host_context_guid", json.dumps(packet))
+            self.assertNotIn(day_note["note"], json.dumps(packet))
             selected_file = rowan
             return {"id": event["id"], "character_id": "mira_vale", "reply": "Morning."}
         with self.assertRaisesRegex(ValueError, "does not match"):

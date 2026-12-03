@@ -1,6 +1,6 @@
 # Simulacra on Muse.AI
 
-Use the existing Simulacra Python CLI and persistent SQLite loop. Muse.AI is a scheduled cognitive host, not a second Golem implementation. Read the full setup guide at [INSTALLATION.md](INSTALLATION.md).
+Use the existing Simulacra Python CLI and persistent SQLite loop. Muse.AI is a scheduled cognitive host, not a second Golem implementation. Read the full setup guide from the Simulacra checkout at `$SIMULACRA_DIR/Muse.AI/INSTALLATION.md`.
 
 ## Shared installation and private character directories
 
@@ -8,10 +8,21 @@ Use one Simulacra checkout on the VM. Bind each chat and scheduled job to its ow
 
 ```bash
 SIMULACRA_DIR="${SIMULACRA_DIR:-$HOME/workspace/repos/Simulacra}"
-CHARACTERS_DIR="$HOME/workspace/simulacra/characters"
+CHARACTERS_DIR="${CHARACTERS_DIR:-$HOME/workspace/simulacra/characters}"
 # Example job binding. Set a different value in each character's job.
 CHARACTER_ID=rowan
+PROFILE_DIR="$CHARACTERS_DIR/$CHARACTER_ID"
+# Example path. The trusted loader supplies the manifest of the context it actually opens.
+CONTEXT_FILE="$PROFILE_DIR/host-context/context.json"
 ```
+
+### Load character context from explicit paths
+
+For a character turn, run the skill at `$SIMULACRA_DIR/Muse.AI/SKILL.md` and take identity and durable memory from Golem's prepared request. Its sources are `$PROFILE_DIR/character.yaml`, `$PROFILE_DIR/character_log.yaml`, and `$PROFILE_DIR/runtime.sqlite3`. Use `identity_anchor`, `recent`, and `recalled_memories` from that packet in the model context. The CLI reads the profile files.
+
+The desk's `SOUL.md`, `IDENTITY.md`, and `MEMORY.md` are host context. Exclude them from the character session's bootstrap, retrieval, summaries, and writes. Resolve character files by the configured absolute paths. A missing file or binding is a setup error. Stop the turn and report it to the desk. Use the bound profile’s `context-notes` command for optional character-authored continuity. The character’s cue-recalled durable memory goes through Golem’s `remember` workflow.
+
+If the platform auto-injects desk files before running the skill, use a separate character session with a profile-specific workspace and memory configuration. A context GUID verifies the selected profile while the host loader controls which material enters that session.
 
 For first provisioning, run the following from the shared checkout with the character's source card. An optional source log can be supplied with `--log`. To bring over a running character's history, follow the database import instructions in [INSTALLATION.md](INSTALLATION.md).
 
@@ -19,12 +30,16 @@ For first provisioning, run the following from the shared checkout with the char
 python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS_DIR" --character-id "$CHARACTER_ID" init --card /path/to/rowan.yaml
 ```
 
+## Scoped memory
+
+Read the charter at `$SIMULACRA_DIR/Muse.AI/MEMORY.md`. Store the character’s own continuity and any Daylight records through `context-notes` with the active context manifest. Load continuity only for a relevant handoff and keep it subordinate to the prepared turn. For an operational intervention relevant on waking, consult Daylight and disclose it plainly. Keep desk memory in its own workspace and leave cross-context pointers for the operator to handle. [Scoped memory charter](MEMORY.md)
+
 ## Prepare and resolve one turn
 
-Use the same decision path for incoming messages and scheduled wakes. On an incoming message, the transport supplies its stable event ID and actual text to `prepare --event -` as JSON on stdin. A scheduled wake calls `prepare` with no event. Preparation queues the input, advances the next due event or resumes its saved tick, and returns the character's decision context in one tool call. Use the established screened Python adapter for runtimes with registered owned files.
+Use the same decision path for incoming messages and scheduled wakes. The examples below assume a bound profile. For an unbound profile, omit the `--context-file` argument. On an incoming message, the transport supplies its stable event ID and actual text to `prepare --event -` as JSON on stdin. A scheduled wake calls `prepare` with no event. Preparation queues the input, advances the next due event or resumes its saved tick, and returns the character's decision context in one tool call. Use the established screened Python adapter for runtimes with registered owned files.
 
 ```bash
-python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS_DIR" --character-id "$CHARACTER_ID" prepare --event - <<'JSON'
+python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS_DIR" --character-id "$CHARACTER_ID" --context-file "$CONTEXT_FILE" prepare --event - <<'JSON'
 {"id":"transport-id","kind":"incoming","context":"Did you hear the news?"}
 JSON
 ```
@@ -40,7 +55,7 @@ Use `identity_anchor.pleasure_sources` as private context when judging what the 
 Return the exact `character_id` and event ID from the prepared request and the reply in the character's voice. Include a brief `action` when something happens and any substantive `learning`, `remember` (`{"summary": "...", "cues": ["..."]}` to promote a durable memory in-turn), `appraisal`, or `activity` change when it occurs. Ordinary dialogue needs only `character_id`, `id`, and `reply` in profile mode. The runtime persists the tick. Routine turns require no snapshot files, grounding essay, separate emotion analysis, or timeline read.
 
 ```bash
-python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS_DIR" --character-id "$CHARACTER_ID" resolve --receipt - <<'JSON'
+python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS_DIR" --character-id "$CHARACTER_ID" --context-file "$CONTEXT_FILE" resolve --receipt - <<'JSON'
 {"character_id":"rowan","id":"transport-id","reply":"What happened?"}
 JSON
 ```
@@ -84,9 +99,9 @@ Bind the profile to the GUID of its own persistent context. Pass the manifest of
 ## Restart, inspect, diagnose
 
 ```bash
-python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS_DIR" --character-id "$CHARACTER_ID" status
-python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS_DIR" --character-id "$CHARACTER_ID" pending
-python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS_DIR" --character-id "$CHARACTER_ID" timeline --limit 100
+python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS_DIR" --character-id "$CHARACTER_ID" --context-file "$CONTEXT_FILE" status
+python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS_DIR" --character-id "$CHARACTER_ID" --context-file "$CONTEXT_FILE" pending
+python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS_DIR" --character-id "$CHARACTER_ID" --context-file "$CONTEXT_FILE" timeline --limit 100
 ```
 
 At a VM replacement, use the same checkout path (or update `SIMULACRA_DIR`) and persistent database path. The SQLite queue restores active/due activities and pending cognitive requests. Never initialize a replacement database over the existing one. Never substitute LLM estimates for Golem CLI output; if Python, PyYAML, or the checkout is unavailable, report the execution failure and retry after the capability is restored.

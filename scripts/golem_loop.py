@@ -35,6 +35,7 @@ else:
     import relationship_memory
 
 from golem_logs import mirror_memories
+from golem_loop_modules import host_notes
 from golem_loop_modules.activities import (  # noqa: E402, F401
     active_activity,
     apply_activity_decision,
@@ -205,7 +206,7 @@ def bind_host_context(connection, config, value):
 
 
 def execute(db, args):
-    with transaction(db) as connection:
+    with transaction(db, mirror=args.command != "context-notes") as connection:
         now = datetime.now(timezone.utc)
         if args.command == "init":
             return setup(connection, args, now)
@@ -219,6 +220,12 @@ def execute(db, args):
         if args.command == "bind-context":
             return {**tag, **bind_host_context(connection, config, args.context_guid)}
         verify_host_context(config, getattr(args, "context_file", None))
+        if args.command == "context-notes":
+            if not (config.get("profile") and config.get("host_context_guid")):
+                raise ValueError("Scoped notes require a private profile bound to a host context")
+            if args.notes_command == "append":
+                return {**tag, **host_notes.append_note(connection, read_object(args.entry), now)}
+            return {**tag, "notes": host_notes.list_notes(connection, args.kind, args.limit)}
         if args.command == "run":
             return advance(connection, config, now)
         if args.command == "recalculate-expectations":
@@ -643,6 +650,12 @@ def main(argv):
     prepare.add_argument("--split-cache", action="store_true", help="Split output into static_prefix + dynamic_turn for KV caching")
     binding = commands.add_parser("bind-context", help="Register the trusted context GUID")
     binding.add_argument("context_guid")
+    notes = commands.add_parser("context-notes", help="Read or append private continuity and Daylight records")
+    notes_commands = notes.add_subparsers(dest="notes_command", required=True)
+    notes_commands.add_parser("append").add_argument("entry", type=Path, help="Note JSON file or - for stdin")
+    list_notes = notes_commands.add_parser("list")
+    list_notes.add_argument("kind", choices=host_notes.KINDS)
+    list_notes.add_argument("--limit", type=int, default=20)
     commands.add_parser("pending")
     commands.add_parser("status")
     commands.add_parser("recalculate-expectations", help="Refresh current estimates from recorded outcomes")
@@ -659,6 +672,8 @@ def main(argv):
     args = parser.parse_args(argv)
     if args.command == "timeline" and args.limit < 1:
         parser.error("--limit must be positive")
+    if args.command == "context-notes" and args.notes_command == "list" and not 1 <= args.limit <= 100:
+        parser.error("--limit must be between 1 and 100")
     try:
         if args.characters_dir is not None:
             args.db = character_database(args.characters_dir, args.character_id)

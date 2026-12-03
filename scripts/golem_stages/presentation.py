@@ -28,17 +28,22 @@ def stage_presentation(t):
     t.commit_eligible = t.pressure_tier in ("Medium", "High")
     t.rules.append(f"COMMIT_GATE:{'ELIGIBLE' if t.commit_eligible else 'EPHEMERAL_ONLY'}")
 
+    # Ordinary maintenance pressure contributes to the body state before it
+    # becomes salient enough to offer as a felt cue.
+    hunger_cue = t.hunger if t.hunger >= 40 else 0
+    fatigue_cue = t.fatigue if t.fatigue >= 40 else 0
+    sleep_debt_cue = t.sleep_debt if t.sleep_debt >= 40 else 0
     t.mapped_body = somatic_map(t.stimulus, (
-        ("stomach", "hunger", t.hunger), ("gut", "queasiness", t.visceral_revulsion),
+        ("stomach", "hunger", hunger_cue), ("gut", "queasiness", t.visceral_revulsion),
         ("eye", "light discomfort", t.exposure_state["bright_light_discomfort"]),
         ("ear", "noise discomfort", t.exposure_state["noise_discomfort"]),
         ("skin", "cold discomfort", t.exposure_state["cold_discomfort"]),
         ("skin", "heat discomfort", t.exposure_state["heat_discomfort"]),
-        ("whole_body", "fatigue", t.fatigue), ("whole_body", "pain", t.physical_pain),
+        ("whole_body", "fatigue", fatigue_cue), ("whole_body", "pain", t.physical_pain),
         ("chest", "breathing effort", t.exertion),
         ("jaw", "tension", clamp((t.stress - 35) * 0.7)),
         ("shoulder", "bracing", clamp(t.stress - 45) if t.involuntary_response == "brace" else 0),
-        ("eyelid", "heaviness", clamp(t.fatigue - 35)),
+        ("eyelid", "heaviness", clamp(fatigue_cue - 35)),
         ("thigh", "heaviness", clamp(t.exertion - 40)),
         ("shoulder", "easing tension", clamp(t.release["settling"] - 25)),
         ("whole_body", "physical pleasure", clamp(t.physical_pleasure)),
@@ -53,11 +58,11 @@ def stage_presentation(t):
     t.cue_text = "; ".join(t.somatic_cues)
     t.zone_text = ", ".join(t.zones)
     t.feels = f"{t.cue_text} ({t.zone_text})." if t.cue_text else "No salient localized cue."
-    if t.hunger:
+    if hunger_cue:
         t.feels += f" Hunger: {t.hunger}/100."
-    if t.fatigue:
+    if fatigue_cue:
         t.feels += f" Physical fatigue: {t.fatigue}/100."
-    if t.sleep_debt:
+    if sleep_debt_cue:
         t.feels += f" Sleep debt: {t.sleep_debt}/100."
     if t.exhaustion:
         t.feels += f" Exhaustion: {t.exhaustion}/100."

@@ -22,6 +22,7 @@ CM_FORCE_OS=unix    python3 scripts/run.py lint Drafts/
 
 | Tool | Purpose | Example |
 |:---|:---|:---|
+| `build-card` | Interview and initialize a private character profile | `… build-card --characters-dir /srv/characters` |
 | `deploy` | Push framework scaffolds to a sibling book folder | `… deploy MyNovel` |
 | `lint` | Scan drafts for system leaks / banned fillers | `… lint Drafts/` |
 | `validate` | Check a psychosomatic JSON snapshot against the schema | `… validate [state.json]` |
@@ -415,6 +416,8 @@ This stores complete resolved/failed request JSON in the `request_archive` table
 
 Give Mistral the Markdown assignment in a cloud workspace with the Simulacra checkout. It identifies the tick stages to extract and the tests that verify host compatibility and relationship isolation. [Mistral cloud assignment](../Framework/Prompts/mistral_modularize_golem.md)
 
+Routine hunger, fatigue, and sleep debt remain in the numeric body state at every level. Golem starts surfacing their inferred narrative cues at 40/100. The maintenance evaluation flag still marks more pressing needs at 60/100.
+
 ### Time since waking
 
 A timestamped transition out of sleep saves `last_wake_at` and `last_wake_event_id` in the character’s history. The host can read both and `hours_since_wake` in `maintenance_needs`. The runtime calculates elapsed scene time from the recorded wake across midnight and restarts. The next actual wake resets the anchor. A scheduled sleep wakes the character when the due event resolves unless the host explicitly extends it. Existing histories get a wake anchor at their next recorded transition out of sleep. If an older runtime resolved a scheduled sleep event without closing the activity, the next background tick queues a recovery wake at the original due time or the latest processed scene timestamp, whichever is later.
@@ -436,3 +439,33 @@ Use the pending event’s ID and any required `character_id`. The scene stays in
 Cue-matched memories rank by their strongest encoding signal, with newer scene timestamps breaking ties. Golem measures emotional intensity and physical sensation separately. Simulacra can mark a particular detail with `remember_by_choice: true` when the character consciously tries to hold onto it. That supplies a strength floor of 85/100. At 14 simulated days, ordinary memories surface as a key point. Memories with recall strength of at least 80/100 retain their full saved summary. These are simulation defaults. Character databases retain the original record, including the distinction between dreams and waking experiences. A decision may supply a short `remember.key_point` and an `emotional_intensity` or `physical_intensity` override for the particular detail. Without a key point, the runtime uses a bounded excerpt. Legacy memories use the source event’s scene time and recorded intensity when available. Undated authored memories remain undated.
 
 Each character can keep timestamped notebook entries in their private database. A decision can write exact text with `{"notebook":{"write":"Meet at the east gate at six."}}` or search with `{"notebook":{"read":"east gate"}}`. A read returns up to five newest matches in `notebook_page` on the next prepared turn. Notebook entries survive restarts and stay outside ordinary cue recall.
+
+
+## Build a starter character
+
+Run `python3 scripts/run.py build-card --characters-dir /srv/characters`. The interview records the character’s identity, first goal and motivation, coping assumption, voice, and interests. The Ten Realms menu describes the choices in plain language. Leave optional answers blank to keep Golem’s neutral defaults. An age of at least 18 and explicit canon confirmation are required to enable adult eligibility.
+
+The builder derives the profile ID from the name. Use `--character-id` for a different ID. The confirmation creates the card, a fresh log, and the SQLite runtime together. Use `--preview` to print the YAML without creating a profile. The same character ID can then be used with `golem loop --characters-dir … --character-id … prepare`.
+
+For a deeper design interview, use the existing [character builder prompt](../Framework/Prompts/character_builder_prompt.md).
+
+
+## Bind a persistent host context
+
+Create a distinct UUID for each character context and keep its manifest with that context store. The trusted host loader supplies the manifest file belonging to the context it actually opened. For Mira, a manifest looks like this.
+
+```json
+{"character_id":"mira_vale","context_guid":"2c353bbe-6e94-4db5-a566-efc544e4aab5"}
+```
+
+Use your own UUID. Finish any pending turn, then register the UUID once on that character’s profile.
+
+```sh
+python3 scripts/run.py golem loop --characters-dir ./profiles --character-id mira_vale bind-context 2c353bbe-6e94-4db5-a566-efc544e4aab5
+python3 scripts/run.py golem loop --characters-dir ./profiles --character-id mira_vale --context-file /path/to/active-context.json prepare --event -
+python3 scripts/run.py golem loop --characters-dir ./profiles --character-id mira_vale --context-file /path/to/active-context.json resolve --receipt -
+```
+
+Pass `--context-file` for subsequent access to a bound profile, including background jobs and receipt retries. With the Python host API, pass `context_file` to `wake_character`. Supply a callback returning the loader’s active manifest path if that path can change during generation. The runtime checks again after the decision callback and leaves the event pending if the context changed. An unbound profile retains its existing behavior.
+
+The GUID is an identity check between the trusted loader and the database. Keep the desk and character retrieval and write paths isolated, and keep manifest selection under host control. The host still owns delivery routing and verification before sending a receipt to a room.

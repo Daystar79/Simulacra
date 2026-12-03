@@ -13,7 +13,7 @@ export CHARACTER_ID="rowan"
 export CHARACTERS_DIR="$SIMULACRA_DATA/characters"
 ```
 
-Bind the ID separately in each chat adapter and heartbeat. Give each character its own Muse conversation history and tool working directory under `$CHARACTERS_DIR/$CHARACTER_ID`. Share the checkout and read-only framework instructions across jobs.
+Bind the ID separately in each chat adapter and heartbeat. Give each character its own Muse conversation history and tool working directory under `$CHARACTERS_DIR/$CHARACTER_ID`. Share the checkout and read-only framework instructions across jobs. To enforce the context binding, register each character’s UUID and pass the selected context’s manifest with `--context-file` before the subcommand in the examples below. Pass `context_file` when using the Python host API. [Host context setup](../scripts/README.md#bind-a-persistent-host-context)
 
 ## 2. Provision or import a character
 

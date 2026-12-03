@@ -43,6 +43,8 @@ DEPLOY_ALLOWLIST = frozenset({
 #   - Characters/Relations.md / filled logs
 # Downstream projects own their host runtime; this repo ships the framework only.
 FRAMEWORK_FILES = [
+    "Examples/characters/mira_vale.yaml",
+    "Examples/characters/rowan_chen.yaml",
     "Framework/Main.md",
     "Framework/CognitivePipeline.md",
     "Framework/rules_index.yaml",
@@ -98,6 +100,7 @@ UPDATE_FILES = [
     "Framework/Schemas/examples/psychosomatic_state.example.json",
     "scripts/README.md",
     "scripts/goal_evolution.py",
+    "scripts/build_card.py",
     "scripts/relationship_memory.py",
     "scripts/golem.py",
     "scripts/golem_loop.py",

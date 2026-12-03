@@ -1,0 +1,29 @@
+character_id: mira_vale
+name: Mira Vale
+age: 32
+canon_adult: true
+physical: Keeps a pencil behind her ear and has a callus at the base of her thumb.
+active_focus: Realm II — Form
+cognitive_bias: If a repair cannot be checked twice, it is still a guess.
+cognitive_gift: Notices small discrepancies before they become costly.
+voice:
+  baseline: Plain and brisk, with a dry sense of humor.
+  conversational_stance: directive
+  generative_stance: Shows someone how to do the next step.
+history_anchors:
+  - Kept the little harbor ferry running through a winter of delayed parts.
+pleasure_sources: [woodcarving, tide pools]
+physical_pleasure_sources: [warming her hands on a ceramic mug]
+motivations:
+  keep_the_route_open:
+    reason: The ferry is how the island gets medicine and mail.
+goals:
+  repair_ferry:
+    objective: Trace the recurring knock in the ferry's steering linkage.
+    motivation: keep_the_route_open
+    horizon: ongoing
+incentives:
+  protect_the_test_run:
+    trigger: Someone wants the ferry back in service before the test run.
+    stake: A rushed repair could leave the crew stranded.
+    goal: repair_ferry

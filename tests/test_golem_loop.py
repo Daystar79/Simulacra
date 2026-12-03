@@ -214,7 +214,8 @@ class TestGolemLoop(unittest.TestCase):
                 return json.loads(result.stdout)
 
             first = {"id": "one", "kind": "incoming", "context": "Good morning.",
-                     "stimulus": {"appraisal": {"delight": 71}, "emotions": {"pride": 24}}}
+                     "stimulus": {"appraisal": {"delight": 71}, "emotions": {"pride": 24},
+                                  "somatic_map": {"palm": {"warmth": 45}}}}
             second = {"id": "two", "kind": "incoming", "context": "Going out?"}
             prepared = run(["prepare", "--event", "-"], first)
             request = prepared["request"]

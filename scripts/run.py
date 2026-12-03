@@ -9,6 +9,7 @@ Usage:
   python scripts/run.py deploy [target]
   python scripts/run.py lint <path> [--ext .md,.txt]
   python scripts/run.py golem --card <card.yaml> --stimulus <json_or_path>
+  python scripts/run.py build-card --characters-dir /path/to/profiles
 
 Environment:
   CM_FORCE_OS=windows|unix   Override auto-detection (for testing).
@@ -26,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = Path(__file__).resolve().parent
 
-TOOLS: tuple[str, ...] = ("deploy", "lint", "validate", "validate_state", "validate-state", "golem")
+TOOLS: tuple[str, ...] = ("deploy", "lint", "validate", "validate_state", "validate-state", "golem", "build-card")
 
 
 def detect_family() -> str:
@@ -85,6 +86,8 @@ def python_core(tool: str) -> Path:
         return ROOT / "scripts" / "validate_state.py"
     if tool == "golem":
         return ROOT / "scripts" / "golem.py"
+    if tool == "build-card":
+        return SCRIPTS / "build_card.py"
     raise KeyError(tool)
 
 
@@ -138,7 +141,7 @@ def run_python_core(tool: str, args: list[str]) -> int:
     print(f"[run] python core → {core.relative_to(ROOT)}", file=sys.stderr, flush=True)
     # Golem locates its bundled resources from __file__. Relative character
     # files belong to the calling host's working directory.
-    return subprocess.call(cmd, cwd=None if tool == "golem" else str(ROOT))
+    return subprocess.call(cmd, cwd=None if tool in ("golem", "build-card") else str(ROOT))
 
 
 def usage() -> None:
@@ -154,6 +157,7 @@ Usage:
   python scripts/run.py lint <path> [linter args...]
   python scripts/run.py validate [state_file_or_dir]
   python scripts/run.py golem --card <card.yaml> --stimulus <json_or_path>
+  python scripts/run.py build-card --characters-dir /path/to/profiles
 
 Platform wrappers (AI: pick by OS if not using this launcher):
   Unix:    scripts/unix/deploy.sh | lint.sh | validate.sh
@@ -176,6 +180,10 @@ def main(argv: list[str] | None = None) -> int:
         usage()
         return 2
 
+
+    # Deployment imports project dependencies from the launching environment.
+    if tool == "deploy" and not os.environ.get("CM_FORCE_WRAPPER"):
+        return run_python_core(tool, args)
 
     family = detect_family()
     wrapper = wrapper_path(family, tool)

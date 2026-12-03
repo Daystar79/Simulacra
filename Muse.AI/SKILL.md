@@ -63,11 +63,23 @@ At the due event, the character decides whether to complete or extend it. Comple
 {"character_id":"rowan","id":"DUE_EVENT_ID","action":"Finishes the meal.","activity":{"op":"complete","id":"meal:PENDING_EVENT_ID","state":"awake"}}
 ```
 
+Give completed activities a concrete `action` and `outcome` so the event ledger reflects what happened. For a meal that happens immediately, report both the action and its bodily effect in the same decision.
+
+```json
+{"character_id":"rowan","id":"PENDING_EVENT_ID","action":"Eats the soup left from lunch.","outcome":"Finishes the bowl and puts it in the sink.","experience":{"food_intake":25}}
+```
+
+Recent turns can surface this event. If the meal or a night's sleep matters beyond the recent window, save a cue-linked `remember` entry with the detail the character wants to retain.
+
 For sleep, start a duration activity in `sleeping` state; Golem applies sleep recovery over elapsed time. At the due event, return `extend` with a new positive `duration_seconds` to stay asleep, or `complete` to wake. Golem also completes scheduled sleep when the decision omits `activity`. If an incoming event interrupts an activity, resolve with `op: interrupt`; to continue later, choose `op: resume` with a new duration. The loop cancels the old due event and schedules a revision-specific one. Completed and interrupted activities remain in the status history.
 
 When the packet includes `dream_opportunity`, compose a private scene in `dream.scene`. Draw on the offered conversation or memory, current goals, and body cues as appropriate. Return `dream.fragment` and `dream.cues` for an image that survives waking, or `dream.mood` for a lingering feeling. These are independently optional. Keep the dream out of factual learning, real-world actions, and outward replies. When `waking_dream` arrives, the character decides what it means and whether to mention it. Later cue-matched memories of kind `dream` retain that provenance.
 
 No state transition occurs from a bare prose plan: use the structured `activity` field. Missing food, water, or host tools must be reported to Simulacra; the engine does not manufacture resources. Hydration has no physiological model in this runtime.
+
+## Persistent host context
+
+Bind the profile to the GUID of its own persistent context. Pass the manifest of the context the loader actually opened to Golem through `--context-file` on both prepare and resolve. Keep desk chat, evaluations, and other characters in their own retrieval and write paths. Deliver accepted replies only through the room binding that started the turn. [Host context setup](../scripts/README.md#bind-a-persistent-host-context)
 
 ## Restart, inspect, diagnose
 

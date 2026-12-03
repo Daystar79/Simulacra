@@ -9,6 +9,10 @@
 
 ### Added
 
+- Added optional host context GUID binding. Bound profiles check the active context manifest before preparation and resolution. The model packet and snapshot schema stay unchanged.
+- Added two fictional test cards and an interactive `build-card` command for creating private profiles.
+
+
 - Character-consistency guard on rendered replies. `wake_character` now rejects a `reply` that contradicts the pending tick's live psychosomatic snapshot — calm concession under acute pressure (`reactive_anti_concession`), an asserted emotion opposing the dominant feeling at ≥ 70 (`emotion_contradiction`), or leaked framework terminology (`off_page_matrix`). A violating reply raises `ValueError` and leaves the event pending for a revised draft without advancing the clock. Hosts can pre-check drafts with `golem_loop.character_consistency_violation(request, reply)`, mirroring `copied_card_field`.
 
 ### Changed

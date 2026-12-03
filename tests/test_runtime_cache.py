@@ -18,6 +18,19 @@ CARD = ("name: Resdent\nage: 30\ncanon_adult: true\n"
 
 
 class TestResidentCache(unittest.TestCase):
+    def test_legacy_timestamp_log_can_initialize_a_profile(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            card, log = root / "card.yaml", root / "log.yaml"
+            card.write_text(CARD, encoding="utf-8")
+            log.write_text("updated_at: 2026-07-31T00:00:00Z\n", encoding="utf-8")
+            loop_result = golem_loop.initialize_profile(root / "profiles", "resdent", card, log=log)
+            db = Path(loop_result["database"])
+            with golem_loop.transaction(db) as connection:
+                row = connection.execute("SELECT data FROM character_cache WHERE id=1").fetchone()
+                self.assertIsInstance(json.loads(row[0])["entry"]["durable"]["updated_at"], str)
+            self.assertEqual(log.read_text(encoding="utf-8"), "updated_at: 2026-07-31T00:00:00Z\n")
+
     def test_hydrate_once_and_share_between_wakes(self):
         with TemporaryDirectory() as directory:
             work = Path(directory)

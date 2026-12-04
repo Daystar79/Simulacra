@@ -97,6 +97,33 @@ class TestGoalEvolution(unittest.TestCase):
         self.assertEqual(observed["current_goals"]["perform"]["progress"], "Rehearsed opener")
         self.assertEqual(loop.decision_context(observed)["goal_evidence"]["perform"]["choices"], {"pursued": 1})
 
+    def test_idle_reading_persists_as_a_timed_activity(self):
+        start = datetime.now(timezone.utc) - timedelta(hours=1)
+        db = self.db.with_name("leisure.sqlite")
+        loop.initialize_character(db, self.card, history_at=start.isoformat(), idle_seconds=60)
+        with loop.transaction(db) as connection:
+            config = loop.runtime_config(connection)
+            config["idle_at"] = start.timestamp()
+            idle = loop.advance(connection, config, start)
+            request = loop.pending_request(connection)
+            self.assertIn("read a book", loop.decision_context(request)["goal_guidance"])
+            decision = {"id": idle["id"], "action": "Picks up the library book.", "activity": {
+                "op": "start", "id": "reading", "kind": "reading", "state": "resting",
+                "duration_seconds": 1800, "data": {"book": "the library novel", "starting_point": "chapter 3"},
+            }}
+            loop.resolve(connection, decision, config["history"], start)
+
+        def finish(request):
+            self.assertEqual(request["activity"]["data"]["starting_point"], "chapter 3")
+            return {"id": request["event"]["id"], "activity": {"op": "complete", "id": "reading"},
+                    "outcome": "Leaves a bookmark at chapter 5."}
+        result = loop.wake_character(db, finish, max_events=1)
+        self.assertNotIn("reply", result["events"][0])
+        with loop.transaction(db) as connection:
+            completed = loop.recent_events(connection)[-1]
+            self.assertEqual(completed["decision"]["outcome"], "Leaves a bookmark at chapter 5.")
+            self.assertNotIn("goal_evidence", loop.runtime_config(connection))
+
     def test_motivation_and_elapsed_scene_time_survive_background_turns(self):
         start = datetime.now(timezone.utc) - timedelta(days=5)
         db = self.db.with_name("timeline.sqlite")

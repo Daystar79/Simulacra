@@ -83,21 +83,30 @@ def compact_recent_events(events, older_limit=None):
 
 
 def repeated_action_pattern(events, window=5):
-    """Describe consecutive duplicate actions without changing or rejecting them."""
-    actions = [
-        re.sub(r"\W+", " ", (entry.get("decision") or {}).get("action", "").casefold()).strip()
-        for entry in events[-window:]
-    ]
-    actions = [action for action in actions if action]
+    """Describe repeated actions and routine notebook beats on idle turns."""
+    actions = []
+    for entry in events[-window:]:
+        action = (entry.get("decision") or {}).get("action") or ""
+        normalized = re.sub(r"\W+", " ", action.casefold()).strip()
+        if normalized:
+            actions.append((normalized, (entry.get("event") or {}).get("kind")))
     if len(actions) < 2:
         return {"repeated": False, "consecutive_count": 0}
+
+    def pattern_key(item):
+        action, kind = item
+        if kind == "idle" and re.search(r"\b(?:notebook|journal)\b", action):
+            return "idle notebook activity"
+        return action
+
+    latest = pattern_key(actions[-1])
     count = 1
-    for action in reversed(actions[:-1]):
-        if action != actions[-1]:
+    for item in reversed(actions[:-1]):
+        if pattern_key(item) != latest:
             break
         count += 1
     return {"repeated": count >= 2, "consecutive_count": count,
-            **({"action": actions[-1]} if count >= 2 else {})}
+            **({"action": latest} if count >= 2 else {})}
 
 
 def repeated_reply_pattern(events, window=5):
@@ -327,10 +336,14 @@ def pending_request(connection):
         )
         if idle:
             guidance += (
-                " This is a quiet interval available for the character's own activities. "
-                "Consider a concrete step on an open project, time spent reading or making something tied "
-                "to an established interest, or reaching out to someone the character has reason to contact. "
-                "Use only resources and opportunities supported by the scene."
+                " This is the character's own time. They can read a book already available to them, play music, "
+                "cook, make something, write for pleasure, or explore a new hobby that fits the scene. Use "
+                "identity_anchor.pleasure_sources and recent events for ideas. Enjoyment alone is a reason "
+                "to spend time on something. A hobby can stay a hobby. If an activity is underway, let its "
+                "time pass or pick up at the point reached, such as a bookmarked page. For a session that "
+                "takes time, use the activity field and record what happened when it ends. A different gesture "
+                "with the same notebook is still the same activity. Save the outward reply for something "
+                "the character has a reason to tell the listener."
             )
         if request["event"]["kind"] != "incoming":
             guidance += (

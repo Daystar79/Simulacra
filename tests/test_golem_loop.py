@@ -438,6 +438,18 @@ class TestGolemLoop(unittest.TestCase):
         self.assertEqual(pattern["consecutive_count"], 2)
         self.assertEqual(pattern["action"], "keeps arranging the papers")
 
+    def test_idle_notebook_variations_are_one_repeated_activity(self):
+        events = [{"event": {"kind": "idle"}, "decision": {"action": action}} for action in (
+            "She closes the notebook and stretches.",
+            "She opens the notebook again and picks up her pen.",
+            "She crosses out a line in the notebook and writes in the margin.",
+        )]
+        pattern = golem_loop.repeated_action_pattern(events)
+        self.assertEqual(pattern, {"repeated": True, "consecutive_count": 3,
+                                   "action": "idle notebook activity"})
+        events.append({"event": {"kind": "idle"}, "decision": {"action": "She walks to the ferry."}})
+        self.assertFalse(golem_loop.repeated_action_pattern(events)["repeated"])
+
     def test_duration_activity_recovers_after_restart_and_completes_once(self):
         start = datetime(2026, 11, 19, 17, tzinfo=timezone.utc)
         with TemporaryDirectory() as directory:

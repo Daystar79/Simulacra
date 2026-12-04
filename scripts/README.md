@@ -287,6 +287,16 @@ Return `motivation_events` keyed by motivation ID when the character has a reaso
 
 Use the packet's `at` as the current scene timestamp. `scene_time.elapsed_seconds` measures time since the prior processed body tick, and `scene_time.seconds_since_last_incoming` measures time since the most recent resolved incoming turn from any speaker. That second field is present once an incoming turn has resolved. On an incoming turn with a stable speaker ID, `scene_time.previous_contact` gives the previous event ID, scene timestamp, elapsed seconds, and topic when available for that same speaker. This works beyond the recent-memory window. Background work and conversations with other people leave that speaker’s contact time intact. Use the gap to decide how the character would resume, acknowledge the pause, or move on.
 
+### Hobbies between conversations
+
+An idle turn can start a timed hobby using the existing activity contract. For example, a character can spend half an hour with a book already in their room.
+
+```json
+{"id":"IDLE_EVENT_ID","action":"Picks up the library book.","activity":{"op":"start","id":"book:IDLE_EVENT_ID","kind":"reading","state":"resting","duration_seconds":1800,"data":{"book":"the library novel","starting_point":"chapter 3"}}}
+```
+
+At the due event, complete or extend the session and record the stopping point in `outcome`. The next turn can use that outcome to pick up the book again. A distinctive passage can be remembered with an existing `remember` decision. Keep routine leisure private by returning no `reply`.
+
 ### Reporting a turn's bodily response
 
 The host interprets the character's reaction to message text. Supply a known appraisal in `event.stimulus.appraisal` to include it in the snapshot used to render the turn. If the host forms its appraisal during `decide(request)`, the decision may return `{"id":"turn-18","appraisal":{"interest":70}}`. Golem applies it at the same scene time and returns `body_response.before` and `body_response.after` on the resolved event. The timeline also records these measurements. Use either this field or `experience.appraisal` for one outcome. Cards can specify `intimacy_boundaries` as a list of authored commitments or limits. The host receives them in `identity_anchor` while choosing the character’s response.

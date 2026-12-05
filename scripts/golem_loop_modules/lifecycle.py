@@ -18,7 +18,7 @@ from golem_logs import mirror_memories
 import goal_evolution  # noqa: E402
 import relationship_memory  # noqa: E402
 from golem_loop_modules import dreams, recall
-from golem_loop_modules.activities import active_activity, apply_activity_decision, recover_missed_sleep_completion  # noqa: E402
+from golem_loop_modules.activities import active_activity, apply_activity_decision, recover_missed_activity_completion  # noqa: E402
 from golem_loop_modules.cache import (  # noqa: E402
     build_identity_anchor,
     cached_identity,
@@ -217,7 +217,7 @@ def body_tick(config, stimulus, event=None, connection=None, *, relationship_tar
     return golem.run_golem(body_state, effective_stimulus, history=config["history"]), card, durable, state
 
 
-def apply_appraisal(connection, request, appraisal, experience=None):
+def apply_appraisal(connection, request, appraisal, experience=None, *, decision=None):
     event = request["event"]
     config = runtime_config(connection)
     # Appraise at the same instant, retaining the scene without replaying one-time effects.
@@ -273,14 +273,27 @@ def apply_appraisal(connection, request, appraisal, experience=None):
         dimensions = expectation_dimensions(event, experience)
         if target:
             dimensions["relationship"] = {**state["relationship_state"]["values"], "target": target}
-        forecast = event.get("expectation", contextual_forecast(config, topic, dimensions, request["at"]))
+        forecast = event.get("expectation") or request.get("situational_expectations", {}).get(topic)
+        if forecast is None:
+            forecast = contextual_forecast(config, topic, dimensions, request["at"])
         # Preserve legacy topic aggregates as broad fallbacks, while learning
         # situation-specific evidence independently from current relationship cues.
         prior = estimates.get(topic, forecast)
         estimates[topic] = next_expectation(prior, observed)
         contextual = record_contextual_expectation(config, topic, dimensions, observed, request["at"])
+        activity_data = (request.get("activity") or {}).get("data", {}) if event.get("activity_due") else {}
+        decision = decision or {}
+        comparison = {
+            "planned_action": activity_data.get("action") or event.get("context"),
+            "expected_outcome": activity_data.get("expected_outcome"),
+            "action": decision.get("action"),
+            "outcome": decision.get("outcome"),
+        }
         request["assessment"] = {
             "dimensions": dimensions,
+            **{key: value for key, value in comparison.items() if value},
+            **({"forecast_error": {key: round(observed[key] - forecast[key], 2) for key in observed}}
+               if forecast is not None else {}),
             **({"contextual_expectation": contextual} if contextual is not None else {}),
             "topic": topic, "forecast": forecast, "observed": observed, "before": initial, "after": final,
             "evidence": observed, "next_expectation": estimates[topic],
@@ -420,14 +433,20 @@ def resolve(connection, decision, history, now):
     result = {"id": event_id, "resolved": True}
     activity_transition = None
     activity = decision.get("activity")
-    if "activity" not in decision and request["event"].get("activity_due"):
-        due_sleep = connection.execute(
-            "SELECT id FROM activities WHERE due_event_id=? AND status='due' AND state='sleeping'",
-            (event_id,),
+    if request["event"].get("activity_due"):
+        due = connection.execute(
+            "SELECT id, state FROM activities WHERE due_event_id=? AND status='due'", (event_id,)
         ).fetchone()
-        if due_sleep:
-            activity = {"op": "complete", "id": due_sleep["id"]}
+        if due:
+            if activity is None and due["state"] == "sleeping":
+                activity = {"op": "complete", "id": due["id"]}
+            if not activity or activity.get("id") != due["id"] or activity.get("op") not in (
+                "complete", "extend", "interrupt"
+            ):
+                raise ValueError("A due activity decision must complete, extend, or interrupt that activity")
     if activity is not None:
+        if activity.get("op") == "start" and decision.get("action") and isinstance(activity.get("data", {}), dict):
+            activity = {**activity, "data": {"action": decision["action"], **activity.get("data", {})}}
         activity_transition = apply_activity_decision(connection, activity, event_id, request["at"])
     if "experience" in decision or "appraisal" in decision or activity_transition:
         raw_experience = decision.get("experience", {})
@@ -452,7 +471,7 @@ def resolve(connection, decision, history, now):
             raise ValueError("Food intake must be an integer score from 0 to 100")
         appraisal = decision.get("appraisal", experience.get("appraisal", {}))
         result["body_response"] = apply_appraisal(
-            connection, request, appraisal, experience,
+            connection, request, appraisal, experience, decision=decision,
         )
     if {"goal_events", "motivation_events", "dialect"} & decision.keys():
         config = runtime_config(connection)
@@ -473,7 +492,12 @@ def resolve(connection, decision, history, now):
         dreams.finish_turn(config, request, decision, remember_entries)
         connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     for plan in plans:
-        enqueue(connection, {**plan, "kind": "plan"}, history, now)
+        follow_up = {**plan, "kind": "plan"}
+        if "context" not in follow_up and request["event"]["kind"] in ("idle", "plan"):
+            context = decision.get("outcome") or decision.get("action")
+            if context:
+                follow_up["context"] = context
+        enqueue(connection, follow_up, history, now)
     if learning:
         connection.execute(
             "INSERT INTO observations VALUES (?, ?, ?)",
@@ -525,7 +549,7 @@ def advance(connection, config, now, allow_idle=True):
 
     if connection.execute("SELECT 1 FROM events WHERE status = 'pending'").fetchone():
         return {"status": "waiting_for_host"}
-    recover_missed_sleep_completion(connection, config["history"])
+    recover_missed_activity_completion(connection, config["history"])
     row = connection.execute(
         """SELECT * FROM events WHERE status = 'queued' AND due <= ?
            ORDER BY due, CASE WHEN json_extract(input, '$.kind') = 'incoming' THEN 0 ELSE 1 END, rowid LIMIT 1""",
@@ -572,14 +596,31 @@ def advance(connection, config, now, allow_idle=True):
                 relationship["card_context"] = {k: bond[k] for k in ("dynamic", "notes") if bond.get(k)}
                 break
     rel_expects = relevant_expectations(config.get("expectations", {}), event, recent)
+    forecasts = {topic: contextual_forecast(config, topic, current_dimensions, at.isoformat())
+                 for topic in rel_expects}
+    if event.get("expectation"):
+        forecasts[topic_key(event["topic"])] = event["expectation"]
     rel_target = relationship["target"] if relationship else resolve_relationship_target(event)
+    recall_event, recall_stimulus = event, stimulus
+    reflecting = event["kind"] == "idle" and tick["next_history"]["activity"] != "sleeping"
+    if reflecting:
+        trigger = next((entry for entry in reversed(full_recent) if entry["status"] == "resolved"), None)
+        if trigger and trigger["event"]["kind"] != "idle":
+            recall_event = dict(trigger["event"])
+            decision = trigger["decision"]
+            details = (recall_event.get("context"), decision.get("action"), decision.get("outcome"))
+            recall_event["context"] = " ".join(text for text in details if isinstance(text, str) and text.strip())
+            recall_stimulus = recall_event.get("stimulus", {})
+            rel_target = resolve_relationship_target(recall_event)
     merged_memories = []
     seen_mem_ids = set()
     for mem in (
         *(tick.get("recalled_memories") or []),
-        *recall_stored_memories(connection, event, stimulus, at=at.isoformat(),
-                                authored=state.get("memories") or {}, stamp=state.get("_memory_version", "")),
-        *recall_past_episodes(connection, event, at.timestamp() - ACTIVE_MEMORY_WINDOW_SECONDS, target=rel_target),
+        *recall_stored_memories(connection, recall_event, recall_stimulus, limit=3 if reflecting else 8,
+                                authored=state.get("memories") or {}, stamp=state.get("_memory_version", ""),
+                                at=at.isoformat()),
+        *recall_past_episodes(connection, recall_event, at.timestamp() - ACTIVE_MEMORY_WINDOW_SECONDS,
+                             target=rel_target, limit=2 if reflecting else 4),
     ):
         mem_id = mem.get("id")
         if mem_id and mem_id not in seen_mem_ids:
@@ -609,10 +650,7 @@ def advance(connection, config, now, allow_idle=True):
         "tick": compact_tick,
         "character": {key: config[key] for key in ("card", "slug", "log")},
         "expectations": rel_expects,
-        "situational_expectations": {
-            topic: contextual_forecast(config, topic, current_dimensions, at.isoformat())
-            for topic in rel_expects
-        },
+        "situational_expectations": forecasts,
         "motivations": goal_evolution.current_motivations(card.get("motivations", {}), config.get("motivation_changes")),
         "motivation_evidence": config.get("motivation_evidence", {}),
         "incentives": card.get("incentives", {}),

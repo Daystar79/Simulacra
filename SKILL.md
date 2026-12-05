@@ -44,10 +44,18 @@ Maintenance handoff:
    When repetition is detected, use the recent pattern and the character's own motives to decide whether to repeat the behavior. Choose the voice from the supplied identity anchor and dialect.
 2. Check actual host-provided resources and constraints before representing an action as executable. Never claim food or water exists based on Golem state.
 3. Record the chosen action in `decision.action` and the bodily result in `decision.experience.stimulus`. For a completed meal, for example, `{"food_intake": 30}` reduces hunger by 30 points. If the character postpones food, omit intake; elapsed time continues to affect hunger.
-4. Represent a duration with the structured `decision.activity` operation: `start` stores its ID, kind, state, start time, duration, and optional completion effects in SQLite and schedules one due event. At the due event, Simulacra chooses `complete`, `extend`, or (when interrupted before due) `interrupt`; a later decision may `resume` an interrupted activity. Activity state transitions and Golem consequences commit in the same transaction. Each tick calculates recovery over elapsed time, so sleep does not need repeated LLM calls. See [Muse.AI/SKILL.md](Muse.AI/SKILL.md) for JSON examples.
+4. Represent a duration with the structured `decision.activity` operation. `start` stores its ID, kind, state, start time, duration, and optional completion effects in SQLite and schedules one due event. At the due event, return `complete`, `extend`, or `interrupt` for the same activity ID. Scheduled sleep completes by default when the decision omits `activity`. A later decision can `resume` an interrupted activity. Activity state transitions and Golem consequences commit together. [Activity examples](scripts/README.md#hobbies-between-conversations)
 5. Use stable event IDs. The SQLite loop stores pending requests before host work, deduplicates identical enqueues/resolutions, and leaves interrupted host callbacks pending for restart retry. Do not replay effects outside the loop without deduplicating by event ID.
 
 The host owns any scheduler/heartbeat. A plan only runs when `wake_character` or `golem loop run` is called at/after its due time. For a command-line host, `golem loop run --once` is suitable for a scheduler. Failed resource checks should be returned in the character decision context/outcome so Simulacra can reconsider.
+
+### Idle decisions
+
+Use the prepared turn's `goal_guidance`, available resources, and the character's priorities to choose how they spend their time. Leisure, rest, goal progress, and private reflection are all valid choices. Record private activity in `action` and `outcome`. Return `reply` only when the character has a reason to share something.
+
+For a timed activity the character wants to assess, set `activity.data.topic` to a stable name for the action. Use `activity.data.expected_outcome` for what the character predicts will happen and `activity.data.expectation` for anticipated benefit and cost. On the due turn report what happened in `outcome` and supply actual benefit and cost in `experience` when the character can assess them. Schedule another plan when they have a reason to follow up. [Hobbies and follow-ups](scripts/README.md#hobbies-between-conversations)
+
+When an awake idle turn surfaces `recalled_memories`, the character can compare an earlier interpretation with recent evidence, current feelings, and priorities. Save a meaningful reinterpretation in `remember` with a fresh ID and cite the source memory ID and new evidence in `reason`. Keep the original account intact and keep dreams identified as dreams. Use `goal_events` or `motivation_events` if the reflection changes either. [Idle memory recall](scripts/README.md#revisit-a-memory-during-idle-time)
 
 ## Time and calibration
 

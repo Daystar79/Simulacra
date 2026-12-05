@@ -341,9 +341,20 @@ def pending_request(connection):
                 "identity_anchor.pleasure_sources and recent events for ideas. Enjoyment alone is a reason "
                 "to spend time on something. A hobby can stay a hobby. If an activity is underway, let its "
                 "time pass or pick up at the point reached, such as a bookmarked page. For a session that "
-                "takes time, use the activity field and record what happened when it ends. A different gesture "
+                "takes time, use the activity field and record what happened when it ends. If the outcome matters "
+                "to future choices, name the action in activity.data.topic and optionally record the expected "
+                "outcome and benefit and cost in activity.data.expected_outcome and activity.data.expectation. "
+                "A different gesture "
                 "with the same notebook is still the same activity. Save the outward reply for something "
                 "the character has a reason to tell the listener."
+            )
+        if idle and request.get("recalled_memories"):
+            guidance += (
+                " You can privately revisit a recalled memory. Compare what you understood then with recent "
+                "evidence, how you feel now, and what matters to you today. If the meaning changes, you can "
+                "save a separate remember entry with a new ID. Name the original memory ID and the new "
+                "evidence in its reason. Keep the original account and its provenance. Consider whether the "
+                "new interpretation changes a goal or motivation. Leave room for uncertainty."
             )
         if request["event"]["kind"] != "incoming":
             guidance += (
@@ -356,6 +367,22 @@ def pending_request(connection):
             "Use goal_events for goal choices and progress. Use motivation_events when experience changes a "
             "motivation's strength, reason, or status. Base changes on what the character experienced."
         )
+    if request["event"]["kind"] == "plan":
+        follow_up = []
+        if request["event"].get("activity_due"):
+            follow_up.append(
+                "For this due activity, return complete, extend, or interrupt for the same activity ID. "
+                "Scheduled sleep completes by default when the decision omits activity. Record the stopping "
+                "point in outcome."
+            )
+        if request["event"].get("topic"):
+            follow_up.append(
+                "Use the forecast for the planned action in situational_expectations. If the action happened, "
+                "report what happened in outcome and the experienced benefit and cost in experience. "
+                "Schedule another plan when there is a specific reason to return to it."
+            )
+        if follow_up:
+            request["goal_guidance"] = " ".join([request.get("goal_guidance", ""), *follow_up]).strip()
     if "depiction" in request["event"]:
         request["app_render"] = intimacy_render(request, profile)
         request["event"]["depiction"] = request["app_render"]["depiction"]

@@ -14,6 +14,9 @@ if _scripts_dir not in sys.path:
 import golem  # noqa: E402
 
 
+from golem_loop_modules.learning import expectation_dimensions, scores, topic_key
+
+
 def active_activity(connection):
     row = connection.execute(
         "SELECT * FROM activities WHERE status IN ('active','due') ORDER BY started_at LIMIT 1"
@@ -28,6 +31,22 @@ def schedule_activity_due(connection, activity_id, kind, at, revision):
     event = {"id": due_id, "kind": "plan", "at": at,
              "activity_due": activity_id,
              "context": f"The planned {kind} period has reached its scheduled end."}
+    saved = connection.execute("SELECT data FROM activities WHERE id=?", (activity_id,)).fetchone()
+    data = json.loads(saved["data"]) if saved else {}
+    action = data.get("action")
+    expected_outcome = data.get("expected_outcome")
+    if isinstance(action, str) and action.strip():
+        event["context"] += f" Planned action: {action}"
+    if isinstance(expected_outcome, str) and expected_outcome.strip():
+        event["context"] += f" Expected outcome: {expected_outcome}"
+    topic = data.get("topic")
+    if isinstance(topic, str) and topic.strip():
+        event["topic"] = topic_key(topic)
+        if "expectation" in data:
+            event["expectation"] = scores(data["expectation"])
+        if "expectation_context" in data:
+            expectation_dimensions(data)
+            event["expectation_context"] = data["expectation_context"]
     row = connection.execute("SELECT input FROM events WHERE id=?", (due_id,)).fetchone()
     if row:
         if json.loads(row["input"]) != event:
@@ -39,11 +58,11 @@ def schedule_activity_due(connection, activity_id, kind, at, revision):
     return due_id
 
 
-def recover_missed_sleep_completion(connection, history):
-    """Requeue a legacy sleep whose due turn resolved without closing it."""
+def recover_missed_activity_completion(connection, history):
+    """Requeue a legacy activity whose due turn resolved without closing it."""
     row = connection.execute("""SELECT a.id, a.kind, a.due_at, a.revision
         FROM activities a JOIN events e ON e.id = a.due_event_id
-        WHERE a.state='sleeping' AND a.status='due' AND e.status='resolved'
+        WHERE a.status='due' AND e.status='resolved'
         ORDER BY a.started_at LIMIT 1""").fetchone()
     if row is None:
         return
@@ -80,6 +99,13 @@ def apply_activity_decision(connection, activity, event_id, at):
         data = activity.get("data", {})
         if not isinstance(data, dict):
             raise ValueError("Activity data must be an object")
+        for field in ("action", "expected_outcome"):
+            if field in data and (not isinstance(data[field], str) or not data[field].strip()):
+                raise ValueError(f"Activity data {field} must be nonempty text")
+        if {"expectation", "expectation_context"} & data.keys() and "topic" not in data:
+            raise ValueError("Activity expectations require an activity data topic")
+        if "topic" in data:
+            topic_key(data["topic"])
         effects = data.get("effects", {})
         if not isinstance(effects, dict):
             raise ValueError("Activity effects must be an object")

@@ -295,7 +295,11 @@ An idle turn can start a timed hobby using the existing activity contract. For e
 {"id":"IDLE_EVENT_ID","action":"Picks up the library book.","activity":{"op":"start","id":"book:IDLE_EVENT_ID","kind":"reading","state":"resting","duration_seconds":1800,"data":{"book":"the library novel","starting_point":"chapter 3"}}}
 ```
 
-At the due event, complete or extend the session and record the stopping point in `outcome`. The next turn can use that outcome to pick up the book again. A distinctive passage can be remembered with an existing `remember` decision. Keep routine leisure private by returning no `reply`.
+At the due event, complete, extend, or interrupt the session and record the stopping point in `outcome`. For an activity the character wants to assess, set `activity.data.topic` to a stable name for the action. Use different names for distinct actions on the same subject. Optionally write what the character expects to happen in `activity.data.expected_outcome` and optionally `activity.data.expectation` with `benefit` and `cost` values from 0 to 100. The due turn carries the starting action and the forecast. The timeline assessment pairs the planned action and expected outcome with the observed action, outcome, and the difference between the benefit and cost scores. Report actual benefit and cost in `experience` after the session to update the estimate. A later plan on the same topic sees the learned expectation. If a follow-up plan from an idle or planned turn omits its `context`, Golem carries the preceding outcome or action into that plan. A distinctive passage can be remembered with an existing `remember` decision. Keep routine leisure private by returning no `reply`.
+
+### Revisit a memory during idle time
+
+The first awake idle turn after a recent resolved scene can use that scene’s cues to surface a few older memories. The host can compare what the character thought then with what they learned and how they feel now. If their interpretation changes, use `remember` with a new ID and cite the original memory ID and new evidence in `reason`. Keep the source memory intact. Related changes to goals and motivations use the existing decision fields.
 
 ### Reporting a turn's bodily response
 

@@ -247,6 +247,8 @@ def recalculate_expectations(connection, config):
                 topic: contextual_forecast(config, topic, dimensions)
                 for topic in active_request["expectations"]
             }
+            if active_event.get("expectation"):
+                active_request["situational_expectations"][topic_key(active_event["topic"])] = active_event["expectation"]
             connection.execute("UPDATE events SET request=? WHERE id=?",
                                (json.dumps(active_request, separators=(",", ":")), pending["id"]))
     return {

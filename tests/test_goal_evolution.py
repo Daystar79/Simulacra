@@ -109,20 +109,81 @@ class TestGoalEvolution(unittest.TestCase):
             self.assertIn("read a book", loop.decision_context(request)["goal_guidance"])
             decision = {"id": idle["id"], "action": "Picks up the library book.", "activity": {
                 "op": "start", "id": "reading", "kind": "reading", "state": "resting",
-                "duration_seconds": 1800, "data": {"book": "the library novel", "starting_point": "chapter 3"},
+                "duration_seconds": 1800, "data": {"book": "the library novel", "starting_point": "chapter 3", "topic": "Reading", "expected_outcome": "Reach chapter 4 without interruption.",
+                         "expectation": {"benefit": 60, "cost": 20}},
             }}
             loop.resolve(connection, decision, config["history"], start)
 
+        with self.assertRaisesRegex(ValueError, "due activity decision"):
+            loop.wake_character(db, lambda request: {"id": request["event"]["id"]}, max_events=1)
+
         def finish(request):
             self.assertEqual(request["activity"]["data"]["starting_point"], "chapter 3")
+            self.assertIn("for the same activity ID", request["goal_guidance"])
+            self.assertEqual(request["event"]["topic"], "reading")
+            self.assertIn("Picks up the library book.", request["event"]["context"])
+            self.assertIn("Reach chapter 4 without interruption.", request["event"]["context"])
+            self.assertEqual(request["situational_expectations"]["reading"], {"benefit": 60, "cost": 20})
             return {"id": request["event"]["id"], "activity": {"op": "complete", "id": "reading"},
-                    "outcome": "Leaves a bookmark at chapter 5."}
+                    "outcome": "Leaves a bookmark at chapter 5.", "experience": {"benefit": 80, "cost": 4},
+                    "plans": [{"id": "read-later", "topic": "reading",
+                               "at": (start + timedelta(minutes=45)).isoformat()}]}
         result = loop.wake_character(db, finish, max_events=1)
         self.assertNotIn("reply", result["events"][0])
         with loop.transaction(db) as connection:
             completed = loop.recent_events(connection)[-1]
             self.assertEqual(completed["decision"]["outcome"], "Leaves a bookmark at chapter 5.")
             self.assertNotIn("goal_evidence", loop.runtime_config(connection))
+            assessment = completed["assessment"]
+            self.assertEqual(assessment["forecast"], {"benefit": 60, "cost": 20})
+            self.assertEqual(assessment["planned_action"], "Picks up the library book.")
+            self.assertEqual(assessment["expected_outcome"], "Reach chapter 4 without interruption.")
+            self.assertEqual(assessment["outcome"], "Leaves a bookmark at chapter 5.")
+            self.assertEqual(assessment["forecast_error"], {"benefit": 20, "cost": -16})
+
+        def follow_up(request):
+            self.assertEqual(request["event"]["context"], "Leaves a bookmark at chapter 5.")
+            self.assertEqual(request["situational_expectations"]["reading"], {"benefit": 65, "cost": 16})
+            return {"id": request["event"]["id"]}
+        loop.wake_character(db, follow_up, max_events=1)
+
+    def test_idle_reflection_revisits_a_memory_with_new_evidence(self):
+        start = datetime.now(timezone.utc) - timedelta(days=2)
+        db = self.db.with_name("reflect.sqlite")
+        log = self.log.with_name("reflect.yaml")
+        old = {"id": "missed-rehearsal", "summary": "I took the missed rehearsal as a rejection.",
+               "reason": "Remembered it after the concert", "cues": ["rehearsal"]}
+        log.write_text(yaml.safe_dump({"memories": {"detailed": [old]}}), encoding="utf-8")
+        loop.initialize_character(db, self.card, log=log, history_at=start.isoformat(), idle_seconds=60)
+        loop.wake_character(db, lambda request: {"id": request["event"]["id"]}, max_events=1,
+                            event={"id": "explanation", "kind": "incoming", "at": start.isoformat(),
+                                   "text": "The bridge closed before rehearsal. I couldn't get across."})
+        with loop.transaction(db) as connection:
+            config = loop.runtime_config(connection)
+            config["idle_at"] = start.timestamp()
+            loop.advance(connection, config, start + timedelta(minutes=1))
+
+        def reflect(packet):
+            request = packet["dynamic_turn"]
+            self.assertEqual(request["event"]["kind"], "idle")
+            self.assertIn("missed-rehearsal", {item["id"] for item in request["recalled_memories"]})
+            self.assertIn("explanation", {item["id"] for item in request["recent"]})
+            self.assertIn("separate remember entry", request["goal_guidance"])
+            return {"id": request["event"]["id"], "remember": {
+                "id": "rehearsal-reconsidered", "summary": "The absence may have been about the closed bridge.",
+                "reason": "Revisited missed-rehearsal after explanation.", "cues": ["rehearsal"],
+            }}
+
+        result = loop.wake_character(db, reflect, max_events=1, split_cache=True)
+        self.assertNotIn("reply", result["events"][0])
+        memories = yaml.safe_load(log.read_text(encoding="utf-8"))["memories"]["detailed"]
+        self.assertEqual(memories[0], old)
+        self.assertEqual(memories[1]["id"], "rehearsal-reconsidered")
+        with loop.transaction(db) as connection:
+            config = loop.runtime_config(connection)
+            config["idle_at"] = start.timestamp()
+            loop.advance(connection, config, start + timedelta(minutes=2))
+            self.assertNotIn("recalled_memories", loop.pending_request(connection))
 
     def test_motivation_and_elapsed_scene_time_survive_background_turns(self):
         start = datetime.now(timezone.utc) - timedelta(days=5)

@@ -18,6 +18,15 @@ import golem  # noqa: E402
 from golem_loop_modules.db import character_database  # noqa: E402
 
 
+HUNGER_GUIDANCE = (
+    "Treat low hunger as background state. Bring it into speech or action only if it is salient to the "
+    "current scene or fits an independent reason to eat. Use current_cues for what the character feels. "
+    "A maintenance evaluation is a reason to consider the need in context. Check available food and "
+    "recent meals before choosing another one. If the character eats on this turn, include the amount in "
+    "experience.stimulus.food_intake unless a timed activity already supplies it on completion."
+)
+
+
 def message_text(event):
     """Read the utterance from the current transport field or an older alias."""
     for value in (event.get("text"), event.get("message"), (event.get("stimulus") or {}).get("text"),
@@ -293,7 +302,7 @@ def pending_request(connection):
             "stance": (
                 "What does the speaker claim, and what does the character already believe or know? "
                 "Acknowledge the speaker's experience in character. Agree where it fits, keep any "
-                "difference, and revise a belief only as far as the new evidence warrants."
+                "difference, and revise a belief only as far as the new evidence warrants. " + HUNGER_GUIDANCE
             ),
             "disclosure": (
                 "What has this listener actually heard or witnessed? Treat host_notes and recalled "
@@ -335,6 +344,7 @@ def pending_request(connection):
             "A relationship or request can matter while another obligation takes priority."
         )
         if idle:
+            guidance += " " + HUNGER_GUIDANCE
             guidance += (
                 " This is the character's own time. They can read a book already available to them, play music, "
                 "cook, make something, write for pleasure, or explore a new hobby that fits the scene. Use "
@@ -375,6 +385,9 @@ def pending_request(connection):
                 "Scheduled sleep completes by default when the decision omits activity. Record the stopping "
                 "point in outcome."
             )
+            effects = (request.get("activity") or {}).get("data", {}).get("effects", {})
+            if effects.get("food_intake"):
+                follow_up.append("Completing this meal applies the stored food intake. Record what was eaten in outcome.")
         if request["event"].get("topic"):
             follow_up.append(
                 "Use the forecast for the planned action in situational_expectations. If the action happened, "

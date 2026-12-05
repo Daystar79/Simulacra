@@ -41,9 +41,10 @@ Initialize one database per character. On incoming turns and scheduled heartbeat
 Maintenance handoff:
 
 1. Treat the request's bodily numbers as needs and consequences, not a command. Decide whether to eat, drink if the host models hydration, rest, sleep, wake, continue work, or do something else.
+   Low hunger is background state. Use current felt cues, recent meals, and the scene to judge whether food warrants attention.
    When repetition is detected, use the recent pattern and the character's own motives to decide whether to repeat the behavior. Choose the voice from the supplied identity anchor and dialect.
 2. Check actual host-provided resources and constraints before representing an action as executable. Never claim food or water exists based on Golem state.
-3. Record the chosen action in `decision.action` and the bodily result in `decision.experience.stimulus`. For a completed meal, for example, `{"food_intake": 30}` reduces hunger by 30 points. If the character postpones food, omit intake; elapsed time continues to affect hunger.
+3. Record the meal in `action` or `outcome` and send its bodily effect in the same decision, for example `{"experience":{"stimulus":{"food_intake":30}}}`. Pass the complete decision to Golem before delivering its accepted reply. The prose records what happened. The structured effect reduces hunger by 30 points. For a timed meal, completing the activity applies any stored `activity.data.effects.food_intake`. Omit intake when a meal is only planned.
 4. Represent a duration with the structured `decision.activity` operation. `start` stores its ID, kind, state, start time, duration, and optional completion effects in SQLite and schedules one due event. At the due event, return `complete`, `extend`, or `interrupt` for the same activity ID. Scheduled sleep completes by default when the decision omits `activity`. A later decision can `resume` an interrupted activity. Activity state transitions and Golem consequences commit together. [Activity examples](scripts/README.md#hobbies-between-conversations)
 5. Use stable event IDs. The SQLite loop stores pending requests before host work, deduplicates identical enqueues/resolutions, and leaves interrupted host callbacks pending for restart retry. Do not replay effects outside the loop without deduplicating by event ID.
 

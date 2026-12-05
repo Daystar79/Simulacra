@@ -85,7 +85,7 @@ At the due event, the character decides whether to complete or extend it. Comple
 Give completed activities a concrete `action` and `outcome` so the event ledger reflects what happened. For a meal that happens immediately, report both the action and its bodily effect in the same decision.
 
 ```json
-{"character_id":"rowan","id":"PENDING_EVENT_ID","action":"Eats the soup left from lunch.","outcome":"Finishes the bowl and puts it in the sink.","experience":{"food_intake":25}}
+{"character_id":"rowan","id":"PENDING_EVENT_ID","action":"Eats the soup left from lunch.","outcome":"Finishes the bowl and puts it in the sink.","experience":{"stimulus":{"food_intake":25}}}
 ```
 
 Recent turns can surface this event. If the meal or a night's sleep matters beyond the recent window, save a cue-linked `remember` entry with the detail the character wants to retain.

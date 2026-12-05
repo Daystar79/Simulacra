@@ -420,13 +420,31 @@ class TestGolemLoop(unittest.TestCase):
                 request = golem_loop.pending_request(connection)
                 self.assertEqual(request["maintenance_needs"]["hunger"], 65)
                 self.assertTrue(request["maintenance_needs"]["suggested_evaluation"])
+                self.assertIn("Check available food and recent meals", golem_loop.decision_context(request)["goal_guidance"])
                 self.assertTrue(request["behavior_guidance"]["body_pressure_is_not_an_action_order"])
                 self.assertIn("mirror", request["behavior_guidance"]["avoid_automatic_echo_or_repetition"])
-                decision = {"id": result["id"], "action": "Chooses to eat after finishing work.",
-                            "experience": {"food_intake": 30}}
+                decision = {"id": result["id"], "action": "Eats after finishing work."}
+                for misplaced_effect in ({"food_intake": 30}, {"stimulus": {"food_intake": 30}}):
+                    with self.subTest(misplaced_effect=misplaced_effect):
+                        with self.assertRaisesRegex(ValueError, "experience.stimulus.food_intake"):
+                            golem_loop.resolve(connection, {**decision, **misplaced_effect},
+                                               request["tick"]["next_history"], start)
+                self.assertEqual(golem_loop.pending_request(connection)["event"]["id"], result["id"])
+                decision["experience"] = {"stimulus": {"food_intake": 30}}
                 golem_loop.resolve(connection, decision, request["tick"]["next_history"], start)
+                retry = golem_loop.resolve(connection, decision, request["tick"]["next_history"], start)
+                self.assertFalse(retry["resolved"])
                 stored = json.loads(connection.execute("SELECT data FROM runtime").fetchone()["data"])
                 self.assertAlmostEqual(stored["history"]["hunger"], 35 + 4 / 60)
+                next_at = start + timedelta(minutes=2)
+                golem_loop.enqueue(connection, {"id": "after-meal", "kind": "incoming", "text": "How was work?",
+                                                "at": next_at.isoformat()}, stored["history"], next_at)
+                golem_loop.advance(connection, stored, next_at)
+                after_meal = golem_loop.decision_context(golem_loop.pending_request(connection))
+                self.assertEqual(after_meal["maintenance_needs"]["hunger"], 35)
+                self.assertFalse(after_meal["maintenance_needs"]["suggested_evaluation"])
+                self.assertNotIn("hunger (stomach)", after_meal["current_cues"])
+                self.assertIn("Treat low hunger as background state", after_meal["reply_guidance"]["stance"])
 
     def test_repeated_action_pattern_is_reported_without_rewriting_decisions(self):
         events = [
@@ -577,6 +595,7 @@ class TestGolemLoop(unittest.TestCase):
                 event = golem_loop.advance(connection, config, due)
                 request = golem_loop.pending_request(connection)
                 decision = {"id": event["id"], "activity": {"op": "complete", "id": "meal-1"}}
+                self.assertIn("applies the stored food intake", golem_loop.decision_context(request)["goal_guidance"])
                 golem_loop.resolve(connection, decision, request["tick"]["next_history"], due)
                 after = json.loads(connection.execute("SELECT data FROM runtime").fetchone()["data"])
                 value = after["history"]["hunger"]

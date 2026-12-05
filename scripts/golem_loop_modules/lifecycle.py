@@ -414,6 +414,9 @@ def resolve(connection, decision, history, now):
             return {"id": event_id, "resolved": False}
     if not row or row["status"] != "pending":
         raise ValueError("Decision must refer to the pending event")
+    top_level_stimulus = decision.get("stimulus")
+    if "food_intake" in decision or (isinstance(top_level_stimulus, dict) and "food_intake" in top_level_stimulus):
+        raise ValueError("To apply food_intake from a decision, send it in experience.stimulus.food_intake")
     request = json.loads(row["request"])
     if "reply" in decision:
         _, card, _ = load_cached_character(config, connection)

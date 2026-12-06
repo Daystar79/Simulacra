@@ -31,7 +31,10 @@ BODY_FEEDBACK_GUIDANCE = (
     "Report new bodily sensations in experience.stimulus, using physical_pleasure for pleasant sensations, "
     "sexual_pleasure for a confirmed adult's distinctly felt sexual enjoyment, and somatic_map for localized "
     "observations. Choose scores from what the character experienced. Omit body input on a turn with no new "
-    "bodily effect. Send these fields even when the character has no outward reply."
+    "bodily effect. Send these fields even when the character has no outward reply. Every decision must "
+    "include body_check: {\"ate\": true or false, \"slept\": true or false, \"sensation\": \"none\" or \"felt\"} "
+    "- asserted from what actually happened to the character's body this turn, even when all negative. "
+    "Resolve rejects a decision without it."
 )
 TUCK_IN = re.compile(
     r"\btuck(?:s|ed|ing)?\s+(?:(?:me|you|him|her|them)\s+)?in\b", re.IGNORECASE,

@@ -40,7 +40,7 @@ Initialize one database per character. On incoming turns and scheduled heartbeat
 
 Maintenance handoff:
 
-Before resolving each turn, check whether anything the character actually did or felt needs a structured body effect. Include it in the same decision, even on a silent background turn. Leave the body inputs empty when the turn supplies no new bodily change.
+Before resolving each turn, check whether anything the character actually did or felt needs a structured body effect. Include it in the same decision, even on a silent background turn. Leave the body inputs empty when the turn supplies no new bodily change. Every decision must also include `body_check` — `{"ate": true|false, "slept": true|false, "sensation": "none"|"felt"}` — asserted from what actually happened to the character's body this turn, even when all negative. `ate` is true when food intake is recorded this turn; `slept` only on a turn with a sleeping activity; `sensation` is `"felt"` only alongside a bodily field in `experience.stimulus`. Resolve raises without it, leaving the event pending for a corrected decision.
 
 1. Treat the request's bodily numbers as needs and consequences, not a command. Decide whether to eat, drink if the host models hydration, rest, sleep, wake, continue work, or do something else.
    Low hunger is background state. Use current felt cues, recent meals, and the scene to judge whether food warrants attention.

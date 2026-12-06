@@ -562,6 +562,36 @@ class TestGolemLoop(unittest.TestCase):
                     request["tick"]["next_history"], start)
                 self.assertEqual((resolved["body_check_stats"]["felt"], resolved["body_check_stats"]["turns"]), (1, 2))
 
+    def test_prepared_request_teaches_the_required_body_check(self):
+        # Enforcement shipped in resolve must also ride in the prepared
+        # request the decider reads: scene turns in the stance guidance,
+        # non-incoming turns in the goal guidance.
+        start = datetime(2026, 12, 6, 19, tzinfo=timezone.utc)
+        with TemporaryDirectory() as directory:
+            db = Path(directory) / "character.sqlite3"
+            args = Namespace(card=golem.ROOT / "Characters" / "_template.yaml", slug=None, log=None,
+                             import_history=None, history_at=None, idle_seconds=60)
+            with golem_loop.transaction(db) as connection:
+                golem_loop.setup(connection, args, start)
+                config = json.loads(connection.execute("SELECT data FROM runtime").fetchone()["data"])
+                turn_at = start + timedelta(seconds=60)
+                golem_loop.enqueue(connection, {"id": "hello", "kind": "incoming",
+                                                "at": turn_at.isoformat()}, config["history"], turn_at)
+                golem_loop.advance(connection, config, turn_at)
+                scene = golem_loop.pending_request(connection)
+                self.assertIn("Every decision must include body_check", scene["reply_guidance"]["stance"])
+                self.assertIn('"sensation": "none" or "felt"', scene["reply_guidance"]["stance"])
+                golem_loop.resolve(connection, {"id": "hello",
+                                                "body_check": {"ate": False, "slept": False, "sensation": "none"}},
+                                   scene["tick"]["next_history"], turn_at)
+            with golem_loop.transaction(db) as connection:
+                config = json.loads(connection.execute("SELECT data FROM runtime").fetchone()["data"])
+                golem_loop.advance(connection, config, start + timedelta(seconds=120))
+                idle = golem_loop.pending_request(connection)
+                self.assertEqual(idle["event"]["kind"], "idle")
+                self.assertIn("Every decision must include body_check", idle["goal_guidance"])
+                self.assertIn("Resolve rejects a decision without it", idle["goal_guidance"])
+
     def test_graded_cues_and_body_echo_build_across_a_scene(self):
         with TemporaryDirectory() as directory:
             db = Path(directory) / "runtime.sqlite3"

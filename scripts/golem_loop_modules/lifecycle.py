@@ -447,6 +447,11 @@ def resolve(connection, decision, history, now):
                 "complete", "extend", "interrupt"
             ):
                 raise ValueError("A due activity decision must complete, extend, or interrupt that activity")
+    observed_activity = request["event"].get("stimulus", {}).get("activity")
+    if activity is None and observed_activity in ("awake", "resting"):
+        sleep = active_activity(connection)
+        if sleep and sleep["state"] == "sleeping":
+            activity = {"op": "interrupt", "id": sleep["id"], "state": observed_activity}
     if activity is not None:
         if activity.get("op") == "start" and decision.get("action") and isinstance(activity.get("data", {}), dict):
             activity = {**activity, "data": {"action": decision["action"], **activity.get("data", {})}}
@@ -459,6 +464,14 @@ def resolve(connection, decision, history, now):
         stimulus_effects = experience.get("stimulus", {})
         if not isinstance(stimulus_effects, dict):
             raise ValueError("Experience stimulus must be an object")
+        observed_activity = stimulus_effects.get("activity")
+        if activity_transition is None and observed_activity in ("awake", "resting"):
+            sleep = active_activity(connection)
+            if sleep and sleep["state"] == "sleeping":
+                activity_transition = apply_activity_decision(
+                    connection, {"op": "interrupt", "id": sleep["id"], "state": observed_activity},
+                    event_id, request["at"],
+                )
         if activity_transition and activity_transition["op"] == "start":
             if "food_intake" in experience or "food_intake" in stimulus_effects:
                 raise ValueError("Duration activity effects apply at completion, not at start")

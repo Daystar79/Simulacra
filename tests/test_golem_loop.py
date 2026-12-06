@@ -995,6 +995,42 @@ class TestGolemLoop(unittest.TestCase):
             event = {"stimulus": {"memory_cues": ["RAIN"]}}
             self.assertEqual(golem_loop.recall_stored_memories(connection, event)[0]["id"], "m")
 
+    def test_reply_checks_committed_feeling_and_rolls_back_rejected_decision(self):
+        with TemporaryDirectory() as directory:
+            card, db = (Path(directory) / name for name in ("card.yaml", "db.sqlite3"))
+            card.write_text("name: Rowan\n")
+            golem_loop.initialize_character(db, card)
+            event = {"id": "news", "kind": "incoming"}
+            decision = {"id": "news", "reply": "I'm overjoyed.",
+                        "experience": {"stimulus": {"emotions": {"sadness": 90}}}}
+            with self.assertRaisesRegex(ValueError, "emotion_contradiction"):
+                golem_loop.wake_character(db, lambda _: decision, event=event)
+            with golem_loop.transaction(db) as connection:
+                self.assertEqual(golem_loop.pending_request(connection)["event"]["id"], "news")
+                self.assertNotIn("sadness", golem_loop.runtime_config(connection)["history"]["felt_emotions"])
+            decision["reply"] = "I'm heartbroken."
+            result = golem_loop.wake_character(db, lambda _: decision, event=event)["events"][0]
+            self.assertEqual(result["body_response"]["after"]["emotions"]["sadness"], 90)
+
+    def test_sqlite_memory_ids_preserve_original_entries(self):
+        with TemporaryDirectory() as directory:
+            card, db = (Path(directory) / name for name in ("card.yaml", "db.sqlite3"))
+            card.write_text("name: Rowan\n")
+            golem_loop.initialize_character(db, card)
+            memory = {"id": "walk", "summary": "Walked in the rain", "cues": ["rain"]}
+
+            def save(event_id, entry):
+                event = {"id": event_id, "kind": "world"}
+                return golem_loop.wake_character(db, lambda _: {"id": event_id, "remember": entry}, event=event)
+
+            save("first", memory)
+            save("repeat", memory)
+            with self.assertRaisesRegex(ValueError, "Memory ID already exists"):
+                save("conflict", {**memory, "summary": "Stayed inside"})
+            with golem_loop.transaction(db) as connection:
+                rows = connection.execute("SELECT summary, event_id FROM memories").fetchall()
+                self.assertEqual([tuple(row) for row in rows], [("Walked in the rain", "first")])
+
     def test_memory_batch_rollback_and_post_commit_mirror_recovery(self):
         with TemporaryDirectory() as directory:
             card, log, db = (Path(directory) / name for name in ("card.yaml", "log.yaml", "db.sqlite3"))

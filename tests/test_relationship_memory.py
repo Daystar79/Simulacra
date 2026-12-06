@@ -67,6 +67,8 @@ class TestRelationshipMemory(unittest.TestCase):
         with loop.transaction(self.db) as connection:
             self.assertEqual(connection.execute("SELECT COUNT(*) FROM relationships").fetchone()[0], 0)
         self.turn("pending", "a", {"delta": {"trust": -10}})
+        after, = self.turn("after", "a")
+        self.assertEqual(after["relational_vectors"]["a"]["emotional_safety"], 60)
         with loop.transaction(self.db) as connection:
             rows = connection.execute("SELECT target,data FROM relationships").fetchall()
         self.assertEqual([(row[0], json.loads(row[1])["values"]["trust"]) for row in rows], [("a", 60)])

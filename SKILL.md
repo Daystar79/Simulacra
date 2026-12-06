@@ -40,6 +40,8 @@ Initialize one database per character. On incoming turns and scheduled heartbeat
 
 Maintenance handoff:
 
+Before resolving each turn, check whether anything the character actually did or felt needs a structured body effect. Include it in the same decision, even on a silent background turn. Leave the body inputs empty when the turn supplies no new bodily change.
+
 1. Treat the request's bodily numbers as needs and consequences, not a command. Decide whether to eat, drink if the host models hydration, rest, sleep, wake, continue work, or do something else.
    Low hunger is background state. Use current felt cues, recent meals, and the scene to judge whether food warrants attention.
    When repetition is detected, use the recent pattern and the character's own motives to decide whether to repeat the behavior. Choose the voice from the supplied identity anchor and dialect.

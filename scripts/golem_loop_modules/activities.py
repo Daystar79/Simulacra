@@ -152,6 +152,10 @@ def apply_activity_decision(connection, activity, event_id, at):
         permitted = "interrupted" if op == "resume" else "due"
         if row["status"] != permitted:
             raise ValueError(f"Activity {op} requires status {permitted}")
+        if connection.execute(
+            "SELECT 1 FROM activities WHERE id!=? AND status IN ('active','due')", (activity_id,),
+        ).fetchone():
+            raise ValueError("Another activity is already active; interrupt or complete it first")
         seconds = activity.get("duration_seconds")
         if type(seconds) is not int or seconds < 1:
             raise ValueError(f"Activity {op} requires positive duration_seconds")

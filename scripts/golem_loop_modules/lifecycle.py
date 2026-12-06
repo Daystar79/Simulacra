@@ -75,6 +75,12 @@ EMOTION_ASSERTIONS = {
 }
 OPPOSING_EMOTIONS = {("joy", "sadness"), ("joy", "alarm"), ("joy", "fear")}
 REACTIVE_STRESS = 40  # CognitivePipeline.md §9 anti-sycophancy floor.
+BODY_STIMULUS_FIELDS = {
+    "food_intake", "exertion", "physical_pain", "pain", "emotional_distress",
+    "cold_exposure", "heat_exposure", "noise_exposure", "bright_light_exposure",
+    "threat_level", "social_pressure", "somatic_map", "emotions",
+    "physical_pleasure", "sexual_pleasure", "sexual_arousal",
+}
 SLEEP_ONSET = re.compile(
     r"(?:I |she |he |they )?(?:falls? asleep|drifts? off(?: to sleep)?|go(?:es)? to sleep)[.!]?",
     re.IGNORECASE,
@@ -128,6 +134,19 @@ def character_consistency_violation(request, text):
                     if re.search(pattern, lowered):
                         return "emotion_contradiction"
     return None
+
+
+def require_consistent_reply(tick, reply):
+    violation = character_consistency_violation({"tick": tick}, reply)
+    if violation == "reactive_anti_concession":
+        raise ValueError("Draft reply concedes under acute pressure (reactive_anti_concession). "
+                         "Render the character's raw reflex, refusal, or silence instead.")
+    if violation == "emotion_contradiction":
+        raise ValueError("Draft reply asserts a feeling that contradicts the character's dominant "
+                         "emotion (emotion_contradiction). Render what the body actually feels.")
+    if violation == "off_page_matrix":
+        raise ValueError("Draft reply leaks framework terminology (off_page_matrix). "
+                         "Keep system vocabulary out of the rendered beat.")
 
 
 def enqueue(connection, event, history, now, *, actor_id=None):
@@ -257,6 +276,8 @@ def apply_appraisal(connection, request, appraisal, experience=None, *, decision
     prior_cues = config["history"].get("recent_cues")
     target = resolve_relationship_target(event) or resolve_relationship_target(event, stimulus)
     after, _, durable, state = body_tick(config, stimulus, connection=connection, relationship_target=target)
+    if decision and "reply" in decision:
+        require_consistent_reply(after, decision["reply"])
     # The event's initial tick has already advanced persisted history. Apply
     # post-tick bodily consequences (such as eating) at the same instant without
     # double-counting the event sequence or somatic cue history.
@@ -432,24 +453,21 @@ def resolve(connection, decision, history, now):
     if not row or row["status"] != "pending":
         raise ValueError("Decision must refer to the pending event")
     top_level_stimulus = decision.get("stimulus")
-    if "food_intake" in decision or (isinstance(top_level_stimulus, dict) and "food_intake" in top_level_stimulus):
-        raise ValueError("To apply food_intake from a decision, send it in experience.stimulus.food_intake")
+    misplaced = BODY_STIMULUS_FIELDS & decision.keys()
+    if isinstance(top_level_stimulus, dict):
+        misplaced |= (BODY_STIMULUS_FIELDS | {"activity"}) & top_level_stimulus.keys()
+    raw_experience = decision.get("experience", {})
+    if isinstance(raw_experience, dict):
+        misplaced |= ((BODY_STIMULUS_FIELDS - {"food_intake"}) | {"activity"}) & raw_experience.keys()
+    if misplaced:
+        paths = ", ".join(f"experience.stimulus.{key}" for key in sorted(misplaced))
+        raise ValueError(f"Move misplaced stimulus fields to {paths}")
     request = json.loads(row["request"])
     if "reply" in decision:
         _, card, _ = load_cached_character(config, connection)
         field = copied_card_field(card, decision["reply"])
         if field:
             raise ValueError(f"Draft reply copies card field {field}. Render this beat in the character's own words.")
-        violation = character_consistency_violation(request, decision["reply"])
-        if violation == "reactive_anti_concession":
-            raise ValueError("Draft reply concedes under acute pressure (reactive_anti_concession). "
-                             "Render the character's raw reflex, refusal, or silence instead.")
-        if violation == "emotion_contradiction":
-            raise ValueError("Draft reply asserts a feeling that contradicts the character's dominant "
-                             "emotion (emotion_contradiction). Render what the body actually feels.")
-        if violation == "off_page_matrix":
-            raise ValueError("Draft reply leaks framework terminology (off_page_matrix). "
-                             "Keep system vocabulary out of the rendered beat.")
     result = {"id": event_id, "resolved": True}
     activity_transition = None
     activity = decision.get("activity")
@@ -478,7 +496,6 @@ def resolve(connection, decision, history, now):
             and (activity_transition or {}).get("state") != "sleeping"):
         raise ValueError("If the character falls asleep, include a timed sleeping activity in the decision")
     if "experience" in decision or "appraisal" in decision or activity_transition:
-        raw_experience = decision.get("experience", {})
         if not isinstance(raw_experience, dict):
             raise ValueError("Experience must be an object")
         experience = dict(raw_experience)
@@ -510,6 +527,8 @@ def resolve(connection, decision, history, now):
         result["body_response"] = apply_appraisal(
             connection, request, appraisal, experience, decision=decision,
         )
+    elif "reply" in decision:
+        require_consistent_reply(request["tick"], decision["reply"])
     if {"goal_events", "motivation_events", "dialect"} & decision.keys():
         config = runtime_config(connection)
         if "goal_events" in decision:
@@ -552,10 +571,18 @@ def resolve(connection, decision, history, now):
         created_at = request["at"]
         affect = request["tick"]["psychosomatic_snapshot"]["affective_state"]
         emotions = result.get("body_response", {}).get("after", {}).get("emotions", affect.get("emotions", {}))
-        saved_ids = []
+        new_entries = []
         for entry in remember_entries:
+            existing = connection.execute(
+                "SELECT kind, summary, reason, cues FROM memories WHERE id=?", (entry["id"],),
+            ).fetchone()
+            if existing:
+                same_memory = all(existing[key] == entry[key] for key in ("kind", "summary", "reason"))
+                if not same_memory or sorted(golem.cue_keys(json.loads(existing["cues"]))) != entry["cues"]:
+                    raise ValueError(f"Memory ID already exists: {entry['id']}")
+                continue
             connection.execute(
-                """INSERT OR REPLACE INTO memories (id, kind, summary, reason, cues, created_at, event_id)
+                """INSERT INTO memories (id, kind, summary, reason, cues, created_at, event_id)
                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (entry["id"], entry["kind"], entry["summary"], entry["reason"],
                  json.dumps(entry["cues"]), created_at, event_id),
@@ -566,15 +593,16 @@ def resolve(connection, decision, history, now):
             entry.setdefault("physical_intensity", max(recall.physical_intensity(body), recall.physical_intensity(after_body)))
             entry["at"] = created_at
             recall.index_entry(connection, entry, "stored", datetime.fromisoformat(created_at).timestamp())
-            saved_ids.append(entry["id"])
-        if config.get("log") and Path(config["log"]).is_file():
-            mirror_memories(Path(config["log"]), pending_log_entries(connection) + remember_entries,
+            new_entries.append(entry)
+        if new_entries and config.get("log") and Path(config["log"]).is_file():
+            mirror_memories(Path(config["log"]), pending_log_entries(connection) + new_entries,
                             config.get("character_id"), validate_only=True)
             connection.executemany(
                 "INSERT OR IGNORE INTO memory_log_queue (id, entry) VALUES (?, ?)",
-                [(entry["id"], json.dumps(entry)) for entry in remember_entries],
+                [(entry["id"], json.dumps(entry)) for entry in new_entries],
             )
-        result["remembered"] = saved_ids
+        if new_entries:
+            result["remembered"] = [entry["id"] for entry in new_entries]
     connection.execute(
         "UPDATE events SET status = 'resolved', decision = ? WHERE id = ?",
         (json.dumps(decision), event_id),

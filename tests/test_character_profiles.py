@@ -127,6 +127,53 @@ class TestCharacterProfiles(unittest.TestCase):
         with loop.transaction(db) as connection:
             self.assertEqual(connection.execute("SELECT kind FROM memories").fetchone()[0], "dream")
 
+    def test_bound_host_receives_immediate_body_feedback_and_carried_pleasure(self):
+        who = "mira_vale"
+        guid = "2c353bbe-6e94-4db5-a566-efc544e4aab5"
+        start = datetime.now(timezone.utc) - timedelta(minutes=5)
+        card = golem.ROOT / "Examples" / "characters" / f"{who}.yaml"
+        self.cli(who, "init", "--card", str(card), "--history-at", start.isoformat())
+        self.cli(who, "bind-context", guid)
+        manifest = self.root / "context.json"
+        manifest.write_text(json.dumps({"character_id": who, "context_guid": guid}))
+        bound = ("--context-file", str(manifest))
+        event = {"id": "warm-cup", "kind": "incoming", "at": start.isoformat(), "text": "Here is a warm cup."}
+        request = self.cli(who, *bound, "prepare", "--event", "-", payload=event)["request"]
+        self.assertIn("Omit body input on a turn with no new bodily effect", request["reply_guidance"]["stance"])
+        decision = {"id": event["id"], "character_id": who, "reply": "Thank you.",
+                    "experience": {"stimulus": {"physical_pleasure": 70, "somatic_map": {"palm": {"warmth": 45}}}}}
+
+        self.assertIn("requires a host context file", self.cli(
+            who, "resolve", "--receipt", "--body-feedback", "-", payload=decision, check=False,
+        ))
+        for misplaced in ({"physical_pleasure": 70}, {"stimulus": {"physical_pleasure": 70}},
+                          {"experience": {"physical_pleasure": 70}}):
+            with self.subTest(misplaced=misplaced):
+                invalid = {"id": event["id"], "character_id": who, **misplaced}
+                self.assertIn("experience.stimulus.physical_pleasure", self.cli(
+                    who, *bound, "resolve", "-", payload=invalid, check=False,
+                ))
+        receipt = self.cli(who, *bound, "resolve", "--receipt", "--body-feedback", "-", payload=decision)
+        self.assertEqual(receipt["reply"], "Thank you.")
+        self.assertEqual(receipt["body_response"]["before"]["physical_pleasure"], 0)
+        self.assertEqual(receipt["body_response"]["after"]["physical_pleasure"], 70)
+        self.assertEqual(receipt["body_response"]["after"]["somatic_map"]["palm"]["warmth"], 45)
+        retry = self.cli(who, *bound, "resolve", "--receipt", "--body-feedback", "-", payload=decision)
+        self.assertEqual(retry, receipt)
+        plain = self.cli(who, *bound, "resolve", "--receipt", "-", payload=decision)
+        self.assertEqual(plain, {"id": event["id"], "character_id": who, "status": "resolved", "reply": "Thank you."})
+        follow_up = {"id": "later", "kind": "world", "at": (start + timedelta(minutes=2)).isoformat(),
+                     "stimulus": {"physical_pain": 15, "exertion": 12, "cold_exposure": 10}}
+        packet = self.cli(who, *bound, "prepare", "--split-cache", "--event", "-", payload=follow_up)["request"]
+        body = packet["dynamic_turn"]["body"]
+        self.assertEqual(body["physical_pleasure"], 35)
+        self.assertEqual((body["physical_pain"], body["exertion"], body["cold_exposure"]), (15, 12, 10))
+        self.assertIn("physical pleasure (whole body)", packet["dynamic_turn"]["current_cues"])
+        guidance = packet["dynamic_turn"]["goal_guidance"]
+        for field in ("food_intake", "state=sleeping", "physical_pleasure", "sexual_pleasure"):
+            self.assertIn(field, guidance)
+        self.cli(who, *bound, "resolve", "--receipt", "-", payload={"id": follow_up["id"], "character_id": who})
+
     def test_card_builder_previews_and_creates_a_fresh_private_profile(self):
         command = [sys.executable, str(golem.ROOT / "scripts/run.py"), "build-card",
                    "--characters-dir", "characters"]

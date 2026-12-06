@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
@@ -25,6 +26,15 @@ import deploy_framework
 
 
 class TestPsychosomaticStateValidation(unittest.TestCase):
+    def test_invalid_sleep_stage_and_somatic_telemetry_report_errors(self):
+        snapshot = load_json(EXAMPLE)
+        snapshot["autonomic_state"].update(
+            sleep_stage="invalid", somatic_map={"palm": {"warmth": -5}}, polyvagal_mode=[],
+        )
+        errors = validate(snapshot, load_json(DEFAULT_SCHEMA))
+        for path in ("sleep_stage", "somatic_map.palm.warmth", "polyvagal_mode"):
+            self.assertTrue(any(f"autonomic_state.{path}:" in error for error in errors), errors)
+
     """Test psychosomatic state JSON schema validation."""
 
     def setUp(self):
@@ -232,6 +242,8 @@ class TestDeploymentDecoupling(unittest.TestCase):
             muse_skill = target / "Muse.AI/SKILL.md"
             muse_skill.parent.mkdir()
             muse_skill.write_text("Previous host procedure")
+            shared_skill = target / "SKILL.md"
+            shared_skill.write_text("Previous shared procedure")
             private = ["Characters/_template.yaml", "Characters/guest_log.yaml",
                        "Simulator/guest.sqlite3", "scripts/host.py", "HOST.md"]
             for name in private:
@@ -245,6 +257,7 @@ class TestDeploymentDecoupling(unittest.TestCase):
             subprocess.run(cmd, check=True, capture_output=True)
             self.assertEqual(pipeline.read_bytes(), (ROOT / "Framework/CognitivePipeline.md").read_bytes())
             self.assertEqual(muse_skill.read_bytes(), (ROOT / "Muse.AI/SKILL.md").read_bytes())
+            self.assertEqual(shared_skill.read_bytes(), (ROOT / "SKILL.md").read_bytes())
             guide = Path("Framework/Mechanics/erotica.md")
             self.assertEqual((target / guide).read_bytes(), (ROOT / guide).read_bytes())
             self.assertIn("Updated 0 files", subprocess.check_output(cmd, text=True))
@@ -312,6 +325,35 @@ class TestDeploymentDecoupling(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "golem.py"):
                 deploy_framework.update_installation(ROOT, target)
             self.assertEqual(pipeline.read_text(), "Previous release")
+
+    def test_in_place_update_rolls_back_runtime_and_cards_together(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            pipeline = target / "Framework/CognitivePipeline.md"
+            pipeline.parent.mkdir()
+            pipeline.write_text("Previous release")
+            card = target / "Characters/a.yaml"
+            card.parent.mkdir()
+            card.write_text("name: A\n")
+            replace = os.replace
+
+            def fail_replacement(src, dst):
+                if dst == pipeline and Path(src).parent.parent.name == "new":
+                    raise OSError("injected runtime replacement failure")
+                return replace(src, dst)
+
+            with patch.object(deploy_framework.os, "replace", side_effect=fail_replacement):
+                with self.assertRaisesRegex(OSError, "injected runtime replacement failure"):
+                    deploy_framework.update_installation(ROOT, target)
+            self.assertEqual(card.read_text(), "name: A\n")
+            self.assertEqual(pipeline.read_text(), "Previous release")
+
+            card.with_name("z.yaml").write_text("name: Z\nphysiology_calibration: {unsupported_rate: 1}\n")
+            with self.assertRaisesRegex(ValueError, "physiology_calibration"):
+                deploy_framework.update_installation(ROOT, target)
+            self.assertEqual(card.read_text(), "name: A\n")
+            self.assertEqual(pipeline.read_text(), "Previous release")
+            self.assertFalse((target / "SKILL.md").exists())
 
 
 if __name__ == "__main__":

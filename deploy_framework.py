@@ -43,6 +43,7 @@ DEPLOY_ALLOWLIST = frozenset({
 #   - Characters/Relations.md / filled logs
 # Downstream projects own their host runtime; this repo ships the framework only.
 FRAMEWORK_FILES = [
+    "SKILL.md",
     "Examples/characters/mira_vale.yaml",
     "Examples/characters/rowan_chen.yaml",
     "Framework/Main.md",
@@ -131,7 +132,7 @@ UPDATE_FILES = [
 def migrate_installed_cards(source: Path, target: Path, *, check: bool = False, characters_dir: Path | None = None) -> int:
     """Preflight and migrate installed named cards, never logs or templates.
 
-    Runs before the framework files are replaced, using the release's schema.
+    Uses the release's card defaults and schema.
     Backups are kept beside modified cards so a deployment cannot silently
     overwrite a character's original identity.
     """
@@ -188,7 +189,7 @@ def migrate_installed_cards(source: Path, target: Path, *, check: bool = False, 
                 shutil.copy2(path, backup)
                 backups[path] = backup
             golem.migrate_character_card(path, slug)
-    except Exception:
+    except BaseException:
         for path, backup in backups.items():
             shutil.copy2(backup, path)
         raise
@@ -226,7 +227,6 @@ def update_installation(source: Path, target: Path, *, check: bool = False, char
         count = migrate_installed_cards(source, target, check=True, characters_dir=characters_dir)
         print(f"{len(changes)} files and {count} character-card entries would change in {target}")
         return
-    migrate_installed_cards(source, target, characters_dir=characters_dir)
     if changes:
         with tempfile.TemporaryDirectory(prefix=".simulacra-update-", dir=target) as tmp:
             staged = Path(tmp)
@@ -244,6 +244,7 @@ def update_installation(source: Path, target: Path, *, check: bool = False, char
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     os.replace(staged / "new" / name, dst)
                     applied.append(name)
+                migrate_installed_cards(source, target, characters_dir=characters_dir)
             except BaseException:
                 for name in reversed(applied):
                     old = staged / "old" / name
@@ -252,6 +253,8 @@ def update_installation(source: Path, target: Path, *, check: bool = False, char
                     else:
                         (target / name).unlink()
                 raise
+    else:
+        migrate_installed_cards(source, target, characters_dir=characters_dir)
     print(f"Updated {len(changes)} files in {target}")
 
 NEW_BOOK_DIRS = [

@@ -36,6 +36,27 @@ class TestDreams(unittest.TestCase):
         with sqlite3.connect(self.db) as conn:
             return conn.execute("SELECT kind, summary FROM memories").fetchall()
 
+    def test_tuck_in_commits_the_character_sleep_choice_with_its_reply(self):
+        awake, _ = self.turn("goodnight", 0, {"reply": "Thanks. I want to finish this chapter first."},
+                             kind="incoming", text="Can I tuck you in?")
+        self.assertIn("whether the character stays awake", awake[0]["reply_guidance"]["stance"])
+        decision = {"reply": "*She falls asleep.*"}
+        with self.assertRaisesRegex(ValueError, "timed sleeping activity"):
+            self.turn("tuck-in", 5, decision, kind="incoming", text="I tuck you in.")
+        with loop.transaction(self.db) as connection:
+            self.assertEqual(loop.runtime_config(connection)["history"]["activity"], "awake")
+            self.assertEqual(loop.pending_request(connection)["event"]["id"], "tuck-in")
+        decision["activity"] = {"op": "start", "id": "bedtime", "kind": "sleep", "state": "sleeping",
+                                "duration_seconds": 1800}
+        _, resolved = self.turn("tuck-in", 5, decision, kind="incoming", text="I tuck you in.")
+        self.assertEqual(resolved["events"][0]["reply"], decision["reply"])
+        sleeping, _ = self.turn("night", 15)
+        self.assertEqual(sleeping[0]["body"]["activity"], "sleeping")
+        due, _ = self.turn("morning", 35)
+        self.assertEqual(due[0]["event"]["id"], "activity:bedtime:due:1")
+        awake, _ = self.turn("after", 36)
+        self.assertEqual(awake[0]["body"]["activity"], "awake")
+
     def test_private_dream_until_waking_and_typed_recall(self):
         self.turn("talk", 0, kind="incoming", text="Who will look after the orchard?", relationship_target="Ari")
         self.turn("bed", 5, stimulus={"activity": "sleeping"})

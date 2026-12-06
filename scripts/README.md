@@ -485,3 +485,9 @@ Pass `--context-file` for subsequent access to a bound profile, including backgr
 The GUID is an identity check between the trusted loader and the database. Keep the desk and character retrieval and write paths isolated, and keep manifest selection under host control. The host still owns delivery routing and verification before sending a receipt to a room.
 
 For host-only continuity and Daylight notes, use `context-notes` on a private bound profile. These records travel with the profile database. [Muse scoped memory charter](../Muse.AI/MEMORY.md)
+
+### Run scheduled sleep maintenance
+
+A trusted scheduler can close a plain sleep timer that the character has already started. Use `golem loop --characters-dir DIR --character-id ID maintenance` or `maintain_character(db, character_id=ID)`. This call uses the host's fixed profile route and accepts no event or decision payload. It does not need a context manifest or open a model turn. The result contains only a status. A wake is recorded in the body clock and activity history without appearing in the character's conversation timeline.
+
+Use the regular manifest-bound heartbeat when the character needs to choose whether to go to bed, extend sleep, or make a dream decision. Prefer that heartbeat when it is available. Maintenance waits behind earlier due work or a pending turn, and leaves sleep with configured effects or assessments to the regular host path.

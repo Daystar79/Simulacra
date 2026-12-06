@@ -4,6 +4,7 @@ import subprocess
 import sys
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -78,6 +79,53 @@ class TestCharacterProfiles(unittest.TestCase):
                                   "--receipt", "-", payload=decision)["reply"], "Morning.")
         other = self.cli("rowan_chen", "--context-file", str(rowan), "prepare", "--event", "-", payload=event)
         self.assertEqual(other["request"]["character_id"], "rowan_chen")
+
+    def test_bound_profile_can_process_only_due_sleep_without_context(self):
+        who = "mira_vale"
+        guid = "2c353bbe-6e94-4db5-a566-efc544e4aab5"
+        start = datetime.now(timezone.utc) - timedelta(minutes=65)
+        card = golem.ROOT / "Examples" / "characters" / f"{who}.yaml"
+        self.cli(who, "init", "--card", str(card), "--history-at", start.isoformat())
+        self.cli(who, "bind-context", guid)
+        manifest = self.root / "context.json"
+        manifest.write_text(json.dumps({"character_id": who, "context_guid": guid}))
+        bound = ("--context-file", str(manifest))
+        self.cli(who, *bound, "prepare", "--event", "-",
+                 payload={"id": "bed", "kind": "world", "at": start.isoformat()})
+        self.assertEqual(self.cli(who, "maintenance"), {"status": "waiting_for_host"})
+        self.cli(who, *bound, "resolve", "-", payload={"id": "bed", "character_id": who, "activity": {
+            "op": "start", "id": "sleep", "kind": "sleep", "state": "sleeping", "duration_seconds": 3600,
+        }})
+        earlier = {"id": "earlier", "kind": "world", "at": (start + timedelta(minutes=30)).isoformat()}
+        self.cli(who, *bound, "enqueue", "-", payload=earlier)
+        self.assertEqual(self.cli(who, "maintenance"), {"status": "waiting_for_host"})
+        self.cli(who, *bound, "prepare")
+        self.cli(who, *bound, "resolve", "-", payload={
+            "id": "earlier", "character_id": who,
+            "dream": {"scene": "A paper ferry crosses a lake.", "fragment": "A paper ferry.", "cues": ["ferry"]},
+        })
+
+        db = loop.character_database(self.profiles, who)
+        with self.assertRaisesRegex(ValueError, "Character ID does not match"):
+            loop.maintain_character(db, character_id="rowan_chen")
+        self.assertEqual(self.cli(who, "maintenance"), {"status": "woke"})
+        self.assertEqual(loop.maintain_character(db, character_id=who), {"status": "idle"})
+        self.assertIn("requires a host context file", self.cli(who, "prepare", check=False))
+        self.assertIn("requires a host context file", self.cli(who, "timeline", check=False))
+        status = self.cli(who, *bound, "status")
+        self.assertEqual(status["history"]["activity"], "awake")
+        self.assertEqual(status["history"]["last_wake_event_id"], "activity:sleep:due:1")
+        self.assertEqual(status["activities"][0]["status"], "completed")
+        self.assertEqual([item["event"]["id"] for item in self.cli(who, *bound, "timeline")], ["bed", "earlier"])
+        with loop.transaction(db) as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM memories").fetchone()[0], 0)
+        morning = self.cli(who, *bound, "prepare", "--event", "-",
+                           payload={"id": "morning", "kind": "world"})["request"]
+        self.assertEqual(morning["waking_dream"]["fragment"], "A paper ferry.")
+        self.assertEqual(morning["waking_dream"]["at"], status["history"]["last_wake_at"])
+        self.cli(who, *bound, "resolve", "-", payload={"id": "morning", "character_id": who})
+        with loop.transaction(db) as connection:
+            self.assertEqual(connection.execute("SELECT kind FROM memories").fetchone()[0], "dream")
 
     def test_card_builder_previews_and_creates_a_fresh_private_profile(self):
         command = [sys.executable, str(golem.ROOT / "scripts/run.py"), "build-card",

@@ -50,6 +50,8 @@ python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS
 
 Pass `--split-cache` to `prepare` if your host uses LLM KV/prefix caching; it returns `{prefix_hash, static_prefix, dynamic_turn}` so `static_prefix` can stay cached in the system prompt across turns.
 
+If a scheduler tick runs without an active character context, it can use `maintenance` in place of `prepare` and omit `--context-file`. Use the same trusted character route. This only finishes sleep already scheduled by the character. Use the regular bound heartbeat for a new bedtime decision or a dream. [Scheduled sleep maintenance](../scripts/README.md#run-scheduled-sleep-maintenance)
+
 ## 5. Incoming messages
 
 Have the messaging adapter call `prepare --event -` (optionally with `--split-cache`) with the stable transport ID and message as event JSON on stdin. Feed the returned decision context to Simulacra once. Use the same active manifest for preparation and resolution. Resolve its decision with `resolve --receipt -` and deliver the accepted reply, deduplicated by character and event ID. Follow the same guide for retries and earlier pending work. Replace any older per-message job instructions that request a full tick, separate snapshot files, or a written emotional rationale.

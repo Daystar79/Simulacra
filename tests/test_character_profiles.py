@@ -67,12 +67,12 @@ class TestCharacterProfiles(unittest.TestCase):
             self.assertNotIn("host_context_guid", json.dumps(packet))
             self.assertNotIn(day_note["note"], json.dumps(packet))
             selected_file = rowan
-            return {"id": event["id"], "character_id": "mira_vale", "reply": "Morning."}
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": event["id"], "character_id": "mira_vale", "reply": "Morning."}
         with self.assertRaisesRegex(ValueError, "does not match"):
             loop.wake_character(db, switching_host, event=event, context_file=lambda: selected_file)
         pending = self.cli("mira_vale", "--context-file", str(mira), "prepare")
         self.assertEqual(pending["request"]["event"]["id"], event["id"])
-        decision = {"id": event["id"], "character_id": "mira_vale", "reply": "Morning."}
+        decision = {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": event["id"], "character_id": "mira_vale", "reply": "Morning."}
         self.assertIn("does not match", self.cli("mira_vale", "--context-file", str(rowan), "resolve",
                                                  "-", payload=decision, check=False))
         self.assertEqual(self.cli("mira_vale", "--context-file", str(mira), "resolve",
@@ -93,7 +93,7 @@ class TestCharacterProfiles(unittest.TestCase):
         self.cli(who, *bound, "prepare", "--event", "-",
                  payload={"id": "bed", "kind": "world", "at": start.isoformat()})
         self.assertEqual(self.cli(who, "maintenance"), {"status": "waiting_for_host"})
-        self.cli(who, *bound, "resolve", "-", payload={"id": "bed", "character_id": who, "activity": {
+        self.cli(who, *bound, "resolve", "-", payload={"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "bed", "character_id": who, "activity": {
             "op": "start", "id": "sleep", "kind": "sleep", "state": "sleeping", "duration_seconds": 3600,
         }})
         earlier = {"id": "earlier", "kind": "world", "at": (start + timedelta(minutes=30)).isoformat()}
@@ -101,6 +101,7 @@ class TestCharacterProfiles(unittest.TestCase):
         self.assertEqual(self.cli(who, "maintenance"), {"status": "waiting_for_host"})
         self.cli(who, *bound, "prepare")
         self.cli(who, *bound, "resolve", "-", payload={
+            "body_check": {"ate": False, "slept": False, "sensation": "none"}, 
             "id": "earlier", "character_id": who,
             "dream": {"scene": "A paper ferry crosses a lake.", "fragment": "A paper ferry.", "cues": ["ferry"]},
         })
@@ -123,7 +124,7 @@ class TestCharacterProfiles(unittest.TestCase):
                            payload={"id": "morning", "kind": "world"})["request"]
         self.assertEqual(morning["waking_dream"]["fragment"], "A paper ferry.")
         self.assertEqual(morning["waking_dream"]["at"], status["history"]["last_wake_at"])
-        self.cli(who, *bound, "resolve", "-", payload={"id": "morning", "character_id": who})
+        self.cli(who, *bound, "resolve", "-", payload={"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "morning", "character_id": who})
         with loop.transaction(db) as connection:
             self.assertEqual(connection.execute("SELECT kind FROM memories").fetchone()[0], "dream")
 
@@ -140,7 +141,7 @@ class TestCharacterProfiles(unittest.TestCase):
         event = {"id": "warm-cup", "kind": "incoming", "at": start.isoformat(), "text": "Here is a warm cup."}
         request = self.cli(who, *bound, "prepare", "--event", "-", payload=event)["request"]
         self.assertIn("Omit body input on a turn with no new bodily effect", request["reply_guidance"]["stance"])
-        decision = {"id": event["id"], "character_id": who, "reply": "Thank you.",
+        decision = {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": event["id"], "character_id": who, "reply": "Thank you.",
                     "experience": {"stimulus": {"physical_pleasure": 70, "somatic_map": {"palm": {"warmth": 45}}}}}
 
         self.assertIn("requires a host context file", self.cli(
@@ -172,7 +173,7 @@ class TestCharacterProfiles(unittest.TestCase):
         guidance = packet["dynamic_turn"]["goal_guidance"]
         for field in ("food_intake", "state=sleeping", "physical_pleasure", "sexual_pleasure"):
             self.assertIn(field, guidance)
-        self.cli(who, *bound, "resolve", "--receipt", "-", payload={"id": follow_up["id"], "character_id": who})
+        self.cli(who, *bound, "resolve", "--receipt", "-", payload={"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": follow_up["id"], "character_id": who})
 
     def test_card_builder_previews_and_creates_a_fresh_private_profile(self):
         command = [sys.executable, str(golem.ROOT / "scripts/run.py"), "build-card",
@@ -238,7 +239,7 @@ class TestCharacterProfiles(unittest.TestCase):
             self.assertTrue((directory / "runtime.sqlite3").is_file())
             self.assertEqual(yaml.safe_load((directory / "character_log.yaml").read_text())["character_id"], who)
 
-        decision = {"character_id": "talia", "id": "msg-1", "reply": "My answer.", "dialect": "lilting"}
+        decision = {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "character_id": "talia", "id": "msg-1", "reply": "My answer.", "dialect": "lilting"}
         self.assertIn("character_id", self.cli("selene", "resolve", "-", payload=decision, check=False))
         self.assertIn("character_id", self.cli("selene", "resolve", "-", payload={"id": "msg-1"}, check=False))
         self.assertEqual(self.cli("talia", "resolve", "--receipt", "-", payload=decision)["character_id"], "talia")
@@ -271,7 +272,7 @@ class TestCharacterProfiles(unittest.TestCase):
         card.write_text("name: Talia")
         log.write_text("character_id: talia")
         loop.initialize_character(db, card, log=log)
-        loop.wake_character(db, lambda r: {"id": "old", "dialect": "lilting", "reply": "Hello."},
+        loop.wake_character(db, lambda r: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "old", "dialect": "lilting", "reply": "Hello."},
                             event={"id": "old", "kind": "incoming"})
         def interrupt(_):
             raise RuntimeError("interrupted")
@@ -287,7 +288,7 @@ class TestCharacterProfiles(unittest.TestCase):
             with loop.transaction(new_db) as conn:
                 full = loop.pending_request(conn)
             self.assertEqual(Path(full["character"]["card"]).parent, new_db.parent)
-            return {"character_id": request["character_id"], "id": "next", "reply": "Morning."}
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "character_id": request["character_id"], "id": "next", "reply": "Morning."}
         result = loop.wake_character(new_db, decide, character_id="talia")
         self.assertEqual(result["events"][0]["character_id"], "talia")
         with loop.transaction(db) as conn:

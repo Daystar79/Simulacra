@@ -157,6 +157,44 @@ def record_need_deferrals(connection, entries):
     connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
 
 
+def validated_body_check(decision):
+    """Require a signed body assertion on every decision, even when all negative.
+
+    Omission is not silence: a missing body_check is an explicit, logged failure,
+    the same fail-loud pattern as the sleep-onset and placement validators.
+    """
+    body_check = decision.get("body_check")
+    if not isinstance(body_check, dict):
+        raise ValueError('Decision requires a signed body_check: '
+                         '{"ate": bool, "slept": bool, "sensation": "none"|"felt"}')
+    if set(body_check) != {"ate", "slept", "sensation"}:
+        raise ValueError("body_check requires exactly the ate, slept, and sensation channels")
+    if type(body_check["ate"]) is not bool or type(body_check["slept"]) is not bool:
+        raise ValueError("body_check ate and slept must be booleans")
+    if body_check["sensation"] not in ("none", "felt"):
+        raise ValueError('body_check sensation must be "none" or "felt"')
+    return body_check
+
+
+def record_body_check_stats(connection, body_check):
+    """Track assertion rates per channel so a decider that asserts nothing
+    through every scene is visible in the numbers instead of a surprise."""
+    config = runtime_config(connection)
+    stats = config.setdefault("body_check_stats",
+                              {"turns": 0, "ate": 0, "slept": 0, "felt": 0, "all_quiet": 0})
+    stats["turns"] += 1
+    if body_check["ate"]:
+        stats["ate"] += 1
+    if body_check["slept"]:
+        stats["slept"] += 1
+    if body_check["sensation"] == "felt":
+        stats["felt"] += 1
+    if not body_check["ate"] and not body_check["slept"] and body_check["sensation"] == "none":
+        stats["all_quiet"] += 1
+    connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+    return stats
+
+
 def states_sleep_onset(decision):
     """Recognize direct actions and standalone stage directions, including in a reply."""
     for field in ("action", "outcome", "reply"):
@@ -565,6 +603,21 @@ def resolve(connection, decision, history, now):
             and states_sleep_onset(decision)
             and (activity_transition or {}).get("state") != "sleeping"):
         raise ValueError("If the character falls asleep, include a timed sleeping activity in the decision")
+    body_check = validated_body_check(decision)
+    # Cross-checks compare structured fields against structured records only;
+    # the host never grades her feelings, only the paperwork and its contradictions.
+    experience_fields = decision.get("experience") if isinstance(decision.get("experience"), dict) else {}
+    observed_fields = experience_fields.get("stimulus") if isinstance(experience_fields.get("stimulus"), dict) else {}
+    meal_recorded = ("food_intake" in ((activity_transition or {}).get("effects") or {})
+                     or "food_intake" in experience_fields or "food_intake" in observed_fields)
+    if meal_recorded and body_check["ate"] is False:
+        raise ValueError("Food intake is recorded this turn; body_check.ate contradicts the record")
+    sleeping_now = ((activity_transition or {}).get("state") == "sleeping"
+                    or request["tick"]["next_history"].get("activity") == "sleeping")
+    if body_check["slept"] and not sleeping_now:
+        raise ValueError("body_check.slept is asserted without a sleeping activity this turn")
+    if body_check["sensation"] == "felt" and not (BODY_STIMULUS_FIELDS & observed_fields.keys()):
+        raise ValueError('body_check.sensation is "felt" without a bodily field in experience.stimulus')
     pressing = request.get("pressing_needs") or []
     if pressing and request["event"].get("kind") == "idle":
         deferral = decision.get("need_deferral")
@@ -714,6 +767,7 @@ def resolve(connection, decision, history, now):
             )
         if new_entries:
             result["remembered"] = [entry["id"] for entry in new_entries]
+    result["body_check_stats"] = record_body_check_stats(connection, body_check)
     connection.execute(
         "UPDATE events SET status = 'resolved', decision = ? WHERE id = ?",
         (json.dumps(decision), event_id),

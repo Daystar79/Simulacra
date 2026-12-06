@@ -24,7 +24,7 @@ class TestRelationshipMemory(unittest.TestCase):
         seen = []
         def decide(request):
             seen.append(request)
-            decision = {"id": request["event"]["id"]}
+            decision = {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}
             if change:
                 decision["experience"] = {"relationship_change": change}
             return decision

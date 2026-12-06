@@ -305,6 +305,7 @@ def execute(db, args):
                 "activities": activities, "pending": pending_request(connection),
                 "operator_flags": operator_flags(connection),
                 "need_deferrals": config.get("need_deferrals", []),
+                "body_check_stats": config.get("body_check_stats", {}),
                 "recent": recent_events(connection)}
 
 

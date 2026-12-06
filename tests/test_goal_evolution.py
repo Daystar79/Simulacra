@@ -27,7 +27,7 @@ class TestGoalEvolution(unittest.TestCase):
         def decide(request):
             with loop.transaction(self.db) as conn:
                 requests.append(loop.pending_request(conn))
-            decision = {"id": event_id, **kwargs}
+            decision = {"id": event_id, "body_check": {"ate": False, "slept": False, "sensation": "none"}, **kwargs}
             if changes is not None:
                 decision["goal_events"] = changes
             return decision
@@ -85,6 +85,7 @@ class TestGoalEvolution(unittest.TestCase):
             self.assertEqual(packet["static_prefix"]["current_goals"]["perform"]["status"], "active")
             self.assertIn("concrete feasible step", context["goal_guidance"])
             return {
+                "body_check": {"ate": False, "slept": False, "sensation": "none"}, 
                 "id": context["event"]["id"],
                 "action": "Practices the opening piece.",
                 "goal_events": {"perform": {"choice": "pursued", "progress": "Rehearsed opener",
@@ -111,7 +112,7 @@ class TestGoalEvolution(unittest.TestCase):
             self.assertEqual(context["body"]["activity"], "awake")
             self.assertIn("awake or resting for daytime downtime", context["goal_guidance"])
             self.assertIn("read a book", context["goal_guidance"])
-            decision = {"id": idle["id"], "action": "Picks up the library book.", "activity": {
+            decision = {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": idle["id"], "action": "Picks up the library book.", "activity": {
                 "op": "start", "id": "reading", "kind": "reading", "state": "resting",
                 "duration_seconds": 1800, "data": {"book": "the library novel", "starting_point": "chapter 3", "topic": "Reading", "expected_outcome": "Reach chapter 4 without interruption.",
                          "expectation": {"benefit": 60, "cost": 20}},
@@ -119,7 +120,7 @@ class TestGoalEvolution(unittest.TestCase):
             loop.resolve(connection, decision, config["history"], start)
 
         with self.assertRaisesRegex(ValueError, "due activity decision"):
-            loop.wake_character(db, lambda request: {"id": request["event"]["id"]}, max_events=1)
+            loop.wake_character(db, lambda request: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}, max_events=1)
 
         def finish(request):
             self.assertEqual(request["activity"]["data"]["starting_point"], "chapter 3")
@@ -128,7 +129,7 @@ class TestGoalEvolution(unittest.TestCase):
             self.assertIn("Picks up the library book.", request["event"]["context"])
             self.assertIn("Reach chapter 4 without interruption.", request["event"]["context"])
             self.assertEqual(request["situational_expectations"]["reading"], {"benefit": 60, "cost": 20})
-            return {"id": request["event"]["id"], "activity": {"op": "complete", "id": "reading"},
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"], "activity": {"op": "complete", "id": "reading"},
                     "outcome": "Leaves a bookmark at chapter 5.", "experience": {"benefit": 80, "cost": 4},
                     "plans": [{"id": "read-later", "topic": "reading",
                                "at": (start + timedelta(minutes=45)).isoformat()}]}
@@ -148,7 +149,7 @@ class TestGoalEvolution(unittest.TestCase):
         def follow_up(request):
             self.assertEqual(request["event"]["context"], "Leaves a bookmark at chapter 5.")
             self.assertEqual(request["situational_expectations"]["reading"], {"benefit": 65, "cost": 16})
-            return {"id": request["event"]["id"]}
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}
         loop.wake_character(db, follow_up, max_events=1)
 
     def test_idle_reflection_revisits_a_memory_with_new_evidence(self):
@@ -159,7 +160,7 @@ class TestGoalEvolution(unittest.TestCase):
                "reason": "Remembered it after the concert", "cues": ["rehearsal"]}
         log.write_text(yaml.safe_dump({"memories": {"detailed": [old]}}), encoding="utf-8")
         loop.initialize_character(db, self.card, log=log, history_at=start.isoformat(), idle_seconds=60)
-        loop.wake_character(db, lambda request: {"id": request["event"]["id"]}, max_events=1,
+        loop.wake_character(db, lambda request: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}, max_events=1,
                             event={"id": "explanation", "kind": "incoming", "at": start.isoformat(),
                                    "text": "The bridge closed before rehearsal. I couldn't get across."})
         with loop.transaction(db) as connection:
@@ -173,7 +174,7 @@ class TestGoalEvolution(unittest.TestCase):
             self.assertIn("missed-rehearsal", {item["id"] for item in request["recalled_memories"]})
             self.assertIn("explanation", {item["id"] for item in request["recent"]})
             self.assertIn("separate remember entry", request["goal_guidance"])
-            return {"id": request["event"]["id"], "remember": {
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"], "remember": {
                 "id": "rehearsal-reconsidered", "summary": "The absence may have been about the closed bridge.",
                 "reason": "Revisited missed-rehearsal after explanation.", "cues": ["rehearsal"],
             }}
@@ -198,7 +199,7 @@ class TestGoalEvolution(unittest.TestCase):
             seen = []
             def decide(packet):
                 seen.append(packet)
-                return {"id": name, **decision}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": name, **decision}
             at = (start + timedelta(days=day)).isoformat()
             loop.wake_character(db, decide, max_events=1,
                                 event={"id": name, "at": at, "kind": kind})
@@ -228,7 +229,7 @@ class TestGoalEvolution(unittest.TestCase):
             seen = []
             def decide(packet):
                 seen.append(packet["dynamic_turn"])
-                return {"id": event_id}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": event_id}
             loop.wake_character(db, decide, max_events=1, split_cache=True,
                                 event={"id": event_id, "kind": kind,
                                        "at": (start + timedelta(minutes=minutes)).isoformat(), **fields})
@@ -256,7 +257,7 @@ class TestGoalEvolution(unittest.TestCase):
                 "perform": {"choice": "pursued", "evidence": "Rehearsed."},
                 "typo": {"status": "completed", "evidence": "Finished."},
             })
-        decision = {"id": "try", "goal_events": {"perform": {"choice": "pursued", "evidence": "Rehearsed."}}}
+        decision = {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "try", "goal_events": {"perform": {"choice": "pursued", "evidence": "Rehearsed."}}}
         loop.wake_character(self.db, lambda _: decision)
         with loop.transaction(self.db) as connection:
             config = loop.runtime_config(connection)

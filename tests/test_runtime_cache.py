@@ -84,7 +84,7 @@ class TestResidentCache(unittest.TestCase):
                 self.assertEqual(card_data, frozen, "the resident card must stay untouched by a tick")
             # A second wake reuses the same instance and produces a full tick.
             with golem_loop.transaction(db) as connection:
-                golem_loop.resolve(connection, {"id": "tick1", "character_id": "resdent",
+                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "tick1", "character_id": "resdent",
                                                  "action": "greets", "outcome": "ok", "reply": "hello"},
                                     golem_loop.runtime_config(connection)["history"], now)
 
@@ -127,7 +127,7 @@ class TestResidentCache(unittest.TestCase):
                     config = golem_loop.runtime_config(connection, "resdent")
                     golem_loop.enqueue(connection, event, config["history"], at)
                 def decide(request):
-                    return {"id": request["event"]["id"], "character_id": "resdent",
+                    return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"], "character_id": "resdent",
                             "action": "waves", "outcome": "ok", "reply": "hi there"}
                 golem_loop.wake_character(db, decide, event=event, character_id="resdent")
                 with golem_loop.transaction(db) as connection:

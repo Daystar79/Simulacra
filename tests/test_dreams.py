@@ -26,7 +26,7 @@ class TestDreams(unittest.TestCase):
         def decide(req):
             req = req["dynamic_turn"] if split else req
             packet.append(req)
-            return {"id": req["event"]["id"], **(decision or {})}
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": req["event"]["id"], **(decision or {})}
         result = loop.wake_character(self.db, decide, split_cache=split, max_events=1,
                                      event={"id": name, "at": (self.start + timedelta(minutes=minute)).isoformat(),
                                             "kind": kind, **fields})
@@ -92,7 +92,7 @@ class TestDreams(unittest.TestCase):
                                          "id": "nap", "duration_seconds": 30 * 60}})
         def wake(req):
             self.assertEqual(req["dream_opportunity"]["stage"], "NREM")
-            return {"id": req["event"]["id"], "dream": {"scene": "Hidden room", "mood": {"unease": 20}},
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": req["event"]["id"], "dream": {"scene": "Hidden room", "mood": {"unease": 20}},
                     "activity": {"op": "complete", "id": "nap"}}
         loop.wake_character(self.db, wake, max_events=1)
         after, _ = self.turn("after", 31)
@@ -108,7 +108,7 @@ class TestDreams(unittest.TestCase):
         def decide(req):
             self.assertEqual(req["activity"]["status"], "due")
             self.assertIn("Process this due event", req["goal_guidance"])
-            return {"id": req["event"]["id"], "dream": {"scene": "An empty harbor", "mood": {"wonder": 30}}}
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": req["event"]["id"], "dream": {"scene": "An empty harbor", "mood": {"wonder": 30}}}
         loop.wake_character(self.db, decide, max_events=1)
         with loop.transaction(self.db) as connection:
             state = loop.runtime_config(connection)["history"]
@@ -158,7 +158,7 @@ class TestDreams(unittest.TestCase):
                                         "id": "nap", "duration_seconds": 1800}})
 
         def finish(request):
-            return {"id": request["event"]["id"], "activity": {"op": "complete", "id": "nap", "state": "sleeping"}}
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"], "activity": {"op": "complete", "id": "nap", "state": "sleeping"}}
 
         loop.wake_character(self.db, finish, max_events=1)
         with loop.transaction(self.db) as connection:
@@ -175,14 +175,14 @@ class TestDreams(unittest.TestCase):
         def read(request):
             self.assertEqual(request["event"]["kind"], "idle")
             self.assertEqual(request["body"]["activity"], "awake")
-            return {"id": request["event"]["id"], "activity": {
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"], "activity": {
                 "op": "start", "id": "book", "kind": "reading", "state": "resting", "duration_seconds": 1200,
             }}
 
         def finish_reading(request):
             self.assertEqual(request["activity"]["id"], "book")
             self.assertEqual(request["body"]["activity"], "resting")
-            return {"id": request["event"]["id"], "activity": {"op": "complete", "id": "book"},
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"], "activity": {"op": "complete", "id": "book"},
                     "outcome": "Leaves a bookmark at chapter 4."}
 
         prepare_idle(0)
@@ -194,7 +194,7 @@ class TestDreams(unittest.TestCase):
         def wake(request):
             self.assertEqual(request["activity"]["id"], "overnight")
             self.assertEqual(request["body"]["activity"], "sleeping")
-            return {"id": request["event"]["id"]}
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}
 
         loop.wake_character(self.db, wake, max_events=1)
         prepare_idle(511)
@@ -205,7 +205,7 @@ class TestDreams(unittest.TestCase):
             self.assertNotIn("activity", request)
             self.assertEqual(request["maintenance_needs"]["last_wake_event_id"], "activity:overnight:due:1")
             self.assertIn("read a book", request["goal_guidance"])
-            return {"id": request["event"]["id"]}
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}
 
         loop.wake_character(self.db, morning, max_events=1)
 
@@ -239,7 +239,7 @@ class TestDreams(unittest.TestCase):
         seen = []
         def decide(request):
             seen.append(request["event"]["id"])
-            return {"id": request["event"]["id"]}
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}
         loop.wake_character(self.db, decide, max_events=1)
         self.assertEqual(seen, ["activity:nap:due:2"])
         with loop.transaction(self.db) as connection:

@@ -36,7 +36,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
                         if owner == "sophia":
                             self.assertEqual(bias["subconscious_visceral_truth"], "An entry is missing.")
                             self.assertEqual(bias["conscious_rationalization"], "I want an accurate count.")
-                        return {"id": request["event"]["id"]}
+                        return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}
                     golem_loop.wake_character(Path(tmp) / f"{owner}.sqlite3", decide, event={
                         "id": str(turn), "kind": "incoming", "stimulus": {"threat_level": 45}})
 
@@ -135,6 +135,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
             golem_loop.wake_character(
                 db,
                 lambda req: {
+                    "body_check": {"ate": False, "slept": False, "sensation": "none"},
                     "character_id": "sophia",
                     "id": req["event"]["id"],
                     "experience": {
@@ -161,7 +162,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
             def collect(req):
                 with golem_loop.transaction(db) as conn:
                     seen.append(golem_loop.pending_request(conn))
-                return {"character_id": "sophia", "id": req["event"]["id"]}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "character_id": "sophia", "id": req["event"]["id"]}
 
             golem_loop.wake_character(
                 db,
@@ -194,6 +195,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
             golem_loop.wake_character(
                 db,
                 lambda req: {
+                    "body_check": {"ate": False, "slept": False, "sensation": "none"},
                     "character_id": "talia_comedy",
                     "id": req["event"]["id"],
                     "experience": {
@@ -227,7 +229,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
             seen = []
             golem_loop.wake_character(
                 db,
-                lambda req: (seen.append(req) or {"character_id": "talia_comedy", "id": req["event"]["id"]}),
+                lambda req: (seen.append(req) or {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "character_id": "talia_comedy", "id": req["event"]["id"]}),
                 character_id="talia_comedy",
                 event={
                     "character_id": "talia_comedy",
@@ -252,6 +254,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
             golem_loop.wake_character(
                 db,
                 lambda req: {
+                    "body_check": {"ate": False, "slept": False, "sensation": "none"},
                     "character_id": "talia_comedy",
                     "id": req["event"]["id"],
                     "learning": {
@@ -272,7 +275,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
             seen = []
             golem_loop.wake_character(
                 db,
-                lambda req: (seen.append(req) or {"character_id": "talia_comedy", "id": req["event"]["id"]}),
+                lambda req: (seen.append(req) or {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "character_id": "talia_comedy", "id": req["event"]["id"]}),
                 character_id="talia_comedy",
                 event={
                     "character_id": "talia_comedy",

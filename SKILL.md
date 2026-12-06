@@ -56,6 +56,8 @@ Use the prepared turn's `goal_guidance`, available resources, and the character'
 
 Treat ordinary daytime downtime as idle time with an awake or resting body. If the character chooses to sleep or nap, start an `activity` in `sleeping` state with a duration. Resolve its due turn even when the prepared body still reads `sleeping`. Completion wakes the character at the event timestamp. To keep sleeping, return `extend`.
 
+The same rule applies to a tuck-in on an incoming turn. If the character chooses to fall asleep during the scene, send the timed sleep activity and any rendered reply in one decision. Golem accepts the decision before the host delivers its reply. If the character stays awake, the tuck-in needs no sleep activity.
+
 For a timed activity the character wants to assess, set `activity.data.topic` to a stable name for the action. Use `activity.data.expected_outcome` for what the character predicts will happen and `activity.data.expectation` for anticipated benefit and cost. On the due turn report what happened in `outcome` and supply actual benefit and cost in `experience` when the character can assess them. Schedule another plan when they have a reason to follow up. [Hobbies and follow-ups](scripts/README.md#hobbies-between-conversations)
 
 When an awake idle turn surfaces `recalled_memories`, the character can compare an earlier interpretation with recent evidence, current feelings, and priorities. Save a meaningful reinterpretation in `remember` with a fresh ID and cite the source memory ID and new evidence in `reason`. Keep the original account intact and keep dreams identified as dreams. Use `goal_events` or `motivation_events` if the reflection changes either. [Idle memory recall](scripts/README.md#revisit-a-memory-during-idle-time)

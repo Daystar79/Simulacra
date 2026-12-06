@@ -42,6 +42,7 @@ from golem_loop_modules.learning import (  # noqa: E402
 )
 from golem_loop_modules.projection import (  # noqa: E402
     compact_recent_events,
+    is_tuck_in,
     repeated_action_pattern,
     repeated_reply_pattern,
     resolve_relationship_target,
@@ -74,6 +75,22 @@ EMOTION_ASSERTIONS = {
 }
 OPPOSING_EMOTIONS = {("joy", "sadness"), ("joy", "alarm"), ("joy", "fear")}
 REACTIVE_STRESS = 40  # CognitivePipeline.md §9 anti-sycophancy floor.
+SLEEP_ONSET = re.compile(
+    r"(?:I |she |he |they )?(?:falls? asleep|drifts? off(?: to sleep)?|go(?:es)? to sleep)[.!]?",
+    re.IGNORECASE,
+)
+
+
+def states_sleep_onset(decision):
+    """Recognize direct actions and standalone stage directions, including in a reply."""
+    for field in ("action", "outcome", "reply"):
+        for line in decision.get(field, "").splitlines():
+            line = line.strip()
+            if field == "reply" and (len(line) < 2 or line[0] not in "*_" or line[-1] != line[0]):
+                continue
+            if SLEEP_ONSET.fullmatch(line.strip("*_ ")):
+                return True
+    return False
 
 
 def character_consistency_violation(request, text):
@@ -456,6 +473,10 @@ def resolve(connection, decision, history, now):
         if activity.get("op") == "start" and decision.get("action") and isinstance(activity.get("data", {}), dict):
             activity = {**activity, "data": {"action": decision["action"], **activity.get("data", {})}}
         activity_transition = apply_activity_decision(connection, activity, event_id, request["at"])
+    if (config["history"].get("activity") != "sleeping" and is_tuck_in(request["event"])
+            and states_sleep_onset(decision)
+            and (activity_transition or {}).get("state") != "sleeping"):
+        raise ValueError("If the character falls asleep, include a timed sleeping activity in the decision")
     if "experience" in decision or "appraisal" in decision or activity_transition:
         raw_experience = decision.get("experience", {})
         if not isinstance(raw_experience, dict):

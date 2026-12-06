@@ -25,6 +25,9 @@ HUNGER_GUIDANCE = (
     "recent meals before choosing another one. If the character eats on this turn, include the amount in "
     "experience.stimulus.food_intake unless a timed activity already supplies it on completion."
 )
+TUCK_IN = re.compile(
+    r"\btuck(?:s|ed|ing)?\s+(?:(?:me|you|him|her|them)\s+)?in\b", re.IGNORECASE,
+)
 
 
 def message_text(event):
@@ -34,6 +37,10 @@ def message_text(event):
         if isinstance(value, str) and value.strip():
             return value
     return ""
+
+
+def is_tuck_in(event):
+    return event["kind"] == "incoming" and bool(TUCK_IN.search(message_text(event)))
 
 
 def memory_cue_text(event, conversation):
@@ -317,6 +324,13 @@ def pending_request(connection):
             "friend, relative, or partner. Even with someone they trust deeply, the character can leave, "
             "refuse a request, keep a confidence, or put another obligation first."
         )
+        if is_tuck_in(request["event"]):
+            request["reply_guidance"]["stance"] += (
+                " Decide whether the character stays awake or actually falls asleep. If they fall asleep on "
+                "this turn, include activity with op=start, kind=sleep, state=sleeping, a stable ID, and a "
+                "positive duration_seconds in the same decision as the reply. Choose a duration that fits "
+                "their plans and the scene. Being tucked in or saying good night can leave them awake."
+            )
         if request.get("scene_time", {}).get("previous_contact"):
             request["reply_guidance"]["continuity"] = (
                 "Use scene_time.previous_contact to judge the pause with this person. "

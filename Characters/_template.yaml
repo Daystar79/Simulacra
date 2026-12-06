@@ -21,8 +21,8 @@ physiology_calibration:
   fatigue_sleep_recovery_per_hour: 5.0
   sleep_debt_awake_per_hour: 1.5
   sleep_debt_resting_per_hour: 0.5
-  sleep_debt_sleep_recovery_per_hour: 12.0
-  max_elapsed_hours_per_tick: 24.0
+  sleep_debt_sleep_recovery_per_hour: 5.7  # Ledger calibration: 8h sleep cleared debt 46 -> 0.4
+  max_elapsed_hours_per_tick: 12.0  # Offline time cannot fast-forward the body
   sexual_arousal_half_life_minutes: 12.0
   orgasm_threshold: 85
   orgasm_recovery_minutes: 10.0  # Reference interval before endocrine profile adjustment

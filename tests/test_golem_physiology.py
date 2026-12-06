@@ -123,8 +123,30 @@ class TestStressAndEnduranceFidelity(unittest.TestCase):
         card["physiology_calibration"] = {"cortisol_decay_half_life_minutes": 0}
         self.assertRaises(ValueError, golem.overlay_log, card, None)
 
+    def test_busy_and_quiet_replays_converge(self):
+        # Fix 3 acceptance check: physiology integrates over the clock, not
+        # the event count. The same simulated hour, replayed as a busy scene
+        # (twelve five-minute turns) and a quiet one (a single hourly tick),
+        # must land on the same body.
+        realms = yaml.safe_load(golem.REALM_DATA_PATH.read_text())
+        state, _ = golem.overlay_log({"name": "Rowan", "age": 30, "canon_adult": True}, None)
+        start = {"hunger": 20.0, "last_fatigue": 15.0, "sleep_debt": 30.0,
+                 "physical_pleasure": 50, "cortisol": 55.0}
+
+        def replay(minutes, history):
+            return golem.run_golem(state, {"elapsed_ms": minutes * 60_000}, realms, history)["next_history"]
+
+        busy = dict(start)
+        for _ in range(12):
+            busy = replay(5, busy)
+        quiet = replay(60, dict(start))
+        for key in ("hunger", "last_fatigue", "sleep_debt", "physical_pleasure", "cortisol"):
+            self.assertAlmostEqual(busy[key], quiet[key], delta=0.5, msg=key)
+
     def test_a_full_day_without_sleep_is_exhausting(self):
-        clock = golem.run_golem(self.state, {"elapsed_ms": (24 * 60) * 60_000}, self.realms, {})
+        half = golem.run_golem(self.state, {"elapsed_ms": (12 * 60) * 60_000}, self.realms, {})
+        clock = golem.run_golem(self.state, {"elapsed_ms": (12 * 60) * 60_000}, self.realms,
+                                half["next_history"])
         day = clock["next_history"]
         body = clock["psychosomatic_snapshot"]["autonomic_state"]
         self.assertGreaterEqual(day["sleep_debt"], 60)

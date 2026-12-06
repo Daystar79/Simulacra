@@ -295,7 +295,8 @@ class TestGolemActivation(unittest.TestCase):
         eight_hours = golem.run_golem(state, {"elapsed_ms": (480) * 60_000}, realms, {})["next_history"]
         self.assertAlmostEqual(eight_hours["hunger"], 32)
         one_day = golem.run_golem(state, {"elapsed_ms": (24 * 60) * 60_000}, realms, {})["next_history"]
-        self.assertAlmostEqual(one_day["hunger"], 96)
+        # A single tick integrates at most 12 simulated hours of hunger.
+        self.assertAlmostEqual(one_day["hunger"], 48)
         working = golem.run_golem(state, {"elapsed_ms": (8 * 60) * 60_000, "exertion": 50}, realms, {})["next_history"]
         self.assertAlmostEqual(working["last_fatigue"], 37.4)
         # Sleep debt accrues at the fidelity default of 2.5/hour awake.
@@ -306,7 +307,7 @@ class TestGolemActivation(unittest.TestCase):
         self.assertEqual(slept["sleep_debt"], 0)
         self.assertEqual(slept["hunger"], 16)
         multi_day = golem.run_golem(state, {"elapsed_ms": (5 * 24 * 60) * 60_000}, realms, {})["next_history"]
-        self.assertEqual(multi_day["hunger"], 96)  # One tick is capped at 24 simulated hours.
+        self.assertEqual(multi_day["hunger"], 48)  # One tick is capped at 12 simulated hours.
 
     def test_65_turns_through_the_host_loop(self):
         with tempfile.TemporaryDirectory() as directory:

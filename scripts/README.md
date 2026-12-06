@@ -432,6 +432,12 @@ Give Mistral the Markdown assignment in a cloud workspace with the Simulacra che
 
 Routine hunger, fatigue, and sleep debt remain in the numeric body state at every level. Golem starts surfacing their inferred narrative cues at 40/100.
 
+### Physiology runs on the clock, not the event count
+
+Every maintenance rate (hunger growth, fatigue, sleep-debt accrual and repayment) is defined per simulated hour and applied proportionally to the actual elapsed time between event timestamps; decay channels use per-minute half-lives over the same interval. Fractional levels are carried between integer snapshots, so a busy hour and a quiet hour with the same start state land on the same body: replaying the same simulated span at any event density converges within rounding.
+
+A single tick integrates at most `max_elapsed_hours_per_tick` simulated hours (default 12), whatever the real gap, so offline time or a paused heartbeat cannot fast-forward her body. Sleep recovery is calibrated against her recorded ledger: an observed overnight sleep cleared debt 46 to 0.4 in 8 hours, i.e. `sleep_debt_sleep_recovery_per_hour: 5.7`. Existing state values are unitless snapshots; the per-hour rates convert one-to-one at the reference cadence of one tick per 5 minutes (the heartbeat interval), so behavior at idle cadence is unchanged and only scene-density distortion is removed.
+
 ### Need pressure, not compulsion
 
 Needs keep score honestly, and past a threshold they are *felt*. When sleep debt exceeds 24, or hunger or fatigue exceeds 60, the need is pressing: the decision packet carries a `pressing_needs` list (need, level, band, cue) with salience escalating at the acute band (sleep debt 48, hunger/fatigue 80), and `maintenance_needs.suggested_evaluation` finally means "a need is being felt now". This is pressure, never an action order.

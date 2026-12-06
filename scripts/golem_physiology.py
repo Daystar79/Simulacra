@@ -32,8 +32,12 @@ DEFAULT_PHYSIOLOGY_CALIBRATION = {
     "fatigue_sleep_recovery_per_hour": 5.0,
     "sleep_debt_awake_per_hour": 2.5,
     "sleep_debt_resting_per_hour": 0.5,
-    "sleep_debt_sleep_recovery_per_hour": 12.0,
-    "max_elapsed_hours_per_tick": 24.0,
+    # Calibrated against her recorded ledger: an observed overnight sleep
+    # cleared debt 46 -> 0.4 in 8 hours, i.e. 5.7 per hour of sleep.
+    "sleep_debt_sleep_recovery_per_hour": 5.7,
+    # Offline time cannot fast-forward the body: one tick integrates at
+    # most 12 simulated hours, whatever the real gap.
+    "max_elapsed_hours_per_tick": 12.0,
     "sexual_arousal_half_life_minutes": 12.0,
     "orgasm_threshold": 85,
     "orgasm_recovery_minutes": 10.0,

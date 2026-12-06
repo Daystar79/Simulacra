@@ -582,16 +582,56 @@ def resolve(connection, decision, history, now):
     return result
 
 
+def next_queued_event(connection, now):
+    return connection.execute(
+        """SELECT * FROM events WHERE status = 'queued' AND due <= ?
+           ORDER BY due, CASE WHEN json_extract(input, '$.kind') = 'incoming' THEN 0 ELSE 1 END, rowid LIMIT 1""",
+        (now.timestamp(),),
+    ).fetchone()
+
+
+def maintain_scheduled_sleep(connection, config, now):
+    """Complete an accepted sleep timer without preparing a character decision."""
+    if connection.execute("SELECT 1 FROM events WHERE status='pending'").fetchone():
+        return {"status": "waiting_for_host"}
+    sleep = active_activity(connection)
+    if (config["history"].get("activity") != "sleeping" or not sleep
+            or sleep["state"] != "sleeping" or sleep["status"] != "active"):
+        return {"status": "idle"}
+    event = next_queued_event(connection, now)
+    if event is None:
+        return {"status": "idle"}
+    if event["id"] != sleep["due_event_id"]:
+        return {"status": "waiting_for_host"}
+    if sleep["data"].get("effects") or sleep["data"].get("topic"):
+        return {"status": "waiting_for_host"}
+
+    at = datetime.fromtimestamp(event["due"], timezone.utc)
+    if config["history"].get("last_event_at"):
+        at = max(at, golem.parse_event_time(config["history"]["last_event_at"]))
+    if at > now:
+        return {"status": "idle"}
+    # Only the accepted timer drives this transition. No input from the
+    # maintenance caller becomes a stimulus, a reply, or a memory.
+    tick, _, _, _ = body_tick(config, {"activity": "awake", "event_at": at.isoformat(),
+                                      "event_label": event["id"]}, connection=connection)
+    config["history"] = tick["next_history"]
+    dream = dreams.recollection(config.get("sleep_dream", {}))
+    if dream:
+        config["waking_dream"] = {**dream, "at": at.isoformat()}
+    connection.execute("UPDATE activities SET status='due' WHERE id=?", (sleep["id"],))
+    apply_activity_decision(connection, {"op": "complete", "id": sleep["id"]}, event["id"], at.isoformat())
+    connection.execute("UPDATE events SET status='maintained' WHERE id=?", (event["id"],))
+    connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+    return {"status": "woke"}
+
+
 def advance(connection, config, now, allow_idle=True):
 
     if connection.execute("SELECT 1 FROM events WHERE status = 'pending'").fetchone():
         return {"status": "waiting_for_host"}
     recover_missed_activity_completion(connection, config["history"])
-    row = connection.execute(
-        """SELECT * FROM events WHERE status = 'queued' AND due <= ?
-           ORDER BY due, CASE WHEN json_extract(input, '$.kind') = 'incoming' THEN 0 ELSE 1 END, rowid LIMIT 1""",
-        (now.timestamp(),),
-    ).fetchone()
+    row = next_queued_event(connection, now)
     if row:
         event = json.loads(row["input"])
         at = datetime.fromtimestamp(row["due"], timezone.utc)

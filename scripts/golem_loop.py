@@ -92,6 +92,7 @@ from golem_loop_modules.lifecycle import (  # noqa: E402, F401
     character_consistency_violation,
     copied_card_field,
     enqueue,
+    maintain_scheduled_sleep,
     recent_events,
     resolve,
 )
@@ -205,7 +206,24 @@ def bind_host_context(connection, config, value):
     return {"status": "bound"}
 
 
+def maintain_character(db, *, character_id):
+    """Run Golem's scheduled maintenance for a trusted, explicitly routed profile."""
+    db = Path(db).resolve()
+    if not character_id or not db.is_file():
+        raise ValueError("Maintenance requires an existing database and a character ID")
+    with transaction(db, mirror=False) as connection:
+        ensure_activity_schema(connection)
+        config = runtime_config(connection)
+        if config.get("character_id") != character_id:
+            raise ValueError("Character ID does not match the selected database")
+        if config.get("lifecycle"):
+            return {"status": config["lifecycle"]}
+        return maintain_scheduled_sleep(connection, config, datetime.now(timezone.utc))
+
+
 def execute(db, args):
+    if args.command == "maintenance":
+        return maintain_character(db, character_id=getattr(args, "character_id", None))
     with transaction(db, mirror=args.command != "context-notes") as connection:
         now = datetime.now(timezone.utc)
         if args.command == "init":
@@ -648,6 +666,7 @@ def main(argv):
     prepare = commands.add_parser("prepare", help="Prepare or resume one compact host decision")
     prepare.add_argument("--event", type=Path, help="Queue this event first (use - for stdin)")
     prepare.add_argument("--split-cache", action="store_true", help="Split output into static_prefix + dynamic_turn for KV caching")
+    commands.add_parser("maintenance", help="Finish an already scheduled sleep without preparing a character turn")
     binding = commands.add_parser("bind-context", help="Register the trusted context GUID")
     binding.add_argument("context_guid")
     notes = commands.add_parser("context-notes", help="Read or append private continuity and Daylight records")

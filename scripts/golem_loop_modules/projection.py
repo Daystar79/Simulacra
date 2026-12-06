@@ -346,7 +346,9 @@ def pending_request(connection):
         if idle:
             guidance += " " + HUNGER_GUIDANCE
             guidance += (
-                " This is the character's own time. They can read a book already available to them, play music, "
+                " This is the character's own time. Use awake or resting for daytime downtime. If they choose "
+                "to sleep or nap, start a timed activity in sleeping state with duration_seconds. They can "
+                "read a book already available to them, play music, "
                 "cook, make something, write for pleasure, or explore a new hobby that fits the scene. Use "
                 "identity_anchor.pleasure_sources and recent events for ideas. Enjoyment alone is a reason "
                 "to spend time on something. A hobby can stay a hobby. If an activity is underway, let its "
@@ -385,7 +387,13 @@ def pending_request(connection):
                 "Scheduled sleep completes by default when the decision omits activity. Record the stopping "
                 "point in outcome."
             )
-            effects = (request.get("activity") or {}).get("data", {}).get("effects", {})
+            due_activity = request.get("activity") or {}
+            if due_activity.get("state") == "sleeping":
+                follow_up.append(
+                    "The sleeping body describes the interval that just ended. Process this due event "
+                    "on this turn. Completing it wakes the character."
+                )
+            effects = due_activity.get("data", {}).get("effects", {})
             if effects.get("food_intake"):
                 follow_up.append("Completing this meal applies the stored food intake. Record what was eaten in outcome.")
         if request["event"].get("topic"):

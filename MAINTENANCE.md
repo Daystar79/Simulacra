@@ -3,6 +3,10 @@
 **Audience:** maintainers and downstream hosts.
 **Scope:** (1) a record of dead paths and legacy surfaces removed from the repository, and (2) how to calibrate the runtime toward more human-like behavior and physiology without forking the engine.
 
+## Preventing regressions
+
+When a fix changes a shared runtime path, verify the other features that use it before merging. Test the transition between features as well as each feature on its own. For example, changes to idle activities must cover awake downtime, scheduled sleep, and the return to awake idle after waking. Use the normal host entry points and run the full regression suite before merging.
+
 ---
 
 ## 1. Cleanup record (applied)

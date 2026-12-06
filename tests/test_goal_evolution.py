@@ -106,7 +106,11 @@ class TestGoalEvolution(unittest.TestCase):
             config["idle_at"] = start.timestamp()
             idle = loop.advance(connection, config, start)
             request = loop.pending_request(connection)
-            self.assertIn("read a book", loop.decision_context(request)["goal_guidance"])
+            context = loop.decision_context(request)
+            self.assertEqual(context["event"]["kind"], "idle")
+            self.assertEqual(context["body"]["activity"], "awake")
+            self.assertIn("awake or resting for daytime downtime", context["goal_guidance"])
+            self.assertIn("read a book", context["goal_guidance"])
             decision = {"id": idle["id"], "action": "Picks up the library book.", "activity": {
                 "op": "start", "id": "reading", "kind": "reading", "state": "resting",
                 "duration_seconds": 1800, "data": {"book": "the library novel", "starting_point": "chapter 3", "topic": "Reading", "expected_outcome": "Reach chapter 4 without interruption.",

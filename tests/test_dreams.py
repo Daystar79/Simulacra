@@ -86,6 +86,7 @@ class TestDreams(unittest.TestCase):
                                          "id": "nap", "duration_seconds": 30 * 60}})
         def decide(req):
             self.assertEqual(req["activity"]["status"], "due")
+            self.assertIn("Process this due event", req["goal_guidance"])
             return {"id": req["event"]["id"], "dream": {"scene": "An empty harbor", "mood": {"wonder": 30}}}
         loop.wake_character(self.db, decide, max_events=1)
         with loop.transaction(self.db) as connection:
@@ -95,6 +96,97 @@ class TestDreams(unittest.TestCase):
             self.assertEqual(connection.execute("SELECT status FROM activities").fetchone()[0], "completed")
         after, _ = self.turn("after", 31)
         self.assertEqual(after[0]["waking_dream"]["mood"], {"wonder": 30})
+
+    def test_explicit_wake_cancels_scheduled_sleep_end(self):
+        for index, source in enumerate(("event", "experience", "event_and_interrupt")):
+            with self.subTest(source=source):
+                minute = index * 60
+                nap = f"nap-{index}"
+                wake = f"wake-{index}"
+                self.turn(f"bed-{index}", minute, {"activity": {
+                    "op": "start", "kind": "nap", "state": "sleeping", "id": nap, "duration_seconds": 1800,
+                }})
+                wake_stimulus = {"activity": "awake"}
+                if source == "event":
+                    self.turn(wake, minute + 10, stimulus=wake_stimulus)
+                elif source == "experience":
+                    self.turn(wake, minute + 10, {"experience": {"stimulus": wake_stimulus}})
+                else:
+                    self.turn(wake, minute + 10, {"activity": {"op": "interrupt", "id": nap}},
+                              stimulus=wake_stimulus)
+                with loop.transaction(self.db) as connection:
+                    history = loop.runtime_config(connection)["history"]
+                    self.assertEqual(history["activity"], "awake")
+                    self.assertEqual(history["last_wake_event_id"], wake)
+                    self.assertEqual(history["last_wake_at"], (self.start + timedelta(minutes=minute + 10)).isoformat())
+                    activity = connection.execute("SELECT status, end_event_id FROM activities WHERE id=?", (nap,))
+                    self.assertEqual(tuple(activity.fetchone()), ("interrupted", wake))
+                    due = connection.execute("SELECT status FROM events WHERE id=?", (f"activity:{nap}:due:1",))
+                    self.assertEqual(due.fetchone()[0], "cancelled")
+                after, _ = self.turn(f"after-{index}", minute + 35)
+                self.assertEqual(after[0]["event"]["id"], f"after-{index}")
+                self.assertEqual(after[0]["body"]["activity"], "awake")
+
+    def test_untimed_sleep_and_legacy_completion_stay_compatible(self):
+        self.turn("untimed-bed", 0, {"experience": {"stimulus": {"activity": "sleeping"}}})
+        asleep, _ = self.turn("asleep", 10)
+        self.assertEqual(asleep[0]["body"]["activity"], "sleeping")
+        awake, _ = self.turn("manual-wake", 15, stimulus={"activity": "awake"})
+        self.assertEqual(awake[0]["body"]["activity"], "awake")
+        self.turn("bed", 30, {"activity": {"op": "start", "kind": "nap", "state": "sleeping",
+                                        "id": "nap", "duration_seconds": 1800}})
+
+        def finish(request):
+            return {"id": request["event"]["id"], "activity": {"op": "complete", "id": "nap", "state": "sleeping"}}
+
+        loop.wake_character(self.db, finish, max_events=1)
+        with loop.transaction(self.db) as connection:
+            self.assertEqual(loop.runtime_config(connection)["history"]["activity"], "awake")
+
+    def test_idle_hobby_and_scheduled_sleep_share_one_profile(self):
+        def prepare_idle(minute):
+            at = self.start + timedelta(minutes=minute)
+            with loop.transaction(self.db) as connection:
+                config = loop.runtime_config(connection)
+                config["idle_at"] = at.timestamp()
+                loop.advance(connection, config, at)
+
+        def read(request):
+            self.assertEqual(request["event"]["kind"], "idle")
+            self.assertEqual(request["body"]["activity"], "awake")
+            return {"id": request["event"]["id"], "activity": {
+                "op": "start", "id": "book", "kind": "reading", "state": "resting", "duration_seconds": 1200,
+            }}
+
+        def finish_reading(request):
+            self.assertEqual(request["activity"]["id"], "book")
+            self.assertEqual(request["body"]["activity"], "resting")
+            return {"id": request["event"]["id"], "activity": {"op": "complete", "id": "book"},
+                    "outcome": "Leaves a bookmark at chapter 4."}
+
+        prepare_idle(0)
+        loop.wake_character(self.db, read, max_events=1)
+        loop.wake_character(self.db, finish_reading, max_events=1)
+        self.turn("bed", 30, {"activity": {"op": "start", "id": "overnight", "kind": "sleep",
+                                          "state": "sleeping", "duration_seconds": 8 * 3600}})
+
+        def wake(request):
+            self.assertEqual(request["activity"]["id"], "overnight")
+            self.assertEqual(request["body"]["activity"], "sleeping")
+            return {"id": request["event"]["id"]}
+
+        loop.wake_character(self.db, wake, max_events=1)
+        prepare_idle(511)
+
+        def morning(request):
+            self.assertEqual(request["event"]["kind"], "idle")
+            self.assertEqual(request["body"]["activity"], "awake")
+            self.assertNotIn("activity", request)
+            self.assertEqual(request["maintenance_needs"]["last_wake_event_id"], "activity:overnight:due:1")
+            self.assertIn("read a book", request["goal_guidance"])
+            return {"id": request["event"]["id"]}
+
+        loop.wake_character(self.db, morning, max_events=1)
 
     def test_missed_wake_is_recovered_without_replaying_resolved_event(self):
         self.turn("bed", 0, {"activity": {"op": "start", "kind": "nap", "state": "sleeping",

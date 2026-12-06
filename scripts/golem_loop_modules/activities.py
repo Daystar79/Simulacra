@@ -126,10 +126,12 @@ def apply_activity_decision(connection, activity, event_id, at):
     row = connection.execute("SELECT * FROM activities WHERE id=?", (activity_id,)).fetchone()
     if not row:
         raise ValueError("Unknown activity id")
+    next_state = activity.get("state", "awake")
+    if row["state"] == "sleeping" and op in ("complete", "interrupt") and next_state == "sleeping":
+        next_state = "awake"
     if op == "complete":
         if row["status"] != "due":
             raise ValueError("An activity can be completed only after its due event")
-        next_state = activity.get("state", "awake")
         if next_state not in ("awake", "resting", "sleeping"):
             raise ValueError("Activity state must be awake, resting, or sleeping")
         connection.execute("UPDATE activities SET status='completed',ended_at=?,end_event_id=? WHERE id=?",
@@ -139,7 +141,6 @@ def apply_activity_decision(connection, activity, event_id, at):
     if op == "interrupt":
         if row["status"] not in ("active", "due"):
             raise ValueError("Only an active activity can be interrupted")
-        next_state = activity.get("state", "awake")
         if next_state not in ("awake", "resting", "sleeping"):
             raise ValueError("Activity state must be awake, resting, or sleeping")
         connection.execute("UPDATE events SET status='cancelled' WHERE id=? AND status='queued'",

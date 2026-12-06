@@ -41,6 +41,7 @@ from golem_loop_modules.learning import (  # noqa: E402
     topic_key,
 )
 from golem_loop_modules.projection import (  # noqa: E402
+    body_echo,
     compact_recent_events,
     is_tuck_in,
     repeated_action_pattern,
@@ -1008,6 +1009,9 @@ def advance(connection, config, now, allow_idle=True):
         # felt now", instead of a value that never fired.
         "suggested_evaluation": bool(pressing),
     }
+    echo = body_echo(full_recent, at)
+    if echo:
+        request["body_echo"] = echo
     if pressing:
         request["pressing_needs"] = pressing
         request["maintenance_needs"]["pressing"] = [item["need"] for item in pressing]

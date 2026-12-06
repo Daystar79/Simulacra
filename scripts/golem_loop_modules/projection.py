@@ -175,6 +175,55 @@ def repeated_reply_pattern(events, window=5):
     }
 
 
+def cue_band(value):
+    """Grade a 0-100 body value into faint (1-19), present (20-39), strong (40+)."""
+    if not isinstance(value, (int, float)) or value < 1:
+        return None
+    if value >= 40:
+        return "strong"
+    if value >= 20:
+        return "present"
+    return "faint"
+
+
+BODY_ECHO_FIELDS = ("physical_pleasure", "sexual_pleasure", "sexual_arousal",
+                    "physical_pain", "emotional_distress")
+
+
+def body_echo(recent, at):
+    """The last few self-reported sensations, so a state can build across a scene.
+
+    Sourced only from the character's own resolved decisions; nothing
+    host-authored enters it. Projection only: this never changes state.
+    """
+    echoes = []
+    for entry in reversed(recent):
+        if entry.get("status") != "resolved":
+            continue
+        decision = entry.get("decision") or {}
+        experience = decision.get("experience")
+        stimulus = experience.get("stimulus") if isinstance(experience, dict) else None
+        if not isinstance(stimulus, dict):
+            continue
+        for field in BODY_ECHO_FIELDS:
+            value = stimulus.get(field)
+            if type(value) is int and value > 0:
+                seconds_ago = None
+                if entry.get("at"):
+                    try:
+                        seconds_ago = max(0.0, (at - golem.parse_event_time(entry["at"])).total_seconds())
+                    except (ValueError, TypeError):
+                        pass
+                echoes.append({
+                    "field": field, "value": value, "band": cue_band(value),
+                    "at": entry.get("at"),
+                    **({"seconds_ago": round(seconds_ago, 1)} if seconds_ago is not None else {}),
+                })
+        if len(echoes) >= 3:
+            break
+    return echoes[:3]
+
+
 def expression_guidance(snapshot, medium=None):
     """Translate measured body constraints into options for the host's rendering."""
     body = snapshot["autonomic_state"]
@@ -215,11 +264,28 @@ def expression_guidance(snapshot, medium=None):
             cue = "On a voice call, use a pause, a change of subject, or an unhurried reply if it fits."
     if not bond.get("emotional_safety"):
         cue += " Emotional safety is unestablished with this person. Curiosity can support a conversation while private disclosures and intimacy wait for evidence of trust."
-    if snapshot.get("affective_state", {}).get("emotions", {}).get("pleasure", 0) >= 40:
+    # Graded cues: a state at 8 is a background hum, not silence. Bands rise
+    # faint (1-19), present (20-39), strong (40+), each with its own language.
+    band = cue_band(snapshot.get("affective_state", {}).get("emotions", {}).get("pleasure", 0))
+    if band == "faint":
+        cue += " A faint enjoyment can hum under the scene without being named."
+    elif band == "present":
+        cue += " If enjoyment matters here, it can quietly color what the character savors or returns to."
+    elif band == "strong":
         cue += " If enjoyment matters here, let it show in what the character savors or returns to."
-    if body.get("physical_pleasure", 0) >= 40:
+    band = cue_band(body.get("physical_pleasure", 0))
+    if band == "faint":
+        cue += " A faint bodily comfort can sit in the background of how the character moves."
+    elif band == "present":
         cue += " Bodily comfort may show in how the character settles into the current activity."
-    if body.get("sexual_pleasure", 0) >= 40:
+    elif band == "strong":
+        cue += " Bodily comfort may show in how the character settles into the current activity."
+    band = cue_band(body.get("sexual_pleasure", 0))
+    if band == "faint":
+        cue += " A faint private spark can color attention without being named."
+    elif band == "present":
+        cue += " Sexual enjoyment is private. The character chooses whether to communicate it."
+    elif band == "strong":
         cue += " Sexual enjoyment is private. The character chooses whether to communicate it."
     if body.get("orgasm"):
         cue += " A brief involuntary peak may interrupt a movement or breath. Choose what is perceptible here."
@@ -487,7 +553,7 @@ def decision_context(request):
         if key in affect:
             context[key] = affect[key]
     for key in ("character_id", "identity_anchor", "dialect", "current_goals", "motivations", "incentives",
-                "goal_guidance", "scene_time", "motivation_evidence", "recalled_memories", "learned", "activity", "maintenance_needs", "pressing_needs", "expectations",
+                "goal_guidance", "scene_time", "motivation_evidence", "recalled_memories", "learned", "activity", "maintenance_needs", "pressing_needs", "body_echo", "expectations",
                 "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations", "relationship_state", "reply_guidance", "expression_guidance", "app_render"):
         if request.get(key):
             context[key] = request[key]

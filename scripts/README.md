@@ -440,6 +440,12 @@ While a need is pressing, an idle decision must either address it (a sleeping or
 
 A need pressing for more than 6 hours raises an operator flag, readable in the `status` output as `operator_flags`. The flag is visible at the desk, never injected into the character's room.
 
+### Graded cues and the body echo
+
+Body states are not a single threshold. Pleasure and arousal cues are graded into bands — faint (1–19), present (20–39), strong (40+) — and `expression_guidance` gives each band its own language. A state at 8 is a background hum, not silence; the cue says what the body could add to the scene without demanding it.
+
+The decision packet also carries a `body_echo`: the last few self-reported sensations from the character's own resolved decisions (field, value, band, how long ago, newest first). Sourced only from her decision record; nothing host-authored enters it. A state can build across a scene instead of restarting at zero each turn — and a quiet decision adds nothing to it.
+
 ### Time since waking
 
 A timestamped transition out of sleep saves `last_wake_at` and `last_wake_event_id` in the character’s history. The host can read both and `hours_since_wake` in `maintenance_needs`. The runtime calculates elapsed scene time from the recorded wake across midnight and restarts. The next actual wake resets the anchor. A scheduled sleep wakes the character when the due event resolves unless the host explicitly extends it. Existing histories get a wake anchor at their next recorded transition out of sleep. If an older runtime resolved a scheduled sleep event without closing the activity, the next background tick queues a recovery wake at the original due time or the latest processed scene timestamp, whichever is later.

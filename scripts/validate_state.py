@@ -61,15 +61,10 @@ def validate(state: dict, schema: dict) -> list[str]:
         pain_options = auto_schema.get("anyOf", [])
         if pain_options and not any(all(key in auto for key in option["required"]) for option in pain_options):
             errors.append("autonomic_state: expected physical pain, emotional distress, and both tolerances, or legacy pain")
-        if "polyvagal_mode" in auto:
-            allowed_pv = set(props["autonomic_state"]["properties"]["polyvagal_mode"].get("enum", []))
-            if allowed_pv and auto["polyvagal_mode"] not in allowed_pv:
-                errors.append(f"autonomic_state.polyvagal_mode: invalid value {auto['polyvagal_mode']!r}")
-        if "cognitive_regime" in auto:
-            allowed_cr = set(props["autonomic_state"]["properties"]["cognitive_regime"].get("enum", []))
-            if allowed_cr and auto["cognitive_regime"] not in allowed_cr:
-                errors.append(f"autonomic_state.cognitive_regime: invalid value {auto['cognitive_regime']!r}")
         for key, field_schema in auto_schema["properties"].items():
+            choices = field_schema.get("enum", [])
+            if key in auto and choices and auto[key] not in choices:
+                errors.append(f"autonomic_state.{key}: invalid value {auto[key]!r}")
             if field_schema.get("type") == "integer" and key in auto:
                 check_scale(auto[key], f"autonomic_state.{key}", errors)
             if field_schema.get("type") == "boolean" and key in auto and not isinstance(auto[key], bool):
@@ -84,13 +79,21 @@ def validate(state: dict, schema: dict) -> list[str]:
                 continue
             for field, value in group.items():
                 check_scale(value, f"autonomic_state.{key}.{field}", errors)
-        for key in ("involuntary_response", "activity"):
-            options = auto_schema["properties"].get(key, {}).get("enum", [])
-            if key in auto and options and auto[key] not in options:
-                errors.append(f"autonomic_state.{key}: invalid value")
+        if "somatic_map" in auto:
+            regions = auto["somatic_map"]
+            if not isinstance(regions, dict):
+                errors.append("autonomic_state.somatic_map: expected object")
+            else:
+                for region, sensations in regions.items():
+                    path = f"autonomic_state.somatic_map.{region}"
+                    if not isinstance(sensations, dict):
+                        errors.append(f"{path}: expected object")
+                        continue
+                    for sensation, score in sensations.items():
+                        check_scale(score, f"{path}.{sensation}", errors)
         if "primary_somatic_zones" in auto:
             zones = auto["primary_somatic_zones"]
-            allowed_zones = set(props["autonomic_state"]["properties"]["primary_somatic_zones"]["items"].get("enum", []))
+            allowed_zones = props["autonomic_state"]["properties"]["primary_somatic_zones"]["items"].get("enum", [])
             if not isinstance(zones, list):
                 errors.append("autonomic_state.primary_somatic_zones: expected array")
             else:
@@ -115,11 +118,11 @@ def validate(state: dict, schema: dict) -> list[str]:
     bias = state.get("subconscious_bias")
     if isinstance(bias, dict):
         require_keys(bias, props["subconscious_bias"].get("required", []), "subconscious_bias", errors)
-        allowed_bias = set(props["subconscious_bias"]["properties"]["bias_state"].get("enum", []))
+        allowed_bias = props["subconscious_bias"]["properties"]["bias_state"].get("enum", [])
         if "bias_state" in bias and allowed_bias and bias["bias_state"] not in allowed_bias:
             errors.append(f"subconscious_bias.bias_state: invalid value {bias['bias_state']!r}")
         if "defense_posture" in bias:
-            allowed_postures = set(props["subconscious_bias"]["properties"]["defense_posture"].get("enum", []))
+            allowed_postures = props["subconscious_bias"]["properties"]["defense_posture"].get("enum", [])
             if allowed_postures and bias["defense_posture"] not in allowed_postures:
                 errors.append(f"subconscious_bias.defense_posture: invalid value {bias['defense_posture']!r}")
     elif "subconscious_bias" in state:
@@ -158,11 +161,11 @@ def validate(state: dict, schema: dict) -> list[str]:
                 if scale in vec:
                     check_scale(vec[scale], f"relational_vectors.{target}.{scale}", errors)
             if "status_dynamic" in vec and "status_dynamic" in rel_props:
-                allowed_stat = set(rel_props["status_dynamic"].get("enum", []))
+                allowed_stat = rel_props["status_dynamic"].get("enum", [])
                 if allowed_stat and vec["status_dynamic"] not in allowed_stat:
                     errors.append(f"relational_vectors.{target}.status_dynamic: invalid value {vec['status_dynamic']!r}")
             if "relational_momentum" in vec and "relational_momentum" in rel_props:
-                allowed_mom = set(rel_props["relational_momentum"].get("enum", []))
+                allowed_mom = rel_props["relational_momentum"].get("enum", [])
                 if allowed_mom and vec["relational_momentum"] not in allowed_mom:
                     errors.append(f"relational_vectors.{target}.relational_momentum: invalid value {vec['relational_momentum']!r}")
             if "perceived_reciprocity" in vec and isinstance(vec["perceived_reciprocity"], dict):
@@ -180,7 +183,7 @@ def validate(state: dict, schema: dict) -> list[str]:
         if "salience_score" in pri:
             check_scale(pri["salience_score"], "priority_arbitration.salience_score", errors)
         if "arbitration_status" in pri:
-            allowed_as = set(props["priority_arbitration"]["properties"]["arbitration_status"].get("enum", []))
+            allowed_as = props["priority_arbitration"]["properties"]["arbitration_status"].get("enum", [])
             if allowed_as and pri["arbitration_status"] not in allowed_as:
                 errors.append(f"priority_arbitration.arbitration_status: invalid value {pri['arbitration_status']!r}")
         if "internal_friction" in pri:

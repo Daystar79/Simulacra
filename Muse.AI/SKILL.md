@@ -56,7 +56,7 @@ For an intimate scene, the host supplies its depiction ceiling and complete rost
 
 Use `identity_anchor.pleasure_sources` as private context when judging what the character enjoys. A favorite drink might taste wonderful today or be too bitter. When the scene gives the character pleasure, report the felt intensity through the existing emotion input, for example `{"experience":{"stimulus":{"emotions":{"pleasure":65}}}}`. The next prepared turn carries the feeling in `emotions`. For a pleasant bodily sensation, set `experience.stimulus.physical_pleasure` from 0 to 100. For a confirmed adult’s felt sexual enjoyment, set `experience.stimulus.sexual_pleasure` independently. Consult the corresponding private source lists and the current scene. Read both values in `body` on subsequent turns. Arousal alone supplies neither value.
 
-Return the exact `character_id` and event ID from the prepared request and the reply in the character's voice. Include a brief `action` when something happens and any substantive `learning`, `remember` (`{"summary": "...", "cues": ["..."]}` to promote a durable memory in-turn), `appraisal`, or `activity` change when it occurs. Ordinary dialogue needs only `character_id`, `id`, and `reply` in profile mode. The runtime persists the tick. Routine turns require no snapshot files, grounding essay, separate emotion analysis, or timeline read.
+Pass the complete Simulacra decision to Golem. Use the exact `character_id` and event ID from the prepared request. Forward any `experience.stimulus` with the reply, including a localized observation such as `{"somatic_map":{"palm":{"warmth":45}}}`. Include a brief `action` and any substantive `learning`, `remember`, `appraisal`, or `activity` change when it occurs. The runtime persists the tick.
 
 ```bash
 python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS_DIR" --character-id "$CHARACTER_ID" --context-file "$CONTEXT_FILE" resolve --receipt - <<'JSON'
@@ -65,6 +65,8 @@ JSON
 ```
 
 Deliver the receipt's exact `reply` once per character and event ID when present. On retry, use the same event and ID. A resolved event returns its receipt directly from preparation. A different pending ID means older work came first. Resolve that event and retry the original input to reach its turn. A scheduler status of `idle` means there is no work due. Read the body’s `activity` for the character’s sleep state. Failed and closed statuses also require no character generation. Serialize decision and delivery work per character. Use `pending` when inspecting the full saved tick for diagnostics.
+
+Use `resolve --receipt --body-feedback -` to receive private `body_response.before` and `body_response.after` values for a decision that reports a bodily effect. Keep that data out of the room. A localized sensation may only exist on the turn where it occurred. The next prepared turn shows the current body and any persistent effects after elapsed time.
 
 ## Duration-based maintenance activity
 

@@ -209,6 +209,23 @@ class TestDreams(unittest.TestCase):
 
         loop.wake_character(self.db, morning, max_events=1)
 
+    def test_interrupted_hobby_cannot_resume_during_scheduled_sleep(self):
+        self.turn("book", 0, {"activity": {"op": "start", "id": "book", "kind": "reading",
+                                          "state": "resting", "duration_seconds": 1800}})
+        self.turn("bookmark", 5, {"activity": {"op": "interrupt", "id": "book"}})
+        self.turn("bed", 10, {"activity": {"op": "start", "id": "nap", "kind": "nap",
+                                          "state": "sleeping", "duration_seconds": 1800}})
+        resume = {"activity": {"op": "resume", "id": "book", "duration_seconds": 1800}}
+        with self.assertRaisesRegex(ValueError, "Another activity is already active"):
+            self.turn("try-to-read", 20, resume)
+        self.turn("try-to-read", 20)
+        waking, _ = self.turn("after-nap", 41)
+        self.assertEqual(waking[0]["event"]["activity_due"], "nap")
+        self.turn("after-nap", 41, resume)
+        with loop.transaction(self.db) as connection:
+            active = connection.execute("SELECT id FROM activities WHERE status='active'").fetchall()
+            self.assertEqual([row["id"] for row in active], ["book"])
+
     def test_missed_wake_is_recovered_without_replaying_resolved_event(self):
         self.turn("bed", 0, {"activity": {"op": "start", "kind": "nap", "state": "sleeping",
                                          "id": "nap", "duration_seconds": 30 * 60}})

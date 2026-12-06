@@ -22,8 +22,16 @@ HUNGER_GUIDANCE = (
     "Treat low hunger as background state. Bring it into speech or action only if it is salient to the "
     "current scene or fits an independent reason to eat. Use current_cues for what the character feels. "
     "A maintenance evaluation is a reason to consider the need in context. Check available food and "
-    "recent meals before choosing another one. If the character eats on this turn, include the amount in "
-    "experience.stimulus.food_intake unless a timed activity already supplies it on completion."
+    "recent meals before choosing another one."
+)
+BODY_FEEDBACK_GUIDANCE = (
+    "Before sending the decision, check what actually happened to the character's body this turn. "
+    "Report food eaten in experience.stimulus.food_intake unless a timed activity already applies it. "
+    "If the character chooses to fall asleep now, start an activity with state=sleeping and duration_seconds. "
+    "Report new bodily sensations in experience.stimulus, using physical_pleasure for pleasant sensations, "
+    "sexual_pleasure for a confirmed adult's distinctly felt sexual enjoyment, and somatic_map for localized "
+    "observations. Choose scores from what the character experienced. Omit body input on a turn with no new "
+    "bodily effect. Send these fields even when the character has no outward reply."
 )
 TUCK_IN = re.compile(
     r"\btuck(?:s|ed|ing)?\s+(?:(?:me|you|him|her|them)\s+)?in\b", re.IGNORECASE,
@@ -309,7 +317,8 @@ def pending_request(connection):
             "stance": (
                 "What does the speaker claim, and what does the character already believe or know? "
                 "Acknowledge the speaker's experience in character. Agree where it fits, keep any "
-                "difference, and revise a belief only as far as the new evidence warrants. " + HUNGER_GUIDANCE
+                "difference, and revise a belief only as far as the new evidence warrants. "
+                + HUNGER_GUIDANCE + " " + BODY_FEEDBACK_GUIDANCE
             ),
             "disclosure": (
                 "What has this listener actually heard or witnessed? Treat host_notes and recalled "
@@ -418,6 +427,8 @@ def pending_request(connection):
             )
         if follow_up:
             request["goal_guidance"] = " ".join([request.get("goal_guidance", ""), *follow_up]).strip()
+    if request["event"]["kind"] != "incoming":
+        request["goal_guidance"] = " ".join(filter(None, (request.get("goal_guidance"), BODY_FEEDBACK_GUIDANCE)))
     if "depiction" in request["event"]:
         request["app_render"] = intimacy_render(request, profile)
         request["event"]["depiction"] = request["app_render"]["depiction"]
@@ -455,6 +466,8 @@ def decision_context(request):
         "cognitive_regime", "involuntary_response", "stress", "arousal",
         "sexual_arousal", "lingering_arousal", "physical_pleasure", "sexual_pleasure",
         "orgasm", "orgasm_recovery", "somatic_map", "somatic_telemetry", "emotional_distress", "activity", "sleep_stage",
+        "physical_pain", "exertion", "cold_exposure", "heat_exposure", "noise_exposure", "bright_light_exposure",
+        "cold_discomfort", "heat_discomfort", "noise_discomfort", "bright_light_discomfort",
     ) if key in body}
     context_body = {"activity": body["activity"]} if "activity" in body else {}
     for key, value in body.items():

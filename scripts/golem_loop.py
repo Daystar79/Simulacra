@@ -272,8 +272,19 @@ def execute(db, args):
             decision = read_object(args.decision)
             result = resolve(connection, decision, config["history"], now)
             if getattr(args, "receipt", False):
-                return {**tag, "id": decision["id"], "status": "resolved",
-                        **({"reply": decision["reply"]} if "reply" in decision else {})}
+                receipt = {**tag, "id": decision["id"], "status": "resolved",
+                           **({"reply": decision["reply"]} if "reply" in decision else {})}
+                if getattr(args, "body_feedback", False):
+                    feedback = result.get("body_response")
+                    if not result["resolved"]:
+                        saved = connection.execute(
+                            "SELECT json_extract(request, '$.body_response') FROM events WHERE id=?",
+                            (decision["id"],),
+                        ).fetchone()[0]
+                        feedback = json.loads(saved) if saved else None
+                    if feedback is not None:
+                        receipt["body_response"] = feedback
+                return receipt
             return result
         if args.command == "pending":
             return pending_request(connection)
@@ -688,7 +699,10 @@ def main(argv):
     finish = commands.add_parser("resolve")
     finish.add_argument("decision", type=Path)
     finish.add_argument("--receipt", action="store_true", help="Return only the accepted event ID, status and reply")
+    finish.add_argument("--body-feedback", action="store_true", help="Include private body response in the receipt")
     args = parser.parse_args(argv)
+    if args.command == "resolve" and args.body_feedback and not args.receipt:
+        parser.error("--body-feedback requires --receipt")
     if args.command == "timeline" and args.limit < 1:
         parser.error("--limit must be positive")
     if args.command == "context-notes" and args.notes_command == "list" and not 1 <= args.limit <= 100:

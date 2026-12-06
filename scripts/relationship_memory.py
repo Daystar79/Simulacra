@@ -5,6 +5,9 @@ import math
 from datetime import datetime
 
 
+SAFETY_ALIASES = {"trust": "emotional_safety", "emotional_safety": "trust"}
+
+
 def initialize(connection, config):
     """Move embedded records and mark the runtime in the caller's transaction."""
     connection.execute("""CREATE TABLE IF NOT EXISTS relationships (
@@ -32,8 +35,9 @@ def state_at(connection, target, at, baselines):
         if not isinstance(authored, dict):
             authored = {}
         base = {k: v for k, v in authored.items() if type(v) in (int, float) and 0 <= v <= 100}
-        if "emotional_safety" in base:
-            base.setdefault("trust", base["emotional_safety"])
+        for key, alias in SAFETY_ALIASES.items():
+            if key in base:
+                base.setdefault(alias, base[key])
         return {"baseline": base, "values": dict(base), "drift_per_day": {}, "updated_at": at}
     entry = json.loads(row[0])
     last = entry.get("updated_at")
@@ -62,12 +66,21 @@ def apply_change(connection, change, at, baselines, *, speaker=None):
         raise ValueError("relationship_change.delta must contain 1-16 dimensions")
     entry = state_at(connection, target, at, baselines)
     values = entry["values"]
+    baseline = entry.get("baseline", {})
     for key, amount in deltas.items():
         if (not isinstance(key, str) or not 1 <= len(key) <= 60 or type(amount) not in (int, float)
                 or (isinstance(amount, float) and not math.isfinite(amount))):
             raise ValueError("relationship dimensions and finite numeric deltas required")
-        prior = values.get(key, entry.get("baseline", {}).get(key, 0))
+        prior = values.get(key, values.get(SAFETY_ALIASES.get(key, key), baseline.get(key, 0)))
         values[key] = round(max(0, min(100, prior + amount)), 2)
+    # Single-axis updates keep the two compatibility names aligned. Hosts
+    # that report both dimensions explicitly keep their separate judgments.
+    changed_safety = deltas.keys() & SAFETY_ALIASES.keys()
+    if len(changed_safety) == 1:
+        changed, = changed_safety
+        alias = SAFETY_ALIASES[changed]
+        if alias in values:
+            values[alias] = values[changed]
     drift = change.get("drift_per_day")
     if drift is not None:
         if not isinstance(drift, dict) or any(

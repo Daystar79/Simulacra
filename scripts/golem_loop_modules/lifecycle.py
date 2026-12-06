@@ -86,6 +86,76 @@ SLEEP_ONSET = re.compile(
     re.IGNORECASE,
 )
 
+# Needs keep score honestly; pressure makes them felt, never compulsory. A need
+# above the first threshold becomes *pressing* and is surfaced as a first-class
+# somatic cue; crossing the acute band escalates its salience. The character
+# keeps every right to override, now on the record as a decision.
+PRESSING_NEED_BANDS = {
+    "sleep_debt": (24, 48),
+    "hunger": (60, 80),
+    "fatigue": (60, 80),
+}
+PRESSING_NEED_CUES = {
+    "sleep_debt": (
+        "Sleep debt presses on the body; drowsiness rides under every thought.",
+        "Sleep debt is acute; the body demands sleep even if she chooses otherwise.",
+    ),
+    "hunger": (
+        "Hunger sits in the stomach and colors attention; eating would help.",
+        "Hunger is acute and hard to set aside; the body insists.",
+    ),
+    "fatigue": (
+        "Fatigue weighs on the limbs and slows deliberate effort.",
+        "Fatigue is acute; effort costs visibly more than it should.",
+    ),
+}
+# A need pressing longer than this raises a host-side operator flag, visible at
+# the desk (status), never injected into the character's room.
+OPERATOR_FLAG_AFTER_HOURS = 6.0
+
+
+def pressing_needs(body):
+    """Classify maintenance needs into pressure bands without ordering any action."""
+    needs = []
+    for need, (pressing_at, acute_at) in PRESSING_NEED_BANDS.items():
+        level = body[need]
+        if level > pressing_at:
+            band = 1 if level >= acute_at else 0
+            needs.append({
+                "need": need, "level": level, "band": band,
+                "cue": PRESSING_NEED_CUES[need][band],
+            })
+    # Acute bands first, then by level: salience escalates per threshold crossed.
+    needs.sort(key=lambda item: (-item["band"], -item["level"], item["need"]))
+    return needs
+
+
+def operator_flags(connection, now=None):
+    """Surface needs that have stayed pressing too long, for the operator only."""
+    config = runtime_config(connection)
+    at = now
+    if at is None:
+        anchor = (config.get("history") or {}).get("last_event_at")
+        at = golem.parse_event_time(anchor) if anchor else datetime.now(timezone.utc)
+    flags = []
+    for need, since in sorted((config.get("pressing_since") or {}).items()):
+        hours = max(0.0, (at - golem.parse_event_time(since)).total_seconds() / 3600)
+        if hours >= OPERATOR_FLAG_AFTER_HOURS:
+            flags.append({"need": need, "pressing_since": since, "hours": round(hours, 2)})
+    return flags
+
+
+def record_need_deferrals(connection, entries):
+    """Record an explicit, chosen deferral of a pressing need in the ledger."""
+    config = runtime_config(connection)
+    ledger = config.setdefault("need_deferrals", [])
+    for entry in entries:
+        ledger.append({
+            "need": entry["need"], "reason": entry["reason"].strip(),
+            "at": entry["at"], "event_id": entry["event_id"],
+        })
+    connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+
 
 def states_sleep_onset(decision):
     """Recognize direct actions and standalone stage directions, including in a reply."""
@@ -495,6 +565,47 @@ def resolve(connection, decision, history, now):
             and states_sleep_onset(decision)
             and (activity_transition or {}).get("state") != "sleeping"):
         raise ValueError("If the character falls asleep, include a timed sleeping activity in the decision")
+    pressing = request.get("pressing_needs") or []
+    if pressing and request["event"].get("kind") == "idle":
+        deferral = decision.get("need_deferral")
+        if isinstance(deferral, dict):
+            deferrals = [deferral]
+        elif isinstance(deferral, list) and all(isinstance(item, dict) for item in deferral):
+            deferrals = deferral
+        else:
+            deferrals = []
+        for item in deferrals:
+            if (not isinstance(item.get("need"), str) or item["need"].strip() not in PRESSING_NEED_BANDS
+                    or not isinstance(item.get("reason"), str) or not item["reason"].strip()):
+                raise ValueError("A need deferral requires a pressing need and a nonempty reason")
+        addressed = set()
+        if activity_transition:
+            state = activity_transition.get("state")
+            if state == "sleeping":
+                addressed.update(("sleep_debt", "fatigue"))
+            elif state == "resting":
+                addressed.add("fatigue")
+            if "food_intake" in (activity_transition.get("effects") or {}):
+                addressed.add("hunger")
+        if isinstance(decision.get("experience"), dict) and "food_intake" in (
+            decision["experience"].get("stimulus", {}) if isinstance(decision["experience"].get("stimulus"), dict) else {}
+        ):
+            addressed.add("hunger")
+        deferred = {item["need"].strip() for item in deferrals}
+        unmet = [item["need"] for item in pressing
+                 if item["need"] not in addressed and item["need"] not in deferred]
+        if unmet:
+            raise ValueError(
+                f"Pressing need(s) {', '.join(unmet)} on an idle turn require an addressing activity "
+                "or an explicit need_deferral with a reason; the choice stays hers"
+            )
+        if deferred:
+            record_need_deferrals(connection, [
+                {"need": item["need"].strip(), "reason": item["reason"],
+                 "at": request["at"], "event_id": event_id}
+                for item in deferrals if item["need"].strip() in {entry["need"] for entry in pressing}
+            ])
+            config = runtime_config(connection)
     if "experience" in decision or "appraisal" in decision or activity_transition:
         if not isinstance(raw_experience, dict):
             raise ValueError("Experience must be an object")
@@ -833,13 +944,30 @@ def advance(connection, config, now, allow_idle=True):
     # Surface needs as observations for Simulacra. These are prompts for
     # appraisal, never automatic action orders or claims about available food.
     body = tick["psychosomatic_snapshot"]["autonomic_state"]
+    pressing = pressing_needs(body)
     request["maintenance_needs"] = {
         **{key: tick["next_history"][key] for key in ("last_wake_at", "last_wake_event_id", "hours_since_wake")
            if key in tick["next_history"]},
         "hunger": body["hunger"], "fatigue": body["fatigue"],
         "sleep_debt": body["sleep_debt"], "activity": body["activity"],
-        "suggested_evaluation": any(body[key] >= 60 for key in ("hunger", "fatigue", "sleep_debt")),
+        # Wired to the pressure bands: this flag finally means "a need is being
+        # felt now", instead of a value that never fired.
+        "suggested_evaluation": bool(pressing),
     }
+    if pressing:
+        request["pressing_needs"] = pressing
+        request["maintenance_needs"]["pressing"] = [item["need"] for item in pressing]
+    # Operator surface: remember when each need became pressing so `status` can
+    # flag the ones that stayed pressing too long.
+    since = dict(config.get("pressing_since") or {})
+    for item in pressing:
+        since.setdefault(item["need"], at.isoformat())
+    for need in list(since):
+        if need not in {item["need"] for item in pressing}:
+            since.pop(need)
+    config["pressing_since"] = since
+    if not since:
+        config.pop("pressing_since")
     learned = relevant_learned_observations(connection, event, RECENT_LIMIT)
     if "topic" in event or learned:
         request["learned"] = learned

@@ -93,6 +93,7 @@ from golem_loop_modules.lifecycle import (  # noqa: E402, F401
     copied_card_field,
     enqueue,
     maintain_scheduled_sleep,
+    operator_flags,
     recent_events,
     resolve,
 )
@@ -302,6 +303,8 @@ def execute(db, args):
             "SELECT * FROM activities ORDER BY started_at")]
         return {"history": config["history"], "expectations": config.get("expectations", {}),
                 "activities": activities, "pending": pending_request(connection),
+                "operator_flags": operator_flags(connection),
+                "need_deferrals": config.get("need_deferrals", []),
                 "recent": recent_events(connection)}
 
 

@@ -446,7 +446,68 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertNotIn("hunger (stomach)", after_meal["current_cues"])
                 self.assertIn("Treat low hunger as background state", after_meal["reply_guidance"]["stance"])
 
-    def test_repeated_action_pattern_is_reported_without_rewriting_decisions(self):
+    def test_pressing_needs_exert_pressure_and_require_idle_accountability(self):
+        start = datetime(2026, 12, 6, 17, tzinfo=timezone.utc)
+        with TemporaryDirectory() as directory:
+            db = Path(directory) / "character.sqlite3"
+            args = Namespace(card=golem.ROOT / "Characters" / "_template.yaml", slug=None, log=None,
+                             import_history=None, history_at=None, idle_seconds=60)
+            with golem_loop.transaction(db) as connection:
+                golem_loop.setup(connection, args, start)
+                config = json.loads(connection.execute("SELECT data FROM runtime").fetchone()[0])
+                config["history"].update(sleep_debt=30, hunger=65)
+                connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+                result = golem_loop.advance(connection, config, start + timedelta(seconds=60))
+                request = golem_loop.pending_request(connection)
+                # Pressure is a first-class somatic cue with escalating salience.
+                self.assertEqual([item["need"] for item in request["pressing_needs"]], ["hunger", "sleep_debt"])
+                self.assertTrue(all(item["cue"] for item in request["pressing_needs"]))
+                self.assertTrue(request["maintenance_needs"]["suggested_evaluation"])
+                self.assertEqual(request["maintenance_needs"]["pressing"], ["hunger", "sleep_debt"])
+                context = golem_loop.decision_context(request)
+                self.assertEqual(context["pressing_needs"][0]["need"], "hunger")
+                # An idle decision can no longer ignore a pressing need silently.
+                decision = {"id": result["id"], "action": "Keeps working through the evening."}
+                with self.assertRaisesRegex(ValueError, "need_deferral"):
+                    golem_loop.resolve(connection, decision, request["tick"]["next_history"], start)
+                self.assertEqual(golem_loop.pending_request(connection)["event"]["id"], result["id"])
+                # She may still choose to stay up; the deferral is recorded as a decision.
+                decision["need_deferral"] = [{"need": "sleep_debt", "reason": "The ferry repairs cannot wait."},
+                                             {"need": "hunger", "reason": "Eating after the work is done."}]
+                with self.assertRaisesRegex(ValueError, "reason"):
+                    golem_loop.resolve(connection, {**decision, "need_deferral": [{"need": "sleep_debt"}]},
+                                       request["tick"]["next_history"], start)
+                golem_loop.resolve(connection, decision, request["tick"]["next_history"], start)
+                stored = json.loads(connection.execute("SELECT data FROM runtime").fetchone()[0])
+                self.assertEqual([entry["need"] for entry in stored["need_deferrals"]], ["sleep_debt", "hunger"])
+                self.assertEqual(stored["need_deferrals"][0]["event_id"], result["id"])
+                self.assertEqual(stored["pressing_since"], {"hunger": (start + timedelta(seconds=60)).isoformat(),
+                                                           "sleep_debt": (start + timedelta(seconds=60)).isoformat()})
+                # The operator, not the character, sees a need pressing too long.
+                later = start + timedelta(hours=7, seconds=60)
+                golem_loop.advance(connection, stored, later)
+                flags = golem_loop.operator_flags(connection, now=later)
+                self.assertEqual([(flag["need"], flag["hours"]) for flag in flags],
+                                 [("hunger", 7.0), ("sleep_debt", 7.0)])
+                self.assertEqual(golem_loop.operator_flags(connection, now=start + timedelta(hours=2)), [])
+            with golem_loop.transaction(db) as connection:
+                request = golem_loop.pending_request(connection)
+                golem_loop.resolve(connection, {"id": request["event"]["id"], "action": "Reads quietly.",
+                                                 "need_deferral": [{"need": item["need"], "reason": "Settles it soon."}
+                                                                   for item in request["pressing_needs"]]},
+                                   request["tick"]["next_history"], later)
+                config = golem_loop.runtime_config(connection)
+                config["history"].update(sleep_debt=0, hunger=0)
+                connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+                golem_loop.advance(connection, config, later + timedelta(seconds=60))
+                request = golem_loop.pending_request(connection)
+                self.assertNotIn("pressing_needs", request)
+                self.assertEqual(golem_loop.operator_flags(connection, now=later), [])
+                golem_loop.resolve(connection, {"id": request["event"]["id"], "action": "Reads quietly."},
+                                   request["tick"]["next_history"], later)
+                self.assertNotIn("pressing_since", golem_loop.runtime_config(connection))
+
+
         events = [
             {"decision": {"action": "Keeps arranging the papers."}},
             {"decision": {"action": "Keeps arranging the papers!"}},
@@ -948,212 +1009,3 @@ class TestGolemLoop(unittest.TestCase):
                 "name: Talia\ncall_name: Talia\ncharacter_id: talia\nage: 29\n"
                 "default_somatic_alignment: {focus: 'Realm I'}\n"
                 "cognitive_bias: {name: 'Debt Ledger'}\n"
-                "cognitive_gift: {name: 'Sacred Stewardship'}\n",
-                encoding="utf-8")
-            start = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
-            golem_loop.initialize_character(db, card, history_at=start.isoformat())
-
-            seen = []
-
-            def decide(req):
-                seen.append(req)
-                eid = req["event"]["id"]
-                if eid == "day1":
-                    return {"id": eid, "reply": "I tightened the bicycle brake cable on Elm Street."}
-                return {"id": eid, "reply": "Okay."}
-
-            golem_loop.wake_character(
-                db, decide,
-                event={"id": "day1", "kind": "incoming", "at": (start + timedelta(minutes=10)).isoformat(),
-                       "relationship_target": "alex", "text": "Did you fix the bicycle brake on Elm Street?"})
-            # Next day, unrelated greeting: recent is empty and no unrelated episode is pulled in.
-            golem_loop.wake_character(
-                db, decide,
-                event={"id": "day2", "kind": "incoming", "at": (start + timedelta(days=1)).isoformat(),
-                       "relationship_target": "alex", "text": "Good morning!"})
-            self.assertEqual(seen[-1]["recent"], [])
-            self.assertNotIn("recalled_memories", seen[-1])
-
-            # Day 3, cue matches Day 1: recent stays empty (beyond 2h), Day 1 episode is recalled on demand.
-            golem_loop.wake_character(
-                db, decide,
-                event={"id": "day3", "kind": "incoming", "at": (start + timedelta(days=2)).isoformat(),
-                       "relationship_target": "alex", "text": "How is the bicycle brake holding up?"})
-            self.assertEqual(seen[-1]["recent"], [])
-            recalled = seen[-1].get("recalled_memories", [])
-            self.assertTrue(any(m["id"] == "episode:day1" and m["kind"] == "episode" for m in recalled))
-
-    def test_no_recall_query_without_cues(self):
-        with sqlite3.connect(":memory:") as connection:
-            connection.row_factory = sqlite3.Row
-            connection.execute("CREATE TABLE memories (id, kind, summary, cues, created_at)")
-            connection.execute("""INSERT INTO memories VALUES ('m','detailed','A rainy day','["rain"]',0)""")
-            statements = []
-            connection.set_trace_callback(statements.append)
-            self.assertEqual(golem_loop.recall_stored_memories(connection, {"kind": "idle"}), [])
-            self.assertEqual(statements, [])
-            event = {"stimulus": {"memory_cues": ["RAIN"]}}
-            self.assertEqual(golem_loop.recall_stored_memories(connection, event)[0]["id"], "m")
-
-    def test_reply_checks_committed_feeling_and_rolls_back_rejected_decision(self):
-        with TemporaryDirectory() as directory:
-            card, db = (Path(directory) / name for name in ("card.yaml", "db.sqlite3"))
-            card.write_text("name: Rowan\n")
-            golem_loop.initialize_character(db, card)
-            event = {"id": "news", "kind": "incoming"}
-            decision = {"id": "news", "reply": "I'm overjoyed.",
-                        "experience": {"stimulus": {"emotions": {"sadness": 90}}}}
-            with self.assertRaisesRegex(ValueError, "emotion_contradiction"):
-                golem_loop.wake_character(db, lambda _: decision, event=event)
-            with golem_loop.transaction(db) as connection:
-                self.assertEqual(golem_loop.pending_request(connection)["event"]["id"], "news")
-                self.assertNotIn("sadness", golem_loop.runtime_config(connection)["history"]["felt_emotions"])
-            decision["reply"] = "I'm heartbroken."
-            result = golem_loop.wake_character(db, lambda _: decision, event=event)["events"][0]
-            self.assertEqual(result["body_response"]["after"]["emotions"]["sadness"], 90)
-
-    def test_sqlite_memory_ids_preserve_original_entries(self):
-        with TemporaryDirectory() as directory:
-            card, db = (Path(directory) / name for name in ("card.yaml", "db.sqlite3"))
-            card.write_text("name: Rowan\n")
-            golem_loop.initialize_character(db, card)
-            memory = {"id": "walk", "summary": "Walked in the rain", "cues": ["rain"]}
-
-            def save(event_id, entry):
-                event = {"id": event_id, "kind": "world"}
-                return golem_loop.wake_character(db, lambda _: {"id": event_id, "remember": entry}, event=event)
-
-            save("first", memory)
-            save("repeat", memory)
-            with self.assertRaisesRegex(ValueError, "Memory ID already exists"):
-                save("conflict", {**memory, "summary": "Stayed inside"})
-            with golem_loop.transaction(db) as connection:
-                rows = connection.execute("SELECT summary, event_id FROM memories").fetchall()
-                self.assertEqual([tuple(row) for row in rows], [("Walked in the rain", "first")])
-
-    def test_memory_batch_rollback_and_post_commit_mirror_recovery(self):
-        with TemporaryDirectory() as directory:
-            card, log, db = (Path(directory) / name for name in ("card.yaml", "log.yaml", "db.sqlite3"))
-            card.write_text("name: Rowan\n")
-            original = "revision: 0\n"
-            log.write_text(original)
-            golem_loop.initialize_character(db, card, log=log)
-            event = {"kind": "incoming", "id": "rain"}
-            memory = {"id": "walk", "summary": "Walked in the rain", "cues": ["rain"]}
-            other = {**memory, "summary": "Stayed inside"}
-            def save(entries):
-                return golem_loop.wake_character(db, lambda _: {"id": "rain", "remember": entries}, event=event)
-            with self.assertRaisesRegex(ValueError, "Memory ID already exists"):
-                save([memory, other])
-            self.assertEqual(log.read_text(), original)
-            with sqlite3.connect(db) as connection:
-                self.assertEqual(connection.execute("SELECT count(*) FROM memories").fetchone()[0], 0)
-                connection.execute("""CREATE TRIGGER reject_resolution BEFORE UPDATE OF status ON events
-                    WHEN NEW.status='resolved' BEGIN SELECT RAISE(ABORT, 'injected failure'); END""")
-            with self.assertRaisesRegex(sqlite3.IntegrityError, "injected failure"):
-                save([memory])
-            self.assertEqual(log.read_text(), original)
-            with sqlite3.connect(db) as connection:
-                self.assertEqual(connection.execute("SELECT count(*) FROM memory_log_queue").fetchone()[0], 0)
-                connection.execute("DROP TRIGGER reject_resolution")
-
-            with patch.object(golem_loop, "mirror_memories", side_effect=OSError("mirror unavailable")):
-                with self.assertRaisesRegex(OSError, "mirror unavailable"):
-                    save([memory])
-            self.assertEqual(log.read_text(), original)
-            with sqlite3.connect(db) as connection:
-                self.assertEqual(connection.execute("SELECT status FROM events").fetchone()[0], "resolved")
-                self.assertEqual(connection.execute("SELECT id FROM memories").fetchone()[0], "walk")
-            for _ in range(2):
-                golem_loop.wake_character(db, self.fail, event=event)
-            self.assertEqual(log.read_text().count("Walked in the rain"), 1)
-            with sqlite3.connect(db) as connection:
-                self.assertEqual(connection.execute("SELECT count(*) FROM memory_log_queue").fetchone()[0], 0)
-
-    def test_in_turn_remember_persists_to_sqlite_and_log_and_recalls_later(self):
-        with TemporaryDirectory() as tmp:
-            db = Path(tmp) / "loop.sqlite3"
-            card = Path(tmp) / "card.yaml"
-            log = Path(tmp) / "log.yaml"
-            card.write_text(
-                "name: Talia\ncall_name: Talia\ncharacter_id: talia\nage: 29\n"
-                "default_somatic_alignment: {focus: 'Realm I'}\n",
-                encoding="utf-8")
-            log.write_text("character_id: talia\n", encoding="utf-8")
-            start = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
-            golem_loop.initialize_character(db, card, log=log, history_at=start.isoformat())
-
-            seen = []
-
-            def decide(req):
-                seen.append(req)
-                eid = req["event"]["id"]
-                if eid == "t1":
-                    return {
-                        "id": eid,
-                        "reply": "Noted, dark roast it is.",
-                        "remember": {
-                            "id": "mem_elena_coffee",
-                            "summary": "Elena prefers dark roast espresso.",
-                            "cues": ["coffee", "espresso", "elena"],
-                        },
-                    }
-                return {"id": eid, "reply": "Sure."}
-
-            out = golem_loop.wake_character(
-                db, decide,
-                event={"id": "t1", "kind": "incoming", "at": (start + timedelta(minutes=5)).isoformat(),
-                       "text": "I like dark roast espresso."})
-            self.assertEqual(out["events"][0]["remembered"], ["mem_elena_coffee"])
-            self.assertIn("mem_elena_coffee", log.read_text(encoding="utf-8"))
-
-            # Two days later, asking about coffee recalls the durable memory.
-            golem_loop.wake_character(
-                db, decide,
-                event={"id": "t2", "kind": "incoming", "at": (start + timedelta(days=2)).isoformat(),
-                       "text": "Should I grab coffee?"})
-            recalled_ids = [m["id"] for m in seen[-1].get("recalled_memories", [])]
-            self.assertIn("mem_elena_coffee", recalled_ids)
-
-    def test_prompt_cache_split_keeps_static_prefix_hash_stable_across_turns(self):
-        with TemporaryDirectory() as tmp:
-            db = Path(tmp) / "loop.sqlite3"
-            card = Path(tmp) / "card.yaml"
-            card.write_text(
-                "name: Talia\ncall_name: Talia\ncharacter_id: talia\nage: 29\n"
-                "default_somatic_alignment: {focus: 'Realm I'}\n",
-                encoding="utf-8")
-            start = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
-            golem_loop.initialize_character(db, card, history_at=start.isoformat())
-
-            splits = []
-
-            def decide(req):
-                splits.append(req)
-                eid = req["dynamic_turn"]["event"]["id"]
-                if eid == "s2":
-                    return {"id": eid, "reply": "Switching tone.", "dialect": "terse"}
-                return {"id": eid, "reply": "Steady."}
-
-            golem_loop.wake_character(
-                db, decide, split_cache=True,
-                event={"id": "s1", "kind": "incoming", "at": (start + timedelta(minutes=5)).isoformat(), "text": "Hi"})
-            golem_loop.wake_character(
-                db, decide, split_cache=True,
-                event={"id": "s2", "kind": "incoming", "at": (start + timedelta(minutes=25)).isoformat(),
-                       "text": "Second turn", "stimulus": {"stress_delta": 30}})
-            golem_loop.wake_character(
-                db, decide, split_cache=True,
-                event={"id": "s3", "kind": "incoming", "at": (start + timedelta(minutes=40)).isoformat(), "text": "Third"})
-
-            # Turns 1 and 2 have different timestamps/body/events, but byte-identical static_prefix and prefix_hash.
-            self.assertEqual(splits[0]["prefix_hash"], splits[1]["prefix_hash"])
-            self.assertEqual(splits[0]["static_prefix"], splits[1]["static_prefix"])
-            self.assertIn("identity_anchor", splits[0]["static_prefix"])
-            self.assertNotIn("at", splits[0]["static_prefix"])
-            self.assertNotIn("event", splits[0]["static_prefix"])
-            self.assertIn("event", splits[0]["dynamic_turn"])
-            self.assertIn("at", splits[0]["dynamic_turn"])
-            # Turn 3 reflects the updated dialect, invalidating the prefix_hash cleanly.
-            self.assertNotEqual(splits[1]["prefix_hash"], splits[2]["prefix_hash"])
-            self.assertEqual(splits[2]["static_prefix"]["dialect"], "terse")

@@ -9,6 +9,8 @@
 
 ### Added
 
+- **Need pressure, not compulsion.** Maintenance needs now exert force instead of only keeping score. A need past a threshold (sleep debt > 24, hunger > 60, fatigue > 60) is *pressing*: the decision packet carries `pressing_needs` (need, level, band, cue) with salience escalating at the acute bands (48 / 80), and `maintenance_needs.suggested_evaluation` is wired to mean "a need is being felt now" instead of a flag that never fired. On idle turns with a pressing need, a decision must either address the need (sleeping/resting activity, meal activity or `experience.stimulus.food_intake`) or carry an explicit `need_deferral` with a reason; deferrals are recorded in the runtime ledger (`need_deferrals`) as decisions, never treated as errors. A need pressing for over 6 hours raises an `operator_flags` entry in the `status` output — visible at the desk, never injected into the character's room. Machinery still never starts, completes, or chooses an activity for the character.
+
 - Added GUID-checked, per-profile continuity and Daylight records through `context-notes`. The shared Muse charter stays in the repository.
 
 - Added optional host context GUID binding. Bound profiles check the active context manifest before preparation and resolution. The model packet and snapshot schema stay unchanged.

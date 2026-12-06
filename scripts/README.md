@@ -430,7 +430,15 @@ This stores complete resolved/failed request JSON in the `request_archive` table
 
 Give Mistral the Markdown assignment in a cloud workspace with the Simulacra checkout. It identifies the tick stages to extract and the tests that verify host compatibility and relationship isolation. [Mistral cloud assignment](../Framework/Prompts/mistral_modularize_golem.md)
 
-Routine hunger, fatigue, and sleep debt remain in the numeric body state at every level. Golem starts surfacing their inferred narrative cues at 40/100. The maintenance evaluation flag still marks more pressing needs at 60/100.
+Routine hunger, fatigue, and sleep debt remain in the numeric body state at every level. Golem starts surfacing their inferred narrative cues at 40/100.
+
+### Need pressure, not compulsion
+
+Needs keep score honestly, and past a threshold they are *felt*. When sleep debt exceeds 24, or hunger or fatigue exceeds 60, the need is pressing: the decision packet carries a `pressing_needs` list (need, level, band, cue) with salience escalating at the acute band (sleep debt 48, hunger/fatigue 80), and `maintenance_needs.suggested_evaluation` finally means "a need is being felt now". This is pressure, never an action order.
+
+While a need is pressing, an idle decision must either address it (a sleeping or resting activity, a meal activity, or `experience.stimulus.food_intake` for hunger) or carry an explicit `need_deferral` (`{"need": "sleep_debt", "reason": "..."}`), which is recorded in the runtime ledger under `need_deferrals`. She can always choose to stay up; she can no longer stay up by default, without the choice being made. Deferrals and overrides are decisions, never errors.
+
+A need pressing for more than 6 hours raises an operator flag, readable in the `status` output as `operator_flags`. The flag is visible at the desk, never injected into the character's room.
 
 ### Time since waking
 

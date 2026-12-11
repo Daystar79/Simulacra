@@ -14,10 +14,10 @@ _scripts_dir = str(Path(__file__).resolve().parents[1])
 if _scripts_dir not in sys.path:
     sys.path.insert(0, _scripts_dir)
 
-from golem_physiology import clamp, somatic_telemetry
+from golem_physiology import THERMAL_BASELINE, clamp, somatic_telemetry
 
 from golem_time import sleep_stage
-from golem_somatic import arousal_sensations, body_cues, somatic_map
+from golem_somatic import arousal_sensations, body_cues, somatic_map, tactile_sensations, thermal_sensations
 
 
 
@@ -47,7 +47,15 @@ def stage_presentation(t):
         ("thigh", "heaviness", clamp(t.exertion - 40)),
         ("shoulder", "easing tension", clamp(t.release["settling"] - 25)),
         ("whole_body", "physical pleasure", clamp(t.physical_pleasure)),
+        ("whole_body", "social comfort", clamp(t.social_comfort)),
+        ("whole_body", "playful lift", clamp(t.playful_stimulation)),
+        ("stomach", "warm contentment", clamp(t.visceral_comfort)),
+        ("back", "soreness", t.musculoskeletal_soreness),
+        ("eye", "strain", t.ocular_fatigue),
+        ("head", "ache", t.headache),
         ("pelvic_floor", "involuntary contractions", clamp(85 * t.peak_pulse)),
+        *thermal_sensations(t.body_temperature),
+        *tactile_sensations(t.tactile_contact),
         *arousal_sensations(t.arousal, t.sexual_arousal, t.state.get("arousal_regions", ())),
     ))
     t.somatic_cues, t.zones = body_cues(
@@ -70,6 +78,16 @@ def stage_presentation(t):
         t.feels += " " + " ".join(t.exposure_feels)
     if t.visceral_revulsion >= 50:
         t.feels += " The stomach turns."
+    if t.body_temperature >= THERMAL_BASELINE + 20:
+        t.feels += f" Flushed warmth: {t.body_temperature}/100."
+    elif t.body_temperature <= THERMAL_BASELINE - 20:
+        t.feels += f" Chilled: {t.body_temperature}/100."
+    if t.musculoskeletal_soreness >= 40:
+        t.feels += f" Sore muscles: {t.musculoskeletal_soreness}/100."
+    if t.ocular_fatigue >= 40:
+        t.feels += f" Tired eyes: {t.ocular_fatigue}/100."
+    if t.headache >= 40:
+        t.feels += f" Headache: {t.headache}/100."
     if t.sexual_arousal:
         t.feels += f" Sexual arousal: {t.sexual_arousal}/100."
     if t.involuntary_response == "freeze":
@@ -113,7 +131,14 @@ def stage_presentation(t):
             "sexual_arousal": t.sexual_arousal,
             "lingering_arousal": t.lingering_arousal,
             "physical_pleasure": clamp(t.physical_pleasure),
+            "social_comfort": clamp(t.social_comfort),
+            "playful_stimulation": clamp(t.playful_stimulation),
+            "visceral_comfort": clamp(t.visceral_comfort),
             "sexual_pleasure": clamp(t.sexual_pleasure),
+            "body_temperature": t.body_temperature,
+            "musculoskeletal_soreness": t.musculoskeletal_soreness,
+            "ocular_fatigue": t.ocular_fatigue,
+            "headache": t.headache,
             "orgasm": t.orgasm,
             "orgasm_recovery": clamp(100 * t.recovery_fraction),
             "visceral_revulsion": t.visceral_revulsion,

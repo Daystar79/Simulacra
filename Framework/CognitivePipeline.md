@@ -111,7 +111,7 @@ Every state shift engages **2+ interconnected zones**:
 
 ### From sensation to expression
 
-Read `autonomic_state.somatic_map` for the locations and intensities the body registers. Golem selects up to two salient cues across distinct sites. A quiet turn can have none. Scene observations can add, override, or clear an inferred sensation at its location. Preserve left and right when the scene identifies a side.
+Read `autonomic_state.somatic_map` for the locations and intensities the body registers. Golem selects up to two salient cues across distinct sites. A quiet turn can have none. Scene observations can add, override, or clear an inferred sensation at its location. Preserve left and right when the scene identifies a side. Sensitive non-genital sites (breast, neck, mouth/lips, hands, back) register localized touch, and `skin`/`whole_body` carry diffuse surface states such as `body_temperature` warmth or chill. Non-sexual comfort is tagged per modality (`social_comfort`, `playful_stimulation`, `visceral_comfort`) and never feeds sexual arousal; somatic strain (`musculoskeletal_soreness`, `ocular_fatigue`, `headache`) is physical state that reaches cognition as load, not as emotion.
 
 Simulacra decides which sensations someone else could notice and which the character would express. Realm focus and latent anchors can influence appraisal and drive arbitration. Use the realm catalog for a learned habit or vocal pattern that fits the scene.
 

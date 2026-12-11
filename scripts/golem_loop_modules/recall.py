@@ -40,7 +40,10 @@ def physical_intensity(body):
     """Salience of the strongest registered sensation at encoding."""
     regional = (level for sensations in body.get("somatic_map", {}).values() for level in sensations.values())
     return max(body.get("physical_pain", 0), body.get("physical_pleasure", 0),
-               body.get("sexual_pleasure", 0), max(regional, default=0))
+               body.get("sexual_pleasure", 0),
+               body.get("social_comfort", 0), body.get("playful_stimulation", 0), body.get("visceral_comfort", 0),
+               body.get("musculoskeletal_soreness", 0), body.get("ocular_fatigue", 0), body.get("headache", 0),
+               max(regional, default=0))
 
 
 def index_entry(db, entry, source, recorded):

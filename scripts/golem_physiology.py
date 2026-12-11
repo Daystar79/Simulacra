@@ -21,6 +21,13 @@ from typing import Any
 PLEASURE_HALF_LIFE_MINUTES = 2
 PHYSICAL_PAIN_HALF_LIFE_MINUTES = 2
 EMOTIONAL_DISTRESS_HALF_LIFE_MINUTES = 20
+# Localized somatic strain (soreness, eye strain, headache) lingers longer
+# than acute pain but is still a body signal, not an emotional one.
+SOMATIC_DISCOMFORT_HALF_LIFE_MINUTES = 20
+# Core temperature relaxes toward the environmental target over minutes.
+THERMAL_HALF_LIFE_MINUTES = 10
+# 50 is thermal neutrality on the 0-100 body-temperature scale.
+THERMAL_BASELINE = 50
 # Physiological rates are per simulated hour. Cards may override these under
 # physiology_calibration; old cards use the shared, character-neutral defaults.
 DEFAULT_PHYSIOLOGY_CALIBRATION = {
@@ -109,6 +116,24 @@ DEFAULT_AROUSAL_REGIONS = {
     "female": ("clitoris", "labia", "vagina"), "male": ("penis", "scrotum"),
     "intersex": (), "unspecified": (),
 }
+
+
+# Non-genital sensitive sites for localized tactile tracking. Each entry is
+# (sensation, onset threshold, gain) against the 0-100 tactile_contact input.
+# These register touch on the specific region touched; they never feed the
+# adult arousal path, which stays keyed to GENITAL_RESPONSE_SITES only.
+SENSITIVE_RESPONSE_SITES = {
+    "breast": ("sensitivity", 30, 0.5), "nipple": ("sensitivity", 20, 0.55),
+    "neck": ("warmth", 25, 0.5), "throat": ("warmth", 40, 0.45),
+    "lip": ("tingling", 35, 0.5), "mouth": ("warmth", 50, 0.4),
+    "palm": ("warmth", 30, 0.5), "hand": ("warmth", 45, 0.45),
+    "back": ("warmth", 55, 0.4),
+}
+
+# Non-sexual pleasure sub-channels. physical_pleasure remains the general
+# channel; these tag distinct comfort modalities so a warm meal or a hug does
+# not read as sexual and sexual_pleasure never inherits from them.
+PLEASURE_SUBCHANNELS = ("social_comfort", "playful_stimulation", "visceral_comfort")
 
 
 def biological_sex(card):

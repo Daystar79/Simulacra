@@ -29,7 +29,11 @@ def stage_autonomic(t):
             t.latent_hit_bonus += int(t.realm_hits[t.clean_rk] * (t.weight / 100.0))
             t.rules.append(f"LATENT_REALM_HIT:{t.clean_rk}")
 
-    t.physical_load = t.physical_pain_level * (150 - t.physical_pain_tolerance) / 100
+    # Somatic discomfort enters stress only as physical load, weighted by the
+    # same pain tolerance; it is never routed through emotional distress.
+    t.physical_load = ((t.physical_pain_level + t.musculoskeletal_soreness_level
+                        + t.ocular_fatigue_level + t.headache_level)
+                       * (150 - t.physical_pain_tolerance) / 100)
     t.emotional_load = t.emotional_distress_level * (150 - t.emotional_distress_tolerance) / 100
     t.distress_load = t.physical_load + t.emotional_load
     t.appraisal_activation = 0.25 * t.interest + 0.25 * t.disgust + 0.20 * t.unease

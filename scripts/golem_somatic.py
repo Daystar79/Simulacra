@@ -13,7 +13,7 @@ if _scripts_dir not in sys.path:
 
 import re
 
-from golem_physiology import GENITAL_RESPONSE_SITES, clamp
+from golem_physiology import GENITAL_RESPONSE_SITES, SENSITIVE_RESPONSE_SITES, THERMAL_BASELINE, clamp
 
 
 ZONE_MAP = {
@@ -36,7 +36,7 @@ def parse_realm_num(focus_str: str) -> str:
 SOMATIC_ZONES = {
     "Z1_Cranial_Ocular": "scalp head face forehead temple brow eyelid eye ear nose cheek jaw mouth lip tongue teeth",
     "Z2_Vocal_Cervical": "neck nape throat larynx",
-    "Z3_Thoracic_Respiratory": "chest breast nipple areola sternum collarbone ribs lungs heart diaphragm shoulder_blade upper_back",
+    "Z3_Thoracic_Respiratory": "chest breast nipple areola sternum collarbone ribs lungs heart diaphragm shoulder_blade upper_back back",
     "Z4_Abdominal_Visceral": "abdomen lower_abdomen stomach gut solar_plexus flank lower_back",
     "Z5_Pelvic_Kinesthetic": "pelvis hip groin genitals pelvic_floor perineum clitoris labia vagina penis scrotum bladder buttock tailbone",
     "Z6_Peripheral_Grounding": "shoulder upper_arm elbow forearm wrist hand palm knuckle fingertip finger thumb thigh inner_thigh knee shin calf ankle foot arch heel sole toe",
@@ -64,6 +64,27 @@ def arousal_sensations(arousal, sexual_arousal, sites):
     for region in sites:
         sensation, threshold, gain = GENITAL_RESPONSE_SITES[region]
         yield region, sensation, clamp((sexual_arousal - threshold) * gain)
+
+
+def tactile_sensations(tactile_contact):
+    """Localize incoming physical contact on dedicated sensitive sites.
+
+    Non-genital touch registers where it lands (breasts, neck, mouth/lips,
+    hands, back) without touching the genital arousal path.
+    """
+    if not tactile_contact:
+        return
+    for region, (sensation, threshold, gain) in SENSITIVE_RESPONSE_SITES.items():
+        yield region, sensation, clamp((tactile_contact - threshold) * gain)
+
+
+def thermal_sensations(body_temperature):
+    """Diffuse surface layer: skin registers core warmth or chill."""
+    delta = body_temperature - THERMAL_BASELINE
+    if delta >= 10:
+        yield "skin", "warmth", clamp(delta)
+    elif delta <= -10:
+        yield "skin", "chill", clamp(-delta)
 
 
 def somatic_map(stimulus, body_signals):

@@ -16,7 +16,7 @@ if _scripts_dir not in sys.path:
 
 import math
 
-from golem_physiology import APPRAISAL_HALF_LIFE_SECONDS, APPRAISAL_HALF_LIVES, APPRAISAL_SIGNALS, FELT_EMOTION_HALF_LIVES, EMOTIONAL_DISTRESS_HALF_LIFE_MINUTES, PHYSICAL_PAIN_HALF_LIFE_MINUTES, clamp, recover_distress
+from golem_physiology import APPRAISAL_HALF_LIFE_SECONDS, APPRAISAL_HALF_LIVES, APPRAISAL_SIGNALS, FELT_EMOTION_HALF_LIVES, EMOTIONAL_DISTRESS_HALF_LIFE_MINUTES, PHYSICAL_PAIN_HALF_LIFE_MINUTES, SOMATIC_DISCOMFORT_HALF_LIFE_MINUTES, clamp, recover_distress
 
 from golem_time import event_clock
 
@@ -99,3 +99,14 @@ def stage_intake(t):
     )
     t.physical_pain = clamp(t.physical_pain_level)
     t.emotional_distress = clamp(t.emotional_distress_level)
+    # Localized somatic strain is body state first; it reaches stress only as
+    # physical load in stage_autonomic, never as emotional distress.
+    for t.name in ("musculoskeletal_soreness", "ocular_fatigue", "headache"):
+        setattr(t, f"{t.name}_level", recover_distress(
+            t.history.get(t.name, 0),
+            0,
+            clamp(t.stimulus.get(t.name, 0)),
+            t.elapsed_minutes,
+            SOMATIC_DISCOMFORT_HALF_LIFE_MINUTES,
+        ))
+        setattr(t, t.name, clamp(getattr(t, f"{t.name}_level")))

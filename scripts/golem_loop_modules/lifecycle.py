@@ -81,6 +81,9 @@ BODY_STIMULUS_FIELDS = {
     "cold_exposure", "heat_exposure", "noise_exposure", "bright_light_exposure",
     "threat_level", "social_pressure", "somatic_map", "emotions",
     "physical_pleasure", "sexual_pleasure", "sexual_arousal",
+    "social_comfort", "playful_stimulation", "visceral_comfort",
+    "tactile_contact", "thermal_contact",
+    "musculoskeletal_soreness", "ocular_fatigue", "headache",
 }
 SLEEP_ONSET = re.compile(
     r"(?:I |she |he |they )?(?:falls? asleep|drifts? off(?: to sleep)?|go(?:es)? to sleep)[.!]?",

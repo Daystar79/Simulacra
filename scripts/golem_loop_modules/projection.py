@@ -30,7 +30,11 @@ BODY_FEEDBACK_GUIDANCE = (
     "If the character chooses to fall asleep now, start an activity with state=sleeping and duration_seconds. "
     "Report new bodily sensations in experience.stimulus, using physical_pleasure for pleasant sensations, "
     "sexual_pleasure for a confirmed adult's distinctly felt sexual enjoyment, and somatic_map for localized "
-    "observations. Choose scores from what the character experienced. Omit body input on a turn with no new "
+    "observations. Non-sexual comfort has its own channels: social_comfort (being held or reassured), "
+    "playful_stimulation (tickling, light play), and visceral_comfort (warmth from food or drink); none of "
+    "them raise sexual arousal. Localized touch uses tactile_contact, a contact event can carry "
+    "thermal_contact as a signed delta (-100 to 100), and physical strain uses musculoskeletal_soreness, "
+    "ocular_fatigue, or headache. Choose scores from what the character experienced. Omit body input on a turn with no new "
     "bodily effect. Send these fields even when the character has no outward reply. Every decision must "
     "include body_check: {\"ate\": true or false, \"slept\": true or false, \"sensation\": \"none\" or \"felt\"} "
     "- asserted from what actually happened to the character's body this turn, even when all negative. "
@@ -190,7 +194,10 @@ def cue_band(value):
 
 
 BODY_ECHO_FIELDS = ("physical_pleasure", "sexual_pleasure", "sexual_arousal",
-                    "physical_pain", "emotional_distress")
+                    "physical_pain", "emotional_distress",
+                    "social_comfort", "playful_stimulation", "visceral_comfort",
+                    "tactile_contact", "thermal_contact",
+                    "musculoskeletal_soreness", "ocular_fatigue", "headache")
 
 
 def body_echo(recent, at):
@@ -534,13 +541,16 @@ def decision_context(request):
     body = {key: body[key] for key in (
         "cognitive_regime", "involuntary_response", "stress", "arousal",
         "sexual_arousal", "lingering_arousal", "physical_pleasure", "sexual_pleasure",
+        "social_comfort", "playful_stimulation", "visceral_comfort", "body_temperature",
+        "musculoskeletal_soreness", "ocular_fatigue", "headache",
         "orgasm", "orgasm_recovery", "somatic_map", "somatic_telemetry", "emotional_distress", "activity", "sleep_stage",
         "physical_pain", "exertion", "cold_exposure", "heat_exposure", "noise_exposure", "bright_light_exposure",
         "cold_discomfort", "heat_discomfort", "noise_discomfort", "bright_light_discomfort",
     ) if key in body}
     context_body = {"activity": body["activity"]} if "activity" in body else {}
     for key, value in body.items():
-        if key != "activity" and value not in (0, False, None, "none", {}):
+        # body_temperature rests at 50 (thermal neutral), not 0.
+        if key != "activity" and value not in (0, False, None, "none", {}) and not (key == "body_temperature" and value == 50):
             context_body[key] = value
     context = {
         "event": scene, "at": request["at"], "emotions": emotions,

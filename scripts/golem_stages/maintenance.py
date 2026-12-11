@@ -17,7 +17,7 @@ if _scripts_dir not in sys.path:
 
 import math
 
-from golem_physiology import DEFAULT_PHYSIOLOGY_CALIBRATION, EXPOSURE_RESPONSES, PLEASURE_HALF_LIFE_MINUTES, SOMATIC_BASELINES, canon_adult, clamp, felt_pleasure
+from golem_physiology import DEFAULT_PHYSIOLOGY_CALIBRATION, EXPOSURE_RESPONSES, PLEASURE_HALF_LIFE_MINUTES, PLEASURE_SUBCHANNELS, SOMATIC_BASELINES, THERMAL_BASELINE, THERMAL_HALF_LIFE_MINUTES, canon_adult, clamp, felt_pleasure
 from golem_time import parse_event_time
 
 
@@ -68,6 +68,21 @@ def stage_maintenance(t):
         if t.discomfort:
             t.exposure_feels.append(f"{t.label}: {t.discomfort}/100.")
 
+    # Bidirectional thermal state: the environment pulls core temperature
+    # toward its target while a contact event can add a signed delta this
+    # tick (another person's warmth, feverish heat, or cold hands).
+    t.thermal_delta = t.stimulus.get("thermal_contact", 0)
+    if type(t.thermal_delta) is not int or not -100 <= t.thermal_delta <= 100:
+        raise ValueError("thermal_contact must be an integer delta from -100 to 100")
+    t.thermal_target = clamp(THERMAL_BASELINE
+                             + 0.3 * t.exposure_state["heat_discomfort"]
+                             - 0.3 * t.exposure_state["cold_discomfort"])
+    t.thermal_remaining = 2 ** (-t.elapsed_minutes / THERMAL_HALF_LIFE_MINUTES)
+    t.previous_temperature = t.history.get("body_temperature", THERMAL_BASELINE)
+    t.body_temperature_level = t.thermal_target + (
+        t.previous_temperature + t.thermal_delta - t.thermal_target) * t.thermal_remaining
+    t.body_temperature = clamp(t.body_temperature_level)
+
     t.response_time_ms = int(t.stimulus.get("response_time_ms", 2000))
     t.time_pressure = t.stimulus.get(
         "time_pressure",
@@ -82,6 +97,11 @@ def stage_maintenance(t):
     t.adult_eligible = canon_adult(t.state)
     t.remaining_pleasure = 2 ** (-t.elapsed_minutes / PLEASURE_HALF_LIFE_MINUTES)
     t.physical_pleasure = felt_pleasure(t.stimulus, t.history, "physical_pleasure", t.remaining_pleasure)
+    # Tagged non-sexual comfort modalities decay on the same clock. They are
+    # recorded in the body only; the adult stage never reads them.
+    for t.channel in PLEASURE_SUBCHANNELS:
+        setattr(t, t.channel, felt_pleasure(t.stimulus, t.history, t.channel, t.remaining_pleasure))
+    t.tactile_contact = felt_pleasure(t.stimulus, t.history, "tactile_contact", t.remaining_pleasure)
     t.sexual_pleasure = (felt_pleasure(t.stimulus, t.history, "sexual_pleasure", t.remaining_pleasure)
                        if t.adult_eligible else 0)
     t.orgasm = False

@@ -183,7 +183,28 @@ localized_sensations_in_golem:
     optionally prefixed with left_ or right_. A zero removes that sensation at that
     exact site for the tick. Local observations last one event. Recurring body signals
     such as hunger and environmental discomfort follow their existing history. These
-    are felt sensations; the character chooses what to show.
+    are felt sensations; the character chooses what to show. Dedicated sensitive
+    sites (breast, nipple, neck, throat, lip, mouth, palm, hand, back) register
+    localized touch through tactile_contact without entering the genital arousal
+    path, and skin / whole_body form the diffuse surface layer for all-over
+    sensations such as warmth or chill.
+  thermal_state: >-
+    body_temperature is the persona's own thermal state on a 0-100 scale with 50
+    as neutral; the environment (heat_exposure, cold_exposure) pulls it toward
+    its target and it relaxes back over minutes. A contact event can carry a
+    signed thermal_contact delta (-100 to 100) for body heat, feverish warmth,
+    or cold from another person. The skin somatic entry reports flushing or chill.
+  pleasure_subchannels: >-
+    physical_pleasure is the general non-sexual pleasure channel. Distinct comfort
+    modalities have their own tagged channels: social_comfort (being held or
+    reassured), playful_stimulation (tickling, light play), and visceral_comfort
+    (internal warmth from hot food or drink). They decay like other pleasure and
+    never feed sexual arousal; sexual_pleasure stays a separate, adult-gated channel.
+  somatic_discomfort: >-
+    Physical strain is body state, not mood: musculoskeletal_soreness, ocular_fatigue,
+    and headache each carry their own 0-100 level with slow decay, register at their
+    body sites (back, eye, head) in somatic_map, and reach stress only as physical
+    load, never as emotional distress.
   general_and_adult_activation: >-
     Elevated general activation can register in the heart and diaphragm. For a
     confirmed adult, Golem maps the current, inhibition-adjusted sexual response to

@@ -116,6 +116,7 @@ UPDATE_FILES = [
     "scripts/golem_memory.py",
     "scripts/golem_somatic.py",
     "scripts/golem_time.py",
+    "scripts/golem_voice.py",
     "scripts/golem_stages/__init__.py",
     *(f"scripts/golem_stages/{name}.py" for name in (
         "intake", "maintenance", "autonomic", "staging",

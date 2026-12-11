@@ -14,6 +14,7 @@ if _scripts_dir not in sys.path:
     sys.path.insert(0, _scripts_dir)
 
 import golem  # noqa: E402
+import golem_voice  # noqa: E402
 from golem_logs import mirror_memories
 import goal_evolution  # noqa: E402
 import relationship_memory  # noqa: E402
@@ -199,6 +200,26 @@ def record_body_check_stats(connection, body_check):
     return stats
 
 
+def record_voice_drift_stats(connection, request, decision):
+    """Track rolling voice-drift advisories so operators can spot register creep in status."""
+    drift = (request.get("behavior_guidance") or {}).get("voice_drift")
+    has_reply = isinstance(decision.get("reply"), str) and bool(decision["reply"].strip())
+    if not has_reply and not drift:
+        return None
+    config = runtime_config(connection)
+    stats = config.setdefault("voice_drift_stats", {
+        "reply_turns": 0, "drift_warnings": 0, "register_flags": 0,
+    })
+    if has_reply:
+        stats["reply_turns"] += 1
+    if isinstance(drift, dict) and drift:
+        stats["drift_warnings"] += 1
+        if "abstract_register_drift" in drift or "register_creep" in drift:
+            stats["register_flags"] += 1
+    connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+    return stats
+
+
 def states_sleep_onset(decision):
     """Recognize direct actions and standalone stage directions, including in a reply."""
     for field in ("action", "outcome", "reply"):
@@ -211,12 +232,14 @@ def states_sleep_onset(decision):
     return False
 
 
-def character_consistency_violation(request, text):
-    """Return a rule id when rendered text contradicts what the character would think, feel, or do.
+def character_consistency_violation(request, text, card=None):
+    """Return a rule id when rendered text contradicts what the character would think, feel, or say.
 
-    Checks the pending tick's live psychosomatic snapshot: no calm concession while
-    reactive or under acute pressure, no asserted emotion opposing the dominant feeling,
-    and no framework terminology on the page. Returns None when the text is consistent.
+    Checks the pending tick's live psychosomatic snapshot and card voice contract:
+    no calm concession or essay overflow while reactive/frozen, no asserted emotion
+    opposing the dominant feeling, no framework or Golem telemetry terminology on the
+    page, no banned dialogue markers or formatting leaks, and no technical/clinical
+    dialect bleed against the card's register. Returns None when consistent.
     """
     if not isinstance(text, str):
         raise ValueError("Rendered text must be a string")
@@ -245,20 +268,32 @@ def character_consistency_violation(request, text):
                 for pattern in patterns:
                     if re.search(pattern, lowered):
                         return "emotion_contradiction"
+    effective_card = card if isinstance(card, dict) else request.get("identity_anchor")
+    voice_issue = golem_voice.voice_consistency_violation(request, text, card=effective_card)
+    if voice_issue:
+        return voice_issue["code"]
     return None
 
 
-def require_consistent_reply(tick, reply):
-    violation = character_consistency_violation({"tick": tick}, reply)
+def require_consistent_reply(tick, reply, *, request=None, card=None):
+    ctx = {**(request or {}), "tick": tick}
+    violation = character_consistency_violation(ctx, reply, card=card)
+    if not violation:
+        return
     if violation == "reactive_anti_concession":
         raise ValueError("Draft reply concedes under acute pressure (reactive_anti_concession). "
                          "Render the character's raw reflex, refusal, or silence instead.")
     if violation == "emotion_contradiction":
         raise ValueError("Draft reply asserts a feeling that contradicts the character's dominant "
                          "emotion (emotion_contradiction). Render what the body actually feels.")
+    effective_card = card if isinstance(card, dict) else ctx.get("identity_anchor")
+    voice_issue = golem_voice.voice_consistency_violation(ctx, reply, card=effective_card)
+    if voice_issue and voice_issue["code"] == violation:
+        raise ValueError(f"{voice_issue['message']} ({violation})")
     if violation == "off_page_matrix":
         raise ValueError("Draft reply leaks framework terminology (off_page_matrix). "
                          "Keep system vocabulary out of the rendered beat.")
+    raise ValueError(f"Draft reply failed voice consistency check ({violation}).")
 
 
 def enqueue(connection, event, history, now, *, actor_id=None):
@@ -387,9 +422,9 @@ def apply_appraisal(connection, request, appraisal, experience=None, *, decision
     prior_sequence = config["history"].get("event_sequence")
     prior_cues = config["history"].get("recent_cues")
     target = resolve_relationship_target(event) or resolve_relationship_target(event, stimulus)
-    after, _, durable, state = body_tick(config, stimulus, connection=connection, relationship_target=target)
+    after, card, durable, state = body_tick(config, stimulus, connection=connection, relationship_target=target)
     if decision and "reply" in decision:
-        require_consistent_reply(after, decision["reply"])
+        require_consistent_reply(after, decision["reply"], request=request, card=card)
     # The event's initial tick has already advanced persisted history. Apply
     # post-tick bodily consequences (such as eating) at the same instant without
     # double-counting the event sequence or somatic cue history.
@@ -575,8 +610,10 @@ def resolve(connection, decision, history, now):
         paths = ", ".join(f"experience.stimulus.{key}" for key in sorted(misplaced))
         raise ValueError(f"Move misplaced stimulus fields to {paths}")
     request = json.loads(row["request"])
-    if "reply" in decision:
+    card = None
+    if "reply" in decision or "dialect" in decision:
         _, card, _ = load_cached_character(config, connection)
+    if "reply" in decision:
         field = copied_card_field(card, decision["reply"])
         if field:
             raise ValueError(f"Draft reply copies card field {field}. Render this beat in the character's own words.")
@@ -696,7 +733,7 @@ def resolve(connection, decision, history, now):
             connection, request, appraisal, experience, decision=decision,
         )
     elif "reply" in decision:
-        require_consistent_reply(request["tick"], decision["reply"])
+        require_consistent_reply(request["tick"], decision["reply"], request=request, card=card)
     if {"goal_events", "motivation_events", "dialect"} & decision.keys():
         config = runtime_config(connection)
         if "goal_events" in decision:
@@ -707,7 +744,9 @@ def resolve(connection, decision, history, now):
             dialect = decision["dialect"]
             if dialect is not None and (not isinstance(dialect, str) or not dialect.strip()):
                 raise ValueError("Decision dialect must be descriptive text or null")
-            config["dialect"] = dialect.strip() if dialect is not None else None
+            clean_dialect = dialect.strip() if dialect is not None else None
+            golem_voice.validate_dialect_choice(clean_dialect, card)
+            config["dialect"] = clean_dialect
         connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     if ("dream" in decision or history.get("activity") == "sleeping"
             or "sleep_dream" in config or "waking_dream" in config):
@@ -772,6 +811,9 @@ def resolve(connection, decision, history, now):
         if new_entries:
             result["remembered"] = [entry["id"] for entry in new_entries]
     result["body_check_stats"] = record_body_check_stats(connection, body_check)
+    voice_stats = record_voice_drift_stats(connection, request, decision)
+    if voice_stats is not None:
+        result["voice_drift_stats"] = voice_stats
     connection.execute(
         "UPDATE events SET status = 'resolved', decision = ? WHERE id = ?",
         (json.dumps(decision), event_id),
@@ -914,10 +956,18 @@ def advance(connection, config, now, allow_idle=True):
                 "elapsed_seconds": at.timestamp() - previous["due"],
                 **({"topic": previous["topic"]} if previous["topic"] else {}),
             }
+    voice_drift = golem_voice.analyze_voice_drift(full_recent, card)
     request = {
         **({"character_id": config["character_id"]} if config.get("character_id") else {}),
         **({"relationship_state": relationship} if relationship else {}),
         "identity_anchor": build_identity_anchor(card, state),
+        "voice_contract": golem_voice.build_voice_contract(card),
+        "voice_guidance": golem_voice.build_voice_guidance(
+            card,
+            tick["psychosomatic_snapshot"],
+            relationship_target=rel_target,
+            drift=voice_drift or None,
+        ),
         "dialect": config.get("dialect"),
         "event": event, "at": at.isoformat(), "scene_time": scene_time,
         **({"recalled_memories": merged_memories} if merged_memories else {}),
@@ -998,6 +1048,7 @@ def advance(connection, config, now, allow_idle=True):
         ),
         "recent_action_pattern": repeated_action_pattern(full_recent),
         "recent_reply_pattern": repeated_reply_pattern(full_recent),
+        "voice_drift": voice_drift,
     }
     # Surface needs as observations for Simulacra. These are prompts for
     # appraisal, never automatic action orders or claims about available food.

@@ -74,9 +74,9 @@ Time is advanced by the loop once per persisted event. Post-decision appraisal a
 
 The host sets the scene’s `depiction` ceiling and lists the portrayed character IDs in `scene_characters`. Use the effective `app_render` from the prepared turn. For eligible scenes it carries the guide and the permitted depiction. Ordinary scenes continue through the standard expression rules. Drafting hosts use the same card checks and the [adult expression guide](Framework/Mechanics/erotica.md).
 
-## Reply consistency guard
+## Reply consistency & voice enforcement
 
-`wake_character` rejects a `reply` that the character would not think, feel, or say: `character_consistency_violation(request, reply)` checks the pending tick's snapshot for `reactive_anti_concession`, `emotion_contradiction`, and `off_page_matrix` (see [scripts/README.md](scripts/README.md#character-replies-and-willingness-to-help)). A rejected reply raises `ValueError` and the event stays pending for a revised draft — deduplicate redelivery by event ID as usual.
+`wake_character` rejects a `reply` that contradicts the character's state, voice, or plain-speech contract: `character_consistency_violation(request, reply)` checks the pending tick's snapshot and card voice rules for `reactive_anti_concession`, `reactive_speech_overflow`, `emotion_contradiction`, `off_page_matrix` (including Golem telemetry and `rules_index.yaml` psychological labels), `formatting_leak` (bracketed somatic tells, standalone `Beat.`, markdown headings/lists/code in speech), `dialogue_banned_marker` (therapy/AI-assistant phrasing and banned tags), `voice_forbidden_opener`, `voice_forbidden_phrase`, `voice_contractions`, and `technical_dialect_bleed` (density-gated clinical/systems/ops jargon on plain/colloquial cards or clinical drift under stress, excluding `voice.allowed_terms` and single user-echoed terms). Prepared turns carry the static `voice_contract` in `static_prefix` and per-turn `voice_guidance` (active verbal mode, target relational shift, register fence, somatic speech load, and rolling `voice_drift` advisories) in `dynamic_turn` (see [scripts/README.md](scripts/README.md#character-replies-and-willingness-to-help)). A rejected reply raises `ValueError` and the event stays pending for a revised draft — deduplicate redelivery by event ID as usual.
 
 ## Example host decision
 

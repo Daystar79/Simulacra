@@ -40,6 +40,13 @@ BODY_FEEDBACK_GUIDANCE = (
     "- asserted from what actually happened to the character's body this turn, even when all negative. "
     "Resolve rejects a decision without it."
 )
+VOICE_DISCIPLINE_GUIDANCE = (
+    "Translate Golem body and telemetry fields into lived plain speech; never echo field names, clinical "
+    "psychology labels, or systems/corporate jargon in spoken dialogue. Obey voice_contract and voice_guidance "
+    "(active verbal mode, target shift, register, forbidden openers/phrases, contractions, and reactive brevity). "
+    "Resolve rejects replies with off-page/Golem terminology, banned dialogue markers, markdown/bracketed tells, "
+    "card-banned openers/phrases, or technical/clinical dialect bleed."
+)
 TUCK_IN = re.compile(
     r"\btuck(?:s|ed|ing)?\s+(?:(?:me|you|him|her|them)\s+)?in\b", re.IGNORECASE,
 )
@@ -290,6 +297,32 @@ def expression_guidance(snapshot, medium=None):
         cue += " Bodily comfort may show in how the character settles into the current activity."
     elif band == "strong":
         cue += " Bodily comfort may show in how the character settles into the current activity."
+    band = cue_band(body.get("social_comfort", 0))
+    if band == "faint":
+        cue += " A quiet ease from being near someone trusted can stay unspoken."
+    elif band in ("present", "strong"):
+        cue += " Non-sexual comfort from closeness or reassurance may soften posture or breath without turning sexual."
+    band = cue_band(body.get("playful_stimulation", 0))
+    if band in ("present", "strong"):
+        cue += " Playful lightness can show in a quick laugh, shift, or teasing reply without implying sexual intent."
+    band = cue_band(body.get("visceral_comfort", 0))
+    if band in ("present", "strong"):
+        cue += " Internal warmth from food or drink can settle tension quietly in the background."
+    band = cue_band(body.get("musculoskeletal_soreness", 0))
+    if band in ("present", "strong"):
+        cue += " Physical soreness is body load, not mood; it may show in how the character shifts or paces effort."
+    band = cue_band(body.get("ocular_fatigue", 0))
+    if band in ("present", "strong"):
+        cue += " Tired eyes are physical strain, not emotion; they may shorten focus on dense detail."
+    band = cue_band(body.get("headache", 0))
+    if band in ("present", "strong"):
+        cue += " A headache is physical load, not mood; it may clip patience for long explanations."
+    temp = body.get("body_temperature")
+    if isinstance(temp, (int, float)):
+        if temp >= 70:
+            cue += " Flushed warmth sits on the skin and may show in restlessness or seeking cool air."
+        elif temp <= 30:
+            cue += " Chill pulls posture inward and may shorten phrasing."
     band = cue_band(body.get("sexual_pleasure", 0))
     if band == "faint":
         cue += " A faint private spark can color attention without being named."
@@ -394,7 +427,7 @@ def pending_request(connection):
                 "What does the speaker claim, and what does the character already believe or know? "
                 "Acknowledge the speaker's experience in character. Agree where it fits, keep any "
                 "difference, and revise a belief only as far as the new evidence warrants. "
-                + HUNGER_GUIDANCE + " " + BODY_FEEDBACK_GUIDANCE
+                + HUNGER_GUIDANCE + " " + BODY_FEEDBACK_GUIDANCE + " " + VOICE_DISCIPLINE_GUIDANCE
             ),
             "disclosure": (
                 "What has this listener actually heard or witnessed? Treat host_notes and recalled "
@@ -565,9 +598,9 @@ def decision_context(request):
     for key in ("initiative", "impulse"):
         if key in affect:
             context[key] = affect[key]
-    for key in ("character_id", "identity_anchor", "dialect", "current_goals", "motivations", "incentives",
+    for key in ("character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives",
                 "goal_guidance", "scene_time", "motivation_evidence", "recalled_memories", "learned", "activity", "maintenance_needs", "pressing_needs", "body_echo", "expectations",
-                "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations", "relationship_state", "reply_guidance", "expression_guidance", "app_render"):
+                "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations", "relationship_state", "reply_guidance", "expression_guidance", "voice_guidance", "app_render"):
         if request.get(key):
             context[key] = request[key]
     if context.get("goal_guidance"):
@@ -585,12 +618,16 @@ def decision_context(request):
         pattern = guidance.get(key, {})
         if any(pattern.get(flag) for flag in ("repeated", "repeated_opener", "echoing_user")):
             context[key] = pattern
+    voice_drift = guidance.get("voice_drift")
+    if isinstance(voice_drift, dict) and voice_drift:
+        context["voice_drift"] = voice_drift
     return context
 
 
 STATIC_PREFIX_KEYS = (
     "character_id",
     "identity_anchor",
+    "voice_contract",
     "character",
     "dialect",
     "motivations",

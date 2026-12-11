@@ -58,12 +58,21 @@ depth_of_knowledge:
 
 voice:
   baseline: "[register summary — e.g. 'Breathy, melodic, childlike lilt; vulnerable warmth']"
+  register: plain  # plain | colloquial | literary | formal | technical
+  banned_registers: [clinical, systems_tech, corporate_ops]  # lexicons blocked in spoken speech
+  allowed_terms: []  # domain carve-outs this character naturally uses (e.g. ["torque", "gauge"])
   syntactical_engine: "[concrete sentence structures and patterns — e.g. 'Fragmented clauses; breathy upward inflection; heavy oh/well/you know; short 3-5 word bursts']"
   conversational_stance: "[dominant | yielding | evasive | counter-querying | directive | buffering]"
   verbal_defense: "[verbal action under pressure — e.g. 'insulates with technical jargon', 'deflects with questions', 'over-explains', 'silences self', 'smothers with care']"
   generative_stance: "[verbal action under safety/trust — e.g. 'unhurried, expansive explanations', 'invites collaborative discovery', 'grounds with direct, gentle clarity']"
   hard_bans: ["[what this character never says — e.g. 'Intellectual jargon', 'cold precision']"]
+  forbidden_phrases: []  # exact words/phrases rejected at resolve (e.g. ["certainly", "my bad"])
+  forbidden_openers: []  # exact reply openers rejected at resolve (e.g. ["Of course.", "Actually,"])
+  contractions: allow  # allow | never | prefer
+  max_words_reactive: null  # optional spoken word cap in reactive/freeze regime (default 120)
+  cadence: {}  # optional: {typical_words: [8, 45], sentence_style: clipped | balanced | expansive}
   signature_tics: ["[repeated words/gestures — e.g. a clipped aside or a pause before answering]"]
+  exemplars: []  # optional 3-5 short in-character lines (neutral, defensive, reactive, warm)
   relational_verbal_shifts:
     "[Target Character Name]": "[specific verbal posture towards this character — e.g. 'short directive bursts, cuts off emotional preambles']"
 

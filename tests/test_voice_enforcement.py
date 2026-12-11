@@ -1,0 +1,373 @@
+"""Tests for dialogue, plain-speech register enforcement, dynamic voice projection,
+rolling drift telemetry, somatic speech cues, and card-aware linting.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
+
+import golem_loop  # noqa: E402
+import golem_voice  # noqa: E402
+from Framework.linter import audit_file  # noqa: E402
+
+
+PLAIN_CARD = """\
+name: Mara Finch
+call_name: Mara
+character_id: mara
+age: 28
+canon_adult: true
+active_focus: "Realm II — Form"
+voice:
+  baseline: "Plain, grounded everyday speech; warm but direct."
+  register: plain
+  banned_registers: [clinical, systems_tech, corporate_ops]
+  allowed_terms: ["wiring", "gauge"]
+  conversational_stance: direct
+  verbal_defense: "Clips sentences short and pivots back to the practical task."
+  generative_stance: "Easy, unhurried back-and-forth with plain concrete stories."
+  hard_bans: ["Clinical jargon", "Corporate speak"]
+  forbidden_phrases: ["certainly", "my bad"]
+  forbidden_openers: ["Of course.", "Actually,"]
+  contractions: prefer
+  max_words_reactive: 30
+  cadence:
+    typical_words: [5, 25]
+    sentence_style: clipped
+  signature_tics: ["Look,", "alright"]
+  relational_verbal_shifts:
+    Elena: "Drops pleasantries; blunt two-beat replies."
+"""
+
+BODY_OK = {"ate": False, "slept": False, "sensation": "none"}
+
+
+def _make_tick(stress=15, arousal=20, regime="deliberative", involuntary="none",
+               bias_state="DORMANT", mask_strain=10, mask_fracture=False, **body_extra):
+    return {
+        "psychosomatic_snapshot": {
+            "autonomic_state": {
+                "cognitive_regime": regime,
+                "involuntary_response": involuntary,
+                "stress": stress,
+                "arousal": arousal,
+                "autonomic_surge": stress >= 75,
+                "somatic_telemetry": {
+                    "hrv": 60,
+                    "peripheral_perfusion": 50,
+                    "muscle_tension": 20,
+                    "postural_bracing": 15,
+                    "vocal_register": 55,
+                    "register_shift": 50,
+                    "energy_expenditure": 20,
+                },
+                **body_extra,
+            },
+            "affective_state": {
+                "primary_emotion": "calm",
+                "emotional_intensity": 20,
+                "emotions": {"interest": 30},
+            },
+            "subconscious_bias": {
+                "bias_activation_state": bias_state,
+            },
+            "social_mask": {
+                "mask_strain": mask_strain,
+                "mask_fracture": mask_fracture,
+            },
+            "relational_vectors": {},
+        }
+    }
+
+
+class TestVoiceUnitEnforcement(unittest.TestCase):
+    def test_split_reply_segments_separates_stage_without_splitting_snake_case(self):
+        seg = golem_voice.split_reply_segments(
+            '*Sets the mug down.* "I checked the cognitive_regime note." _Glances away._'
+        )
+        self.assertIn("Sets the mug down.", seg["stage"])
+        self.assertIn("Glances away.", seg["stage"])
+        self.assertIn("cognitive_regime", seg["spoken"])
+        self.assertNotIn("Sets the mug down", seg["spoken"])
+
+    def test_plain_register_rejects_technical_dialect_and_allows_plain_speech(self):
+        card = {
+            "voice": {
+                "register": "plain",
+                "banned_registers": ["clinical", "systems_tech", "corporate_ops"],
+                "allowed_terms": ["gauge"],
+            }
+        }
+        req = {"tick": _make_tick(), "event": {"kind": "incoming", "text": "How are you holding up?"}}
+
+        # Clean plain speech passes
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(req, "Tired, honestly. My shoulders ache a bit.", card)
+        )
+        # Single borderline word in ordinary English passes
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(req, "Give me a second to process that.", card)
+        )
+        # Allowed carve-out passes
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(req, "The pressure gauge on the boiler stuck again.", card)
+        )
+        # High-precision systems jargon rejected
+        issue = golem_voice.voice_consistency_violation(
+            req, "My bandwidth is low and I need to calibrate my parameters.", card
+        )
+        self.assertIsNotNone(issue)
+        self.assertEqual(issue["code"], "technical_dialect_bleed")
+
+        # Clustered borderline technical terms (>= 2) rejected
+        issue = golem_voice.voice_consistency_violation(
+            req, "My internal system is hitting a threshold and I cannot process the signal.", card
+        )
+        self.assertIsNotNone(issue)
+        self.assertEqual(issue["code"], "technical_dialect_bleed")
+
+        # Clinical drift rejected
+        issue = golem_voice.voice_consistency_violation(
+            req, "My nervous system is in dysregulation right now.", card
+        )
+        self.assertIsNotNone(issue)
+        self.assertEqual(issue["code"], "technical_dialect_bleed")
+
+        # Spec/report colon labels and markdown formatting rejected
+        issue = golem_voice.voice_consistency_violation(req, "Status: tired and hungry.", card)
+        self.assertEqual(issue["code"], "technical_dialect_bleed")
+        issue = golem_voice.voice_consistency_violation(req, "- First point\n- Second point", card)
+        self.assertEqual(issue["code"], "formatting_leak")
+
+    def test_user_introduced_technical_word_does_not_false_positive(self):
+        card = {"voice": {"register": "plain"}}
+        req = {
+            "tick": _make_tick(),
+            "event": {"kind": "incoming", "text": "Did you check the server latency?"},
+        }
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(
+                req, "I don't even know what latency means, the page just froze.", card
+            )
+        )
+
+    def test_golem_telemetry_bleed_rejected_even_on_technical_card(self):
+        card = {"voice": {"register": "technical"}}
+        req = {"tick": _make_tick(), "event": {"kind": "incoming", "text": "How do you feel?"}}
+        issue = golem_voice.voice_consistency_violation(
+            req, "My ocular fatigue and cortisol are high today.", card
+        )
+        self.assertIsNotNone(issue)
+        self.assertEqual(issue["code"], "off_page_matrix")
+
+    def test_card_openers_phrases_contractions_and_reactive_overflow(self):
+        card = {
+            "voice": {
+                "register": "formal",
+                "forbidden_openers": ["Of course."],
+                "forbidden_phrases": ["my bad"],
+                "contractions": "never",
+                "max_words_reactive": 20,
+            }
+        }
+        req = {"tick": _make_tick(), "event": {"kind": "incoming", "text": "Ready?"}}
+        self.assertEqual(
+            golem_voice.voice_consistency_violation(req, "Of course. Let us go.", card)["code"],
+            "voice_forbidden_opener",
+        )
+        self.assertEqual(
+            golem_voice.voice_consistency_violation(req, "Sorry, my bad entirely.", card)["code"],
+            "voice_forbidden_phrase",
+        )
+        self.assertEqual(
+            golem_voice.voice_consistency_violation(req, "I can't agree to that.", card)["code"],
+            "voice_contractions",
+        )
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(req, "I cannot agree to that.", card)
+        )
+
+        reactive_req = {
+            "tick": _make_tick(stress=80, arousal=80, regime="reactive", involuntary="brace"),
+            "event": {"kind": "incoming", "text": "Drop it."},
+        }
+        long_speech = " ".join(["word"] * 25)
+        self.assertEqual(
+            golem_voice.voice_consistency_violation(reactive_req, long_speech, card)["code"],
+            "reactive_speech_overflow",
+        )
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(reactive_req, "Back off. Now.", card)
+        )
+
+    def test_voc03_clinical_drift_blocked_under_stress_on_legacy_card(self):
+        stressed_req = {
+            "tick": _make_tick(stress=50, arousal=45),
+            "event": {"kind": "incoming", "text": "Why are you shaking?"},
+        }
+        issue = golem_voice.voice_consistency_violation(
+            stressed_req, "My nervous system is just showing hypervigilance.", card={}
+        )
+        self.assertIsNotNone(issue)
+        self.assertEqual(issue["code"], "technical_dialect_bleed")
+
+    def test_analyze_voice_drift_flags_register_creep_nominalizations_tics_and_questions(self):
+        card = {
+            "voice": {
+                "register": "plain",
+                "conversational_stance": "direct",
+                "signature_tics": ["Look,"],
+                "contractions": "prefer",
+                "cadence": {"typical_words": [4, 15]},
+            }
+        }
+        events = [
+            {"event": {"text": "Hey"}, "decision": {"reply": "Look, I need to check the baseline before we start anything else right now, do you agree with that plan?"}},
+            {"event": {"text": "Sure"}, "decision": {"reply": "Look, the prioritization and implementation of this configuration needs stabilization and optimization before we even start talking about moving forward with anyone else tonight, do you not think so?"}},
+            {"event": {"text": "Okay"}, "decision": {"reply": "I will review the capacity and alignment across every department and make sure everything is lined up properly before tomorrow morning, does that work for you?"}},
+        ]
+        drift = golem_voice.analyze_voice_drift(events, card)
+        self.assertIn("abstract_register_drift", drift)
+        self.assertIn("register_creep", drift)
+        self.assertIn("question_ending_habit", drift)
+        self.assertIn("tic_saturation", drift)
+        self.assertIn("length_drift", drift)
+        self.assertIn("stiff_contraction_drift", drift)
+
+        clean_events = [
+            {"event": {"text": "Hey"}, "decision": {"reply": "Coffee's on the stove."}},
+            {"event": {"text": "Thanks"}, "decision": {"reply": "Don't burn your tongue, I just poured it."}},
+            {"event": {"text": "How'd you sleep?"}, "decision": {"reply": "Not great. Rain woke me up."}},
+        ]
+        self.assertEqual(golem_voice.analyze_voice_drift(clean_events, card), {})
+
+
+class TestVoiceLoopIntegration(unittest.TestCase):
+    def test_loop_enforces_plain_speech_projects_voice_guidance_and_keeps_prefix_stable(self):
+        with TemporaryDirectory() as tmp:
+            db = Path(tmp) / "mara.sqlite3"
+            card = Path(tmp) / "card.yaml"
+            card.write_text(PLAIN_CARD, encoding="utf-8")
+            start = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+            golem_loop.initialize_character(db, card, history_at=start.isoformat())
+
+            seen_splits = []
+
+            # Turn 1: Technical dialect reply is rejected and event remains pending
+            def bad_decide(split):
+                seen_splits.append(split)
+                eid = split["dynamic_turn"]["event"]["id"]
+                return {
+                    "body_check": BODY_OK,
+                    "id": eid,
+                    "reply": "My cognitive bandwidth is below threshold; I need to calibrate my protocol.",
+                }
+
+            with self.assertRaisesRegex(ValueError, "technical_dialect_bleed"):
+                golem_loop.wake_character(
+                    db, bad_decide, split_cache=True,
+                    event={
+                        "id": "t1", "kind": "incoming",
+                        "at": (start + timedelta(minutes=5)).isoformat(),
+                        "relationship_target": "Elena",
+                        "text": "You look beat. Want tea?",
+                    },
+                )
+
+            # Verify teaching + projection in prepared split
+            split1 = seen_splits[0]
+            self.assertIn("voice_contract", split1["static_prefix"])
+            self.assertEqual(split1["static_prefix"]["voice_contract"]["register"], "plain")
+            vg = split1["dynamic_turn"]["voice_guidance"]
+            self.assertEqual(vg["active_mode"], "baseline")
+            self.assertEqual(vg["target_shift"], {"Elena": "Drops pleasantries; blunt two-beat replies."})
+            self.assertIn("technical/clinical dialect bleed", split1["dynamic_turn"]["reply_guidance"]["stance"])
+
+            # Adopting a technical dialect is rejected on a plain card
+            with self.assertRaisesRegex(ValueError, "conflicts with card voice.register"):
+                golem_loop.wake_character(
+                    db,
+                    lambda s: {"body_check": BODY_OK, "id": "t1", "reply": "Tea sounds good.", "dialect": "technical clinical report"},
+                    split_cache=True,
+                )
+
+            # Plain speech reply resolves cleanly
+            res = golem_loop.wake_character(
+                db,
+                lambda s: {"body_check": BODY_OK, "id": "t1", "reply": "Yeah. Put the kettle on."},
+                split_cache=True,
+            )
+            self.assertTrue(res["events"][0]["resolved"])
+
+            # Turn 2 with headache + different timestamp keeps static_prefix hash identical
+            # and emits somatic speech cue for headache
+            turn2_splits = []
+            res2 = golem_loop.wake_character(
+                db,
+                lambda s: (turn2_splits.append(s) or {"body_check": BODY_OK, "id": "t2", "reply": "Too loud. Keep it short."}),
+                split_cache=True,
+                event={
+                    "id": "t2", "kind": "incoming",
+                    "at": (start + timedelta(minutes=15)).isoformat(),
+                    "text": "Here's the whole schedule for tomorrow.",
+                    "stimulus": {"headache": 65, "social_comfort": 35},
+                },
+            )
+            self.assertTrue(res2["events"][0]["resolved"])
+            self.assertEqual(split1["prefix_hash"], turn2_splits[0]["prefix_hash"])
+            self.assertIn("Headache", turn2_splits[0]["dynamic_turn"]["voice_guidance"]["somatic_speech_cue"])
+            self.assertIn("Non-sexual comfort", turn2_splits[0]["dynamic_turn"]["expression_guidance"])
+            self.assertIn("headache is physical load", turn2_splits[0]["dynamic_turn"]["expression_guidance"])
+
+            # Status exposes voice_drift_stats
+            status = golem_loop.execute(db, type("Args", (), {"command": "status"})())
+            self.assertEqual(status["voice_drift_stats"]["reply_turns"], 2)
+
+
+class TestCardAwareLinter(unittest.TestCase):
+    def test_linter_cli_flags_card_register_and_opener_violations(self):
+        with TemporaryDirectory() as tmp:
+            card_path = Path(tmp) / "mara.yaml"
+            card_path.write_text(PLAIN_CARD, encoding="utf-8")
+            bad_prose = Path(tmp) / "scene.md"
+            bad_prose.write_text(
+                '"Of course. My bandwidth is low and I need to optimize the protocol."\n',
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "Framework" / "linter.py"),
+                    str(bad_prose),
+                    "--card", str(card_path),
+                    "--only-critical",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 1)
+            payload = json.loads(proc.stdout)
+            self.assertTrue(payload["has_critical_leaks"])
+            findings = payload["results"][str(bad_prose.resolve())]
+            categories = {f["category"] for f in findings}
+            self.assertIn("Card Forbidden Opener", categories)
+            self.assertIn("Technical/Clinical Register Bleed", categories)
+
+            clean_prose = Path(tmp) / "clean.md"
+            clean_prose.write_text('"Put the kettle on. My head is pounding."\n', encoding="utf-8")
+            self.assertEqual(audit_file(str(clean_prose), card={"voice": {"register": "plain"}}), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

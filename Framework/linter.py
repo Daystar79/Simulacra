@@ -19,6 +19,13 @@ except ImportError:  # pragma: no cover
     yaml = None  # type: ignore[assignment]
 
 RULES_INDEX_PATH = Path(__file__).resolve().parent / "rules_index.yaml"
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
+if _SCRIPTS_DIR.is_dir() and str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+try:
+    import golem_voice  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover
+    golem_voice = None  # type: ignore[assignment]
 
 
 def _load_rules_index(path: Path = RULES_INDEX_PATH) -> Dict[str, Any]:
@@ -128,7 +135,22 @@ BANNED_PHRASES_PATTERNS: List[Tuple[re.Pattern, str, str]] = [
 # Continuous action separators rule
 ACTION_SEPARATORS = re.compile(r"^---$")
 
-def audit_file(filepath: str) -> List[Dict[str, Any]]:
+def _load_card(card_path: str, slug: Optional[str] = None) -> Dict[str, Any]:
+    if yaml is None:
+        raise RuntimeError("PyYAML is required for --card auditing.")
+    raw = yaml.safe_load(Path(card_path).read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError("Character card must be a YAML mapping")
+    if isinstance(raw.get("characters"), dict):
+        cards = raw["characters"]
+        key = slug or next(iter(cards), None)
+        if key not in cards or not isinstance(cards[key], dict):
+            raise ValueError(f"Slug '{key}' not found in card pack")
+        return cards[key]
+    return raw
+
+
+def audit_file(filepath: str, card: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """Audits a single file and returns a list of findings."""
     findings: List[Dict[str, Any]] = []
     
@@ -222,7 +244,14 @@ def audit_file(filepath: str) -> List[Dict[str, Any]]:
             "match": "---",
             "message": f"Found {actual_hr_count} horizontal rules. Rules must never separate continuous real-time action (use standard paragraph breaks instead)."
         })
-        
+
+    if card is not None and golem_voice is not None:
+        body_start = frontmatter_end_line if (has_frontmatter and frontmatter_end_line != -1) else 0
+        body_text = "".join(lines[body_start:])
+        for vf in golem_voice.audit_text_with_card(body_text, card):
+            vf["line"] = vf["line"] + body_start
+            findings.append(vf)
+
     return findings
 
 DOC_FILES = {
@@ -267,14 +296,14 @@ def iter_target_files(path: str, extensions: Optional[List[str]] = None):
                 yield os.path.join(root, file)
 
 
-def audit_directory(path: str, extensions: Optional[List[str]] = None) -> Tuple[Dict[str, List[Dict[str, Any]]], int]:
+def audit_directory(path: str, extensions: Optional[List[str]] = None, card: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, List[Dict[str, Any]]], int]:
     """Recursively audits a directory for matching file extensions.
     Returns a tuple: (results_dict, audited_count)"""
     results: Dict[str, List[Dict[str, Any]]] = {}
     audited_count: int = 0
     for filepath in iter_target_files(path, extensions):
         audited_count += 1
-        findings = audit_file(filepath)
+        findings = audit_file(filepath, card=card)
         if findings:
             results[filepath] = findings
     return results, audited_count
@@ -286,9 +315,19 @@ def main():
     parser.add_argument("--ext", help="File extensions to scan (comma-separated, default: .md,.txt)", default=".md,.txt")
     parser.add_argument("--only-critical", action="store_true", help="Report only critical system leaks")
     parser.add_argument("--broadcast", action="store_true", help="Also check broadcast skit constraints (banned openers, clinical drill leaks)")
+    parser.add_argument("--card", help="Optional character card YAML for per-character voice and register enforcement", default=None)
+    parser.add_argument("--slug", help="Optional character slug when --card points to a multi-character pack", default=None)
     parser.add_argument("--json", action="store_true", help="Output results in JSON format")
 
     args = parser.parse_args()
+
+    card_data: Optional[Dict[str, Any]] = None
+    if args.card:
+        try:
+            card_data = _load_card(args.card, args.slug)
+        except Exception as exc:
+            print(f"Error: Could not load character card: {exc}", file=sys.stderr)
+            sys.exit(1)
 
     target_path = os.path.abspath(args.target)
     if not os.path.exists(target_path):
@@ -303,11 +342,11 @@ def main():
     files_with_findings = 0
 
     if os.path.isdir(target_path):
-        results, audited_count = audit_directory(target_path, extensions)
+        results, audited_count = audit_directory(target_path, extensions, card=card_data)
         file_count = audited_count
     else:
         file_count = 1
-        findings = audit_file(target_path)
+        findings = audit_file(target_path, card=card_data)
         results = {target_path: findings} if findings else {}
 
     if args.broadcast:
@@ -325,16 +364,17 @@ def main():
                         if m_bc:
                             results.setdefault(fp, []).append({"line": idx_bc, "type": "Broadcast Constraint", "category": cat, "match": m_bc.group(0), "message": msg})
 
+    critical_types = ("System Leak", "Broadcast Constraint", "Voice Violation")
     filtered_results: Dict[str, List[Dict[str, Any]]] = {}
     for filepath, findings in results.items():
         if args.only_critical:
-            f_list = [f for f in findings if f.get("type") in ("System Leak", "Broadcast Constraint")]
+            f_list = [f for f in findings if f.get("type") in critical_types]
         else:
             f_list = findings
         if f_list:
             filtered_results[filepath] = f_list
             total_findings += len(f_list)
-            if any(f.get("type") in ("System Leak", "Broadcast Constraint") for f in f_list):
+            if any(f.get("type") in critical_types for f in f_list):
                 has_critical = True
 
     files_with_findings = len(filtered_results)

@@ -306,6 +306,7 @@ def execute(db, args):
                 "operator_flags": operator_flags(connection),
                 "need_deferrals": config.get("need_deferrals", []),
                 "body_check_stats": config.get("body_check_stats", {}),
+                "voice_drift_stats": config.get("voice_drift_stats", {}),
                 "recent": recent_events(connection)}
 
 

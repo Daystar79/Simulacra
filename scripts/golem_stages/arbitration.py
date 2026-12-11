@@ -1,7 +1,7 @@
 """Applies subconscious bias, social mask strain, and drive
 priority arbitration with the time-based tiebreakers.
 
-Stage functions operate on the shared per-tick context `t` (a SimpleNamespace
+Stage functions operate on the shared per-tick context `t` (a TickContext
 created fresh by golem.run_golem each call) and follow the original
 run_golem stage order exactly.
 """
@@ -68,18 +68,18 @@ def stage_arbitration(t):
 
     t.drives.sort(key=lambda d: d["salience"], reverse=True)
     if len(t.drives) > 1 and abs(t.drives[0]["salience"] - t.drives[1]["salience"]) <= 5:
-        t.c0, t.c1 = t.drives[0]["circuit"], t.drives[1]["circuit"]
-        if t.c0 != t.c1:
-            if t.time_pressure == "split_second" and t.c1 == "body":
+        c0, c1 = t.drives[0]["circuit"], t.drives[1]["circuit"]
+        if c0 != c1:
+            if t.time_pressure == "split_second" and c1 == "body":
                 t.drives[0], t.drives[1] = t.drives[1], t.drives[0]
                 t.rules.append("TIME_TIEBREAKER:SPLIT_SECOND->BODY")
-            elif t.time_pressure == "deliberate" and t.c1 == "mind":
+            elif t.time_pressure == "deliberate" and c1 == "mind":
                 t.drives[0], t.drives[1] = t.drives[1], t.drives[0]
                 t.rules.append("TIME_TIEBREAKER:DELIBERATE->MIND")
 
     # Strip internal circuit tag before schema validation
-    for t.d in t.drives:
-        t.d.pop("circuit", None)
+    for drive in t.drives:
+        drive.pop("circuit", None)
 
     t.winning_drive = t.drives[0]["drive_name"]
     t.salience_score = t.drives[0]["salience"]

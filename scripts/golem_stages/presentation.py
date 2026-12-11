@@ -1,7 +1,7 @@
 """Builds body signal mapping, narrative feels, visceral truth,
 and the schema-validated psychosomatic snapshot.
 
-Stage functions operate on the shared per-tick context `t` (a SimpleNamespace
+Stage functions operate on the shared per-tick context `t` (a TickContext
 created fresh by golem.run_golem each call) and follow the original
 run_golem stage order exactly.
 """
@@ -20,6 +20,13 @@ from golem_time import sleep_stage
 from golem_somatic import arousal_sensations, body_cues, somatic_map, tactile_sensations, thermal_sensations
 
 
+
+
+def _label(value):
+    """Card bias/gift fields may be plain text or a mapping with a name."""
+    if isinstance(value, dict):
+        return str(value.get("name") or value)
+    return value if isinstance(value, str) else str(value)
 
 
 def stage_presentation(t):
@@ -57,7 +64,7 @@ def stage_presentation(t):
         *thermal_sensations(t.body_temperature),
         *tactile_sensations(t.tactile_contact),
         *arousal_sensations(t.arousal, t.sexual_arousal, t.state.get("arousal_regions", ())),
-    ))
+    ), t.stimulus_warnings)
     t.somatic_cues, t.zones = body_cues(
         t.mapped_body, t.recent_cues, t.state.get("excluded_cues", ()), t.stimulus.get("somatic_map", {})
     )
@@ -162,7 +169,7 @@ def stage_presentation(t):
         },
         "affective_state": {
             "initiative": clamp(t.pursuit - t.exhaustion * 0.25),
-            "release_state": {t.key: clamp(t.value) for t.key, t.value in t.release.items()},
+            "release_state": {key: clamp(value) for key, value in t.release.items()},
             "emotions": t.emotions,
             "primary_emotion": t.primary_emotion,
             "secondary_emotion": t.secondary_emotion,
@@ -170,8 +177,8 @@ def stage_presentation(t):
             "impulse": t.impulse,
         },
         "subconscious_bias": {
-            "active_wound": t.state["cognitive_bias"],
-            "active_gift": t.state["cognitive_gift"],
+            "active_wound": _label(t.state["cognitive_bias"]),
+            "active_gift": _label(t.state["cognitive_gift"]),
             "bias_state": t.bias_state,
             "perceptual_warp": f"Filters stimulus through {t.state['active_focus']} ({t.bias_state}).",
             "subconscious_visceral_truth": t.state.get("subconscious_visceral_truth") or t.visceral_truth,

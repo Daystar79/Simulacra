@@ -15,7 +15,6 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
@@ -51,6 +50,7 @@ from golem_somatic import (  # noqa: E402
     REGION_ZONE, SOMATIC_ZONES, ZONE_MAP, arousal_sensations,
     parse_realm_num, somatic_map,
 )
+from golem_stages.context import TickContext  # noqa: E402
 from golem_stages.intake import stage_intake  # noqa: E402
 from golem_stages.maintenance import stage_maintenance  # noqa: E402
 from golem_stages.autonomic import stage_autonomic  # noqa: E402
@@ -67,7 +67,7 @@ def run_golem(
     history: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Orchestrate a deterministic tick. Older hosts may still pass realm_data."""
-    t = SimpleNamespace(state=state, stimulus=stimulus, history={} if history is None else history)
+    t = TickContext(state=state, stimulus=stimulus, history={} if history is None else history)
     stage_intake(t)
     stage_maintenance(t)
     stage_autonomic(t)
@@ -102,6 +102,7 @@ def finalize_tick(t):
         "psychosomatic_snapshot": t.snapshot,
         "golem_meta": {
             "triggered_rules": t.rules,
+            "stimulus_warnings": t.stimulus_warnings,
             "emitted_cues": t.somatic_cues,
             "pressure_tier": t.pressure_tier,
             "time_pressure": t.time_pressure,

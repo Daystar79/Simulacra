@@ -87,23 +87,40 @@ def thermal_sensations(body_temperature):
         yield "skin", "chill", clamp(-delta)
 
 
-def somatic_map(stimulus, body_signals):
-    """Merge inferred and scene-local sensations without losing coexisting sensations."""
+def somatic_map(stimulus, body_signals, warnings=None):
+    """Merge inferred and scene-local sensations without losing coexisting sensations.
+
+    Malformed scene observations are dropped with a recorded warning instead
+    of failing the whole tick; pass a list as `warnings` to collect them.
+    """
     regions = {}
     for region, sensation, intensity in body_signals:
         if intensity:
             regions.setdefault(region, {})[sensation] = intensity
     observations = stimulus.get("somatic_map", {})
     if not isinstance(observations, dict):
-        raise ValueError("somatic_map must map body regions to sensations")
+        if warnings is not None:
+            warnings.append("somatic_map ignored: must map body regions to sensations")
+            observations = {}
+        else:
+            raise ValueError("somatic_map must map body regions to sensations")
     for location, sensations in observations.items():
         region = re.sub(r"^(left|right)_", "", location) if isinstance(location, str) else ""
         if region not in REGION_ZONE and location not in ("skin", "whole_body"):
+            if warnings is not None:
+                warnings.append(f"Unknown somatic region ignored: {location}")
+                continue
             raise ValueError(f"Unknown somatic region: {location}")
         if not isinstance(sensations, dict):
+            if warnings is not None:
+                warnings.append(f"somatic_map.{location} ignored: must map sensation names to intensities")
+                continue
             raise ValueError("Each somatic region must map sensation names to intensities")
         for name, value in sensations.items():
             if not isinstance(name, str) or not name.strip() or type(value) is not int or not 0 <= value <= 100:
+                if warnings is not None:
+                    warnings.append(f"somatic_map.{location}.{name} ignored: needs a name and integer intensity from 0 to 100")
+                    continue
                 raise ValueError("A sensation requires a name and integer intensity from 0 to 100")
             if value:
                 regions.setdefault(location, {})[name] = value

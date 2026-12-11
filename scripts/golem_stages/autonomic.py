@@ -1,7 +1,7 @@
 """Computes the autonomic and polyvagal core: realm hits, loads,
 activation, stress, cortisol dynamics, and the dual-circuit regime.
 
-Stage functions operate on the shared per-tick context `t` (a SimpleNamespace
+Stage functions operate on the shared per-tick context `t` (a TickContext
 created fresh by golem.run_golem each call) and follow the original
 run_golem stage order exactly.
 """
@@ -23,11 +23,11 @@ from golem_physiology import ACTIVATION_RECOVERY_MINUTES, clamp
 def stage_autonomic(t):
     # 1. Autonomic & Polyvagal calculation (CognitivePipeline §4.1)
     t.latent_hit_bonus = 0
-    for t.rk, t.weight in t.state["latent_weights"].items():
-        t.clean_rk = str(t.rk).replace("Realm_", "")
-        if t.clean_rk in t.realm_hits:
-            t.latent_hit_bonus += int(t.realm_hits[t.clean_rk] * (t.weight / 100.0))
-            t.rules.append(f"LATENT_REALM_HIT:{t.clean_rk}")
+    for rk, weight in t.state["latent_weights"].items():
+        clean_rk = str(rk).replace("Realm_", "")
+        if clean_rk in t.realm_hits:
+            t.latent_hit_bonus += int(t.realm_hits[clean_rk] * (weight / 100.0))
+            t.rules.append(f"LATENT_REALM_HIT:{clean_rk}")
 
     # Somatic discomfort enters stress only as physical load, weighted by the
     # same pain tolerance; it is never routed through emotional distress.

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Validate a psychosomatic state JSON against Framework/Schemas/psychosomatic_state.json.
 
-Uses the stdlib only (no jsonschema dependency). Checks required keys, basic types,
-and 0–100 integer ranges for known autonomic/relational scales.
+Uses the stdlib only (no jsonschema dependency). The schema file is the
+single source of truth: validate() is a small generic interpreter for the
+JSON Schema keywords the framework schema uses (type, enum, required,
+properties, additionalProperties, items, minItems, minimum, maximum, anyOf).
 """
 
 from __future__ import annotations
@@ -17,203 +19,80 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SCHEMA = ROOT / "Framework" / "Schemas" / "psychosomatic_state.json"
 EXAMPLE = ROOT / "Framework" / "Schemas" / "examples" / "psychosomatic_state.example.json"
 
-SCALE_PATHS = [
-    ("autonomic_state", "arousal"),
-    ("autonomic_state", "stress"),
-    ("autonomic_state", "fatigue"),
-    ("autonomic_state", "pain"),
-    ("affective_state", "emotional_intensity"),
-    ("priority_arbitration", "salience_score"),
-]
-
 
 def load_json(path: Path) -> Any:
     with path.open(encoding="utf-8") as f:
         return json.load(f)
 
 
-def require_keys(obj: dict, keys: list[str], path: str, errors: list[str]) -> None:
-    for k in keys:
-        if k not in obj:
-            errors.append(f"{path}: missing required key '{k}'")
+_JSON_TYPES = {
+    "object": lambda v: isinstance(v, dict),
+    "array": lambda v: isinstance(v, list),
+    "string": lambda v: isinstance(v, str),
+    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+    "boolean": lambda v: isinstance(v, bool),
+    "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+}
 
 
-def check_scale(value: Any, path: str, errors: list[str]) -> None:
-    if not isinstance(value, int) or isinstance(value, bool):
-        errors.append(f"{path}: expected integer 0–100, got {type(value).__name__}")
+def _check(node: Any, schema: dict, path: str, errors: list[str]) -> None:
+    label = path or "$"
+
+    if "anyOf" in schema and not any(not _probe(node, alt) for alt in schema["anyOf"]):
+        errors.append(f"{label}: does not match any allowed alternative")
+
+    expected = schema.get("type")
+    if expected is not None and expected in _JSON_TYPES and not _JSON_TYPES[expected](node):
+        errors.append(f"{label}: expected {expected}, got {type(node).__name__}")
         return
-    if value < 0 or value > 100:
-        errors.append(f"{path}: {value} out of range 0–100")
+
+    if "enum" in schema and node not in schema["enum"]:
+        errors.append(f"{label}: invalid value {node!r}")
+
+    if isinstance(node, (int, float)) and not isinstance(node, bool):
+        lo, hi = schema.get("minimum"), schema.get("maximum")
+        if (lo is not None and node < lo) or (hi is not None and node > hi):
+            if lo == 0 and hi == 100:
+                errors.append(f"{label}: {node} out of range 0–100")
+            else:
+                errors.append(f"{label}: {node} out of range {lo}–{hi}")
+
+    if isinstance(node, dict):
+        for key in schema.get("required", []):
+            if key not in node:
+                errors.append(f"{label}: missing required key '{key}'")
+        properties = schema.get("properties", {})
+        for key, sub in properties.items():
+            if key in node:
+                _check(node[key], sub, f"{path}.{key}" if path else key, errors)
+        extra = schema.get("additionalProperties", True)
+        for key, value in node.items():
+            if key in properties:
+                continue
+            if extra is False:
+                errors.append(f"{label}: unexpected key '{key}'")
+            elif isinstance(extra, dict):
+                _check(value, extra, f"{path}.{key}" if path else key, errors)
+
+    if isinstance(node, list):
+        items = schema.get("items")
+        if isinstance(items, dict):
+            for index, element in enumerate(node):
+                _check(element, items, f"{label}[{index}]", errors)
+        min_items = schema.get("minItems")
+        if min_items is not None and len(node) < min_items:
+            errors.append(f"{label}: requires at least {min_items} items (got {len(node)})")
+
+
+def _probe(node: Any, schema: dict) -> list[str]:
+    errors: list[str] = []
+    _check(node, schema, "", errors)
+    return errors
 
 
 def validate(state: dict, schema: dict) -> list[str]:
     errors: list[str] = []
-    top_required = schema.get("required", [])
-    require_keys(state, top_required, "$", errors)
-
-    props = schema.get("properties", {})
-
-    # autonomic
-    auto = state.get("autonomic_state")
-    if isinstance(auto, dict):
-        auto_schema = props["autonomic_state"]
-        require_keys(auto, auto_schema.get("required", []), "autonomic_state", errors)
-        pain_options = auto_schema.get("anyOf", [])
-        if pain_options and not any(all(key in auto for key in option["required"]) for option in pain_options):
-            errors.append("autonomic_state: expected physical pain, emotional distress, and both tolerances, or legacy pain")
-        for key, field_schema in auto_schema["properties"].items():
-            choices = field_schema.get("enum", [])
-            if key in auto and choices and auto[key] not in choices:
-                errors.append(f"autonomic_state.{key}: invalid value {auto[key]!r}")
-            if field_schema.get("type") == "integer" and key in auto:
-                check_scale(auto[key], f"autonomic_state.{key}", errors)
-            if field_schema.get("type") == "boolean" and key in auto and not isinstance(auto[key], bool):
-                errors.append(f"autonomic_state.{key}: expected boolean")
-        for key in ("endocrine_state", "somatic_telemetry"):
-            if key not in auto:
-                continue
-            group = auto[key]
-            fields = auto_schema["properties"][key]["required"]
-            if not isinstance(group, dict) or set(group) != set(fields):
-                errors.append(f"autonomic_state.{key}: expected fields {fields}")
-                continue
-            for field, value in group.items():
-                check_scale(value, f"autonomic_state.{key}.{field}", errors)
-        if "somatic_map" in auto:
-            regions = auto["somatic_map"]
-            if not isinstance(regions, dict):
-                errors.append("autonomic_state.somatic_map: expected object")
-            else:
-                for region, sensations in regions.items():
-                    path = f"autonomic_state.somatic_map.{region}"
-                    if not isinstance(sensations, dict):
-                        errors.append(f"{path}: expected object")
-                        continue
-                    for sensation, score in sensations.items():
-                        check_scale(score, f"{path}.{sensation}", errors)
-        if "primary_somatic_zones" in auto:
-            zones = auto["primary_somatic_zones"]
-            allowed_zones = props["autonomic_state"]["properties"]["primary_somatic_zones"]["items"].get("enum", [])
-            if not isinstance(zones, list):
-                errors.append("autonomic_state.primary_somatic_zones: expected array")
-            else:
-                if len(zones) < 2:
-                    errors.append(f"autonomic_state.primary_somatic_zones: requires at least 2 body zones (got {len(zones)}) for multi-zone cascade")
-                for z in zones:
-                    if allowed_zones and z not in allowed_zones:
-                        errors.append(f"autonomic_state.primary_somatic_zones: unknown zone {z!r}")
-    elif "autonomic_state" in state:
-        errors.append("autonomic_state: expected object")
-
-    # affective
-    aff = state.get("affective_state")
-    if isinstance(aff, dict):
-        require_keys(aff, props["affective_state"].get("required", []), "affective_state", errors)
-        if "emotional_intensity" in aff:
-            check_scale(aff["emotional_intensity"], "affective_state.emotional_intensity", errors)
-    elif "affective_state" in state:
-        errors.append("affective_state: expected object")
-
-    # bias & inner split
-    bias = state.get("subconscious_bias")
-    if isinstance(bias, dict):
-        require_keys(bias, props["subconscious_bias"].get("required", []), "subconscious_bias", errors)
-        allowed_bias = props["subconscious_bias"]["properties"]["bias_state"].get("enum", [])
-        if "bias_state" in bias and allowed_bias and bias["bias_state"] not in allowed_bias:
-            errors.append(f"subconscious_bias.bias_state: invalid value {bias['bias_state']!r}")
-        if "defense_posture" in bias:
-            allowed_postures = props["subconscious_bias"]["properties"]["defense_posture"].get("enum", [])
-            if allowed_postures and bias["defense_posture"] not in allowed_postures:
-                errors.append(f"subconscious_bias.defense_posture: invalid value {bias['defense_posture']!r}")
-    elif "subconscious_bias" in state:
-        errors.append("subconscious_bias: expected object")
-
-    # social mask
-    mask = state.get("social_mask")
-    if isinstance(mask, dict):
-        require_keys(mask, props.get("social_mask", {}).get("required", []), "social_mask", errors)
-        if "mask_strain" in mask:
-            check_scale(mask["mask_strain"], "social_mask.mask_strain", errors)
-        if "mask_fracture" in mask and not isinstance(mask["mask_fracture"], bool):
-            errors.append("social_mask.mask_fracture: expected boolean")
-        if "facade_type" in mask and not isinstance(mask["facade_type"], str):
-            errors.append("social_mask.facade_type: expected string")
-    elif "social_mask" in state:
-        errors.append("social_mask: expected object")
-
-    # relational vectors
-    rel = state.get("relational_vectors")
-    if isinstance(rel, dict):
-        rel_props = props["relational_vectors"].get("additionalProperties", {}).get("properties", {})
-        rel_req = props["relational_vectors"].get("additionalProperties", {}).get("required", [])
-        for target, vec in rel.items():
-            if not isinstance(vec, dict):
-                errors.append(f"relational_vectors.{target}: expected object")
-                continue
-            require_keys(vec, rel_req, f"relational_vectors.{target}", errors)
-            for scale in (
-                "emotional_safety",
-                "attraction_physical",
-                "attraction_emotional",
-                "respect_competence",
-                "resentment_friction",
-            ):
-                if scale in vec:
-                    check_scale(vec[scale], f"relational_vectors.{target}.{scale}", errors)
-            if "status_dynamic" in vec and "status_dynamic" in rel_props:
-                allowed_stat = rel_props["status_dynamic"].get("enum", [])
-                if allowed_stat and vec["status_dynamic"] not in allowed_stat:
-                    errors.append(f"relational_vectors.{target}.status_dynamic: invalid value {vec['status_dynamic']!r}")
-            if "relational_momentum" in vec and "relational_momentum" in rel_props:
-                allowed_mom = rel_props["relational_momentum"].get("enum", [])
-                if allowed_mom and vec["relational_momentum"] not in allowed_mom:
-                    errors.append(f"relational_vectors.{target}.relational_momentum: invalid value {vec['relational_momentum']!r}")
-            if "perceived_reciprocity" in vec and isinstance(vec["perceived_reciprocity"], dict):
-                prec = vec["perceived_reciprocity"]
-                for pscale in ("perceived_liking", "perceived_threat"):
-                    if pscale in prec:
-                        check_scale(prec[pscale], f"relational_vectors.{target}.perceived_reciprocity.{pscale}", errors)
-    elif "relational_vectors" in state:
-        errors.append("relational_vectors: expected object")
-
-    # priority arbitration
-    pri = state.get("priority_arbitration")
-    if isinstance(pri, dict):
-        require_keys(pri, props["priority_arbitration"].get("required", []), "priority_arbitration", errors)
-        if "salience_score" in pri:
-            check_scale(pri["salience_score"], "priority_arbitration.salience_score", errors)
-        if "arbitration_status" in pri:
-            allowed_as = props["priority_arbitration"]["properties"]["arbitration_status"].get("enum", [])
-            if allowed_as and pri["arbitration_status"] not in allowed_as:
-                errors.append(f"priority_arbitration.arbitration_status: invalid value {pri['arbitration_status']!r}")
-        if "internal_friction" in pri:
-            check_scale(pri["internal_friction"], "priority_arbitration.internal_friction", errors)
-        if "competing_drives" in pri:
-            cdrives = pri["competing_drives"]
-            if not isinstance(cdrives, list):
-                errors.append("priority_arbitration.competing_drives: expected array")
-            else:
-                for idx, cd in enumerate(cdrives):
-                    if not isinstance(cd, dict):
-                        errors.append(f"priority_arbitration.competing_drives[{idx}]: expected object")
-                    else:
-                        if "salience" in cd:
-                            check_scale(cd["salience"], f"priority_arbitration.competing_drives[{idx}].salience", errors)
-                        if "drive_name" in cd and not isinstance(cd["drive_name"], str):
-                            errors.append(f"priority_arbitration.competing_drives[{idx}].drive_name: expected string")
-    elif "priority_arbitration" in state:
-        errors.append("priority_arbitration: expected object")
-
-    # output vector (optional but if present check channels)
-    out = state.get("output_vector")
-    if isinstance(out, dict):
-        require_keys(out, props.get("output_vector", {}).get("required", []), "output_vector", errors)
-        for ch in ("feels", "thinks", "says", "does"):
-            if ch in out and not isinstance(out[ch], str):
-                errors.append(f"output_vector.{ch}: expected string")
-    elif "output_vector" in state:
-        errors.append("output_vector: expected object")
-
+    _check(state, schema, "", errors)
     return errors
 
 

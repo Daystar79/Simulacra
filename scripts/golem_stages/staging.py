@@ -1,6 +1,6 @@
 """Classify pressure and resolve the active focus for drive arbitration.
 
-Stage functions operate on the shared per-tick context `t` (a SimpleNamespace
+Stage functions operate on the shared per-tick context `t` (a TickContext
 created fresh by golem.run_golem each call) and follow the original
 run_golem stage order exactly.
 """

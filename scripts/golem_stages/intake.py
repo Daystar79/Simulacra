@@ -1,7 +1,7 @@
 """Validates the stimulus, advances appraisal decay and felt
 emotions, and recovers pain and emotional distress into t.
 
-Stage functions operate on the shared per-tick context `t` (a SimpleNamespace
+Stage functions operate on the shared per-tick context `t` (a TickContext
 created fresh by golem.run_golem each call) and follow the original
 run_golem stage order exactly.
 """
@@ -25,6 +25,7 @@ from golem_time import event_clock
 
 def stage_intake(t):
     t.rules: list[str] = []
+    t.stimulus_warnings: list[str] = []
     if t.history.get("character_id") not in (None, t.state["character_id"]):
         raise ValueError("Character ID mismatch in carried history")
     t.threat = clamp(t.stimulus.get("threat_level", 10))
@@ -42,8 +43,8 @@ def stage_intake(t):
     t.elapsed_minutes = t.elapsed_ms / 60_000
     t.appraisal = t.stimulus.get("appraisal", {})
     if not isinstance(t.appraisal, dict) or any(
-        t.key not in APPRAISAL_SIGNALS or type(t.value) is not int or not 0 <= t.value <= 100
-        for t.key, t.value in t.appraisal.items()
+        key not in APPRAISAL_SIGNALS or type(value) is not int or not 0 <= value <= 100
+        for key, value in t.appraisal.items()
     ):
         raise ValueError("Appraisal must map known signals to integer scores from 0 to 100")
     t.prior_appraisal_effects = t.history.get("appraisal_effects", {})
@@ -66,15 +67,15 @@ def stage_intake(t):
     t.updates = t.stimulus.get("emotions", {})
     if not isinstance(t.updates, dict):
         raise ValueError("emotions must map names to intensity scores")
-    for t.name, t.intensity in t.updates.items():
-        if not isinstance(t.name, str) or not t.name.strip() or t.name != t.name.strip():
+    for name, intensity in t.updates.items():
+        if not isinstance(name, str) or not name.strip() or name != name.strip():
             raise ValueError("emotion names must be nonempty text without surrounding whitespace")
-        if type(t.intensity) is not int or not 0 <= t.intensity <= 100:
+        if type(intensity) is not int or not 0 <= intensity <= 100:
             raise ValueError("emotion intensity must be an integer from 0 to 100")
-        if t.intensity:
-            t.felt[t.name] = t.intensity
+        if intensity:
+            t.felt[name] = intensity
         else:
-            t.felt.pop(t.name, None)
+            t.felt.pop(name, None)
     t.interest = t.appraisal_effects["interest"]
     t.attraction = t.appraisal_effects["attraction"]
     t.disgust = t.appraisal_effects["disgust"]
@@ -101,12 +102,10 @@ def stage_intake(t):
     t.emotional_distress = clamp(t.emotional_distress_level)
     # Localized somatic strain is body state first; it reaches stress only as
     # physical load in stage_autonomic, never as emotional distress.
-    for t.name in ("musculoskeletal_soreness", "ocular_fatigue", "headache"):
-        setattr(t, f"{t.name}_level", recover_distress(
-            t.history.get(t.name, 0),
-            0,
-            clamp(t.stimulus.get(t.name, 0)),
-            t.elapsed_minutes,
-            SOMATIC_DISCOMFORT_HALF_LIFE_MINUTES,
-        ))
-        setattr(t, t.name, clamp(getattr(t, f"{t.name}_level")))
+    for name in ("musculoskeletal_soreness", "ocular_fatigue", "headache"):
+        level = recover_distress(
+            t.history.get(name, 0), 0, clamp(t.stimulus.get(name, 0)),
+            t.elapsed_minutes, SOMATIC_DISCOMFORT_HALF_LIFE_MINUTES,
+        )
+        setattr(t, f"{name}_level", level)
+        setattr(t, name, clamp(level))

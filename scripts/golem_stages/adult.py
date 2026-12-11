@@ -1,7 +1,7 @@
 """Runs adult eligibility and the dual-control adult physiology, and
 reads the relational bond for the present target.
 
-Stage functions operate on the shared per-tick context `t` (a SimpleNamespace
+Stage functions operate on the shared per-tick context `t` (a TickContext
 created fresh by golem.run_golem each call) and follow the original
 run_golem stage order exactly.
 """
@@ -83,7 +83,7 @@ def stage_adult(t):
         t.sexual_response = t.excitation * (1 - t.inhibition / 100)
         t.sexual_arousal = clamp(t.sexual_response)
         t.lingering_arousal = (t.sexual_arousal > 0
-                             and all(t.residual > t.source for t.source in
+                             and all(t.residual > source for source in
                                      (t.cue_excitation, t.sleep_pulse, t.tactile_excitation,
                                       t.transfer_excitation))
                              and "sexual_arousal" not in t.stimulus and not t.new_attraction)

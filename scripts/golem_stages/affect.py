@@ -1,7 +1,7 @@
 """Builds the affective impulse, the release/pressure integration,
 salient emotions, and validated willingness/urge signals.
 
-Stage functions operate on the shared per-tick context `t` (a SimpleNamespace
+Stage functions operate on the shared per-tick context `t` (a TickContext
 created fresh by golem.run_golem each call) and follow the original
 run_golem stage order exactly.
 """
@@ -45,19 +45,19 @@ def stage_affect(t):
     # This changes its recovery curve without assigning a new feeling.
     t.alarm_half_life = APPRAISAL_HALF_LIFE_SECONDS * t.recovery_scale * (1 + max(0, t.cortisol - 15) / 100)
     t.alarm_remaining = 2 ** (-t.elapsed_ms / (1000 * t.alarm_half_life))
-    for t.key, t.value in t.release.items():
-        t.decay = t.alarm_remaining if t.key == "alarm" else t.remaining_appraisal
-        t.release[t.key] = min(100, max(t.value, t.prior_release.get(t.key, 0) * t.decay))
+    for key, value in t.release.items():
+        decay = t.alarm_remaining if key == "alarm" else t.remaining_appraisal
+        t.release[key] = min(100, max(value, t.prior_release.get(key, 0) * decay))
     t.emotional_pressures = {
         "fear": t.release["alarm"], "joy": t.release["reward"], "relief": t.release["settling"],
         "sadness": t.appraisal_effects["loss"], "anger": t.appraisal_effects["frustration"],
         "anticipation": t.appraisal_effects["anticipation"], "disgust": t.disgust,
     }
     t.emotional_pressures.update(interest=t.interest, unease=t.unease, uncertainty=t.uncertainty)
-    for t.name, t.intensity in t.felt.items():
-        t.emotional_pressures[t.name] = max(t.emotional_pressures.get(t.name, 0), t.intensity)
-    t.emotions = {t.name: clamp(t.value) for t.name, t.value in t.emotional_pressures.items() if clamp(t.value)}
-    t.salient = sorted((t.name for t.name in t.emotional_pressures if t.emotional_pressures[t.name] >= 40),
+    for name, intensity in t.felt.items():
+        t.emotional_pressures[name] = max(t.emotional_pressures.get(name, 0), intensity)
+    t.emotions = {name: clamp(value) for name, value in t.emotional_pressures.items() if clamp(value)}
+    t.salient = sorted((name for name in t.emotional_pressures if t.emotional_pressures[name] >= 40),
                      key=t.emotional_pressures.get, reverse=True)
     if t.salient:
         if t.cognitive_regime == "reactive":
@@ -68,9 +68,9 @@ def stage_affect(t):
                 t.secondary_emotion = t.salient[1]
         t.emotional_intensity = max(t.emotional_intensity, clamp(t.emotional_pressures[t.salient[0]]))
 
-    for t.key in ("willingness_to_pursue", "willingness_to_be_seen"):
-        if t.key in t.stimulus and (type(t.stimulus[t.key]) is not int or not 0 <= t.stimulus[t.key] <= 100):
-            raise ValueError(f"{t.key} must be an integer from 0 to 100")
+    for key in ("willingness_to_pursue", "willingness_to_be_seen"):
+        if key in t.stimulus and (type(t.stimulus[key]) is not int or not 0 <= t.stimulus[key] <= 100):
+            raise ValueError(f"{key} must be an integer from 0 to 100")
     t.pursuit = t.stimulus.get("willingness_to_pursue", max(t.interest, t.release["reward"], t.hunger * 0.5))
     t.urge = t.stimulus.get("urge")
     if t.urge is not None:

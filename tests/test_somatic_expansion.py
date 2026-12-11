@@ -31,9 +31,11 @@ class TestAnatomicalRegions(unittest.TestCase):
         self.assertEqual(mapped["skin"]["warmth"], 40)
         self.assertEqual(mapped["whole_body"]["tingling"], 30)
 
-    def test_plural_region_names_still_rejected(self):
-        with self.assertRaises(ValueError):
-            golem.run_golem(card(), {"elapsed_ms": 0, "somatic_map": {"hands": {"warmth": 50}}}, {}, {})
+    def test_plural_region_names_degrade_with_warning(self):
+        tick = golem.run_golem(card(), {"elapsed_ms": 0, "somatic_map": {"hands": {"warmth": 50}}}, {}, {})
+        mapped = tick["psychosomatic_snapshot"]["autonomic_state"]["somatic_map"]
+        self.assertNotIn("hands", mapped)
+        self.assertTrue(any("hands" in w for w in tick["golem_meta"]["stimulus_warnings"]))
 
     def test_tactile_contact_localizes_without_genital_response(self):
         tick = golem.run_golem(card(canon_adult=True, age=30, biological_sex="female"),
@@ -69,11 +71,12 @@ class TestThermalState(unittest.TestCase):
         self.assertLess(cooled["next_history"]["body_temperature"], temp)
         self.assertGreaterEqual(cooled["next_history"]["body_temperature"], 50)
 
-    def test_invalid_thermal_delta_rejected(self):
-        with self.assertRaises(ValueError):
-            golem.run_golem(card(), {"elapsed_ms": 0, "thermal_contact": 150}, {}, {})
-        with self.assertRaises(ValueError):
-            golem.run_golem(card(), {"elapsed_ms": 0, "thermal_contact": 1.5}, {}, {})
+    def test_invalid_thermal_delta_degrades_with_warning(self):
+        tick = golem.run_golem(card(), {"elapsed_ms": 0, "thermal_contact": 150}, {}, {})
+        self.assertEqual(tick["psychosomatic_snapshot"]["autonomic_state"]["body_temperature"], 50)
+        self.assertTrue(any("thermal_contact" in w for w in tick["golem_meta"]["stimulus_warnings"]))
+        tick = golem.run_golem(card(), {"elapsed_ms": 0, "thermal_contact": 1.5}, {}, {})
+        self.assertTrue(any("thermal_contact" in w for w in tick["golem_meta"]["stimulus_warnings"]))
 
 
 class TestPleasureSubchannels(unittest.TestCase):

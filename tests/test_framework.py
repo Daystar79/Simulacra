@@ -90,11 +90,11 @@ class TestPsychosomaticStateValidation(unittest.TestCase):
         state = json.loads(json.dumps(self.valid_state))
         state["autonomic_state"]["primary_somatic_zones"] = ["Z1_Cranial_Ocular"]
         errors = validate(state, self.schema)
-        self.assertTrue(any("requires at least 2 body zones" in e for e in errors))
+        self.assertTrue(any("requires at least 2 items" in e for e in errors))
 
         state["autonomic_state"]["primary_somatic_zones"] = ["Z1_Cranial_Ocular", "Unknown_Zone"]
         errors = validate(state, self.schema)
-        self.assertTrue(any("unknown zone 'Unknown_Zone'" in e for e in errors))
+        self.assertTrue(any("invalid value 'Unknown_Zone'" in e for e in errors))
 
     def test_defense_posture_and_bias_state(self):
         state = json.loads(json.dumps(self.valid_state))

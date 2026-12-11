@@ -2,7 +2,7 @@
 exposures, pleasure carryover, post-peak recovery state, fatigue,
 sleep debt, and exhaustion.
 
-Stage functions operate on the shared per-tick context `t` (a SimpleNamespace
+Stage functions operate on the shared per-tick context `t` (a TickContext
 created fresh by golem.run_golem each call) and follow the original
 run_golem stage order exactly.
 """
@@ -52,28 +52,30 @@ def stage_maintenance(t):
     t.exposure_state = {}
     t.exposure_feels = []
     t.exposure_load = 0.0
-    for t.factor, (t.label, t.half_life_seconds, t.stress_weight, t.immediate_onset) in EXPOSURE_RESPONSES.items():
-        t.exposure_key = f"{t.factor}_exposure"
-        t.discomfort_key = f"{t.factor}_discomfort"
-        t.exposure = clamp(t.stimulus.get(t.exposure_key, t.history.get(t.exposure_key, 0)))
-        t.previous = t.history.get(t.discomfort_key, 0)
-        t.remaining = 2 ** (-t.elapsed_ms / (1_000 * t.half_life_seconds))
-        t.level = t.exposure + (t.previous - t.exposure) * t.remaining
-        if t.immediate_onset:
-            t.level = max(t.exposure, t.level)
-        t.discomfort = clamp(t.level)
-        t.exposure_history.update({t.exposure_key: t.exposure, t.discomfort_key: t.level})
-        t.exposure_state.update({t.exposure_key: t.exposure, t.discomfort_key: t.discomfort})
-        t.exposure_load += t.stress_weight * t.level
-        if t.discomfort:
-            t.exposure_feels.append(f"{t.label}: {t.discomfort}/100.")
+    for factor, (label, half_life_seconds, stress_weight, immediate_onset) in EXPOSURE_RESPONSES.items():
+        exposure_key = f"{factor}_exposure"
+        discomfort_key = f"{factor}_discomfort"
+        exposure = clamp(t.stimulus.get(exposure_key, t.history.get(exposure_key, 0)))
+        previous = t.history.get(discomfort_key, 0)
+        remaining = 2 ** (-t.elapsed_ms / (1_000 * half_life_seconds))
+        level = exposure + (previous - exposure) * remaining
+        if immediate_onset:
+            level = max(exposure, level)
+        discomfort = clamp(level)
+        t.exposure_history.update({exposure_key: exposure, discomfort_key: level})
+        t.exposure_state.update({exposure_key: exposure, discomfort_key: discomfort})
+        t.exposure_load += stress_weight * level
+        if discomfort:
+            t.exposure_feels.append(f"{label}: {discomfort}/100.")
 
     # Bidirectional thermal state: the environment pulls core temperature
     # toward its target while a contact event can add a signed delta this
     # tick (another person's warmth, feverish heat, or cold hands).
     t.thermal_delta = t.stimulus.get("thermal_contact", 0)
     if type(t.thermal_delta) is not int or not -100 <= t.thermal_delta <= 100:
-        raise ValueError("thermal_contact must be an integer delta from -100 to 100")
+        t.stimulus_warnings.append(
+            f"thermal_contact ignored: must be an integer delta from -100 to 100, got {t.thermal_delta!r}")
+        t.thermal_delta = 0
     t.thermal_target = clamp(THERMAL_BASELINE
                              + 0.3 * t.exposure_state["heat_discomfort"]
                              - 0.3 * t.exposure_state["cold_discomfort"])
@@ -99,8 +101,8 @@ def stage_maintenance(t):
     t.physical_pleasure = felt_pleasure(t.stimulus, t.history, "physical_pleasure", t.remaining_pleasure)
     # Tagged non-sexual comfort modalities decay on the same clock. They are
     # recorded in the body only; the adult stage never reads them.
-    for t.channel in PLEASURE_SUBCHANNELS:
-        setattr(t, t.channel, felt_pleasure(t.stimulus, t.history, t.channel, t.remaining_pleasure))
+    for channel in PLEASURE_SUBCHANNELS:
+        setattr(t, channel, felt_pleasure(t.stimulus, t.history, channel, t.remaining_pleasure))
     t.tactile_contact = felt_pleasure(t.stimulus, t.history, "tactile_contact", t.remaining_pleasure)
     t.sexual_pleasure = (felt_pleasure(t.stimulus, t.history, "sexual_pleasure", t.remaining_pleasure)
                        if t.adult_eligible else 0)

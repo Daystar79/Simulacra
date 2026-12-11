@@ -127,6 +127,7 @@
         },
         "primary_somatic_zones": {
           "type": "array",
+          "minItems": 2,
           "items": {
             "type": "string",
             "enum": [

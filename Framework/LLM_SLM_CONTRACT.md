@@ -1,0 +1,362 @@
+# Simulacra & Golem Output Contract Guide (LLM & SLM)
+
+**Purpose:** Tell any general **LLM** or **Small Language Model (SLM)** host exactly what JSON Simulacra/Golem emits, how to read every field without leaking technical vocabulary, and what JSON the model must return to resolve a turn.
+
+- **Golem** is deterministic Python physiology + time + loop state. It emits JSON on `stdout` (errors on `stderr`, non-zero exit).
+- **The LLM/SLM** is the cognitive decider and renderer. It reads Golem's packet, decides what the character thinks, says, or does, and returns a decision JSON object.
+- **Core rule:** Everything inside the packet is **off-page state**. Never repeat field names, scales, or clinical labels in spoken dialogue.
+
+---
+
+## 1. Which Output Surface Are You Reading?
+
+| Entry Point | Returns | Who Uses It |
+|---|---|---|
+| `wake_character(db, decide)` / `golem loop prepare` | **Compact Decision Packet** (or `{prefix_hash, static_prefix, dynamic_turn}` with `split_cache=True` / `--split-cache`) | Live chat, autonomous agents, LLM & SLM hosts **(most common)** |
+| `scripts/run.py golem --card ... --stimulus ...` | **Standalone Tick** (`psychosomatic_snapshot`, `golem_meta`, `next_history`) | Stateless diagnostics, custom runtimes, manuscript drafting |
+| `golem loop resolve` | **Resolution Receipt** (`resolved`, `body_check_stats`, `voice_drift_stats`, optional `body_response`) | Loop orchestration & host delivery |
+| `golem loop status` | **Operator Status** (`history`, `activities`, `pending`, `operator_flags`, stats) | Host monitoring (never inject into the character's room) |
+
+---
+
+## 2. Compact Decision Packet (Per-Turn Input to the Model)
+
+### 2.1 KV-Cache Split Mode (`split_cache=True` / `--split-cache`) — Recommended for LLMs & SLMs
+
+```json
+{
+  "prefix_hash": "sha256-hex-of-canonical-static-prefix",
+  "static_prefix": {
+    "character_id": "mara",
+    "identity_anchor": { "...": "..." },
+    "voice_contract": { "...": "..." },
+    "dialect": "optional persistent preference",
+    "motivations": { "...": "..." },
+    "incentives": { "...": "..." },
+    "current_goals": { "...": "..." }
+  },
+  "dynamic_turn": {
+    "event": { "...": "..." },
+    "at": "2026-12-10T19:30:00+00:00",
+    "body": { "...": "..." },
+    "emotions": { "...": "..." },
+    "voice_guidance": { "...": "..." }
+  }
+}
+```
+
+- **`static_prefix`** holds only slow-changing identity and voice rules (no timestamps, body scores, or rolling history). Its JSON and `prefix_hash` stay byte-identical across turns so prompt/KV caching (OpenAI/Anthropic/Gemini caching, llama.cpp, vLLM, SGLang) stays warm.
+- **`dynamic_turn`** holds the per-turn scene, body, emotions, memories, and active guidance.
+- Without `split_cache`, all keys arrive merged in one flat JSON object.
+
+### 2.2 Realistic Compact Packet Example
+
+```json
+{
+  "character_id": "mara",
+  "identity_anchor": {
+    "name": "Mara Finch",
+    "call_name": "Mara",
+    "character_id": "mara",
+    "active_focus": "Realm II — Form",
+    "defense_posture": "brace_stonewall",
+    "social_facade": "cool_politeness",
+    "voice": {
+      "baseline": "Plain, grounded everyday speech; warm but direct.",
+      "register": "plain",
+      "banned_registers": ["clinical", "systems_tech", "corporate_ops"],
+      "allowed_terms": ["wiring", "gauge"],
+      "forbidden_phrases": ["certainly"],
+      "forbidden_openers": ["Of course."],
+      "contractions": "prefer",
+      "max_words_reactive": 30
+    }
+  },
+  "voice_contract": {
+    "identity_lock": "Speak strictly as the character in identity_anchor...",
+    "rules_enforced_at_resolve": "Resolve rejects off-page/Golem terminology leaks...",
+    "register": "plain",
+    "banned_registers": ["clinical", "systems_tech", "corporate_ops"],
+    "allowed_terms": ["gauge", "wiring"],
+    "forbidden_phrases": ["certainly"],
+    "forbidden_openers": ["Of course."],
+    "contractions": "prefer",
+    "max_words_reactive": 30
+  },
+  "event": {
+    "id": "msg-42",
+    "kind": "incoming",
+    "relationship_target": "Elena",
+    "medium": "text",
+    "text": "You look beat. Want tea?"
+  },
+  "at": "2026-12-10T19:30:00+00:00",
+  "scene_time": {
+    "elapsed_seconds": 600,
+    "seconds_since_last_incoming": 600
+  },
+  "body": {
+    "activity": "awake",
+    "cognitive_regime": "deliberative",
+    "stress": 22,
+    "arousal": 28,
+    "headache": 55,
+    "social_comfort": 35,
+    "somatic_map": {
+      "head": {"ache": 55},
+      "whole_body": {"social comfort": 35}
+    },
+    "somatic_telemetry": {
+      "hrv": 62,
+      "peripheral_perfusion": 54,
+      "muscle_tension": 31,
+      "postural_bracing": 24,
+      "vocal_register": 62,
+      "register_shift": 53,
+      "energy_expenditure": 26
+    }
+  },
+  "emotions": {"interest": 35, "relief": 20},
+  "current_cues": ["head: ache (55)", "whole_body: social comfort (35)"],
+  "winning_drive": "rest_and_regroup",
+  "arbitration_status": "arbitrated",
+  "mask": {"facade_type": "cool_politeness", "mask_strain": 18, "mask_fracture": false},
+  "relational_vectors": {
+    "Elena": {
+      "emotional_safety": 72,
+      "attraction_physical": 0,
+      "attraction_emotional": 40,
+      "respect_competence": 68,
+      "status_dynamic": "equals",
+      "resentment_friction": 10
+    }
+  },
+  "maintenance_needs": {
+    "hunger": 32,
+    "fatigue": 48,
+    "sleep_debt": 14,
+    "activity": "awake",
+    "suggested_evaluation": false
+  },
+  "recent": [],
+  "voice_guidance": {
+    "active_mode": "baseline",
+    "stance_cue": "Plain, grounded everyday speech; warm but direct.",
+    "target_shift": {"Elena": "Drops pleasantries; blunt two-beat replies."},
+    "register_rule": "Keep spoken dialogue in plain everyday speech...",
+    "somatic_speech_cue": "Headache load makes long explanations costly; keep phrasing blunt or brief."
+  },
+  "reply_guidance": {
+    "stance": "...",
+    "disclosure": "...",
+    "relationship": "..."
+  },
+  "expression_guidance": "..."
+}
+```
+
+### 2.3 Critical Rule: At-Rest Omission in `body` and `emotions`
+
+In `body`, **`activity` is always present**, and every other field is **omitted when at its resting baseline**:
+- Resting value is `0`, `false`, `null`, `"none"`, or `{}` for almost all fields.
+- **`body_temperature` rests at `50`** (thermal neutral), so `body_temperature` is omitted when it equals `50`.
+- **`emotions`** contains only non-zero concurrent emotions (`1–100`).
+- **Absent key = normal/at rest.** Never assume an omitted key is an error or invent a sensation for it.
+
+### 2.4 Field Reference (Compact Packet)
+
+#### Identity, Voice & Drift
+| Key | Location | Meaning |
+|---|---|---|
+| `character_id` | `static_prefix` | Stable character route ID; echo back in multi-character decisions. |
+| `identity_anchor` | `static_prefix` | Core card identity (`name`, `call_name`, `voice`, `cognitive_bias`, `cognitive_gift`, `active_focus`, `defense_posture`, `social_facade`, `pleasure_sources`, `physical_pleasure_sources`, optional `intimacy_boundaries`, adult-gated `sexual_pleasure_sources`). |
+| `voice_contract` | `static_prefix` | Static, KV-cache-safe voice lock: `register`, `banned_registers`, `allowed_terms`, `forbidden_phrases`, `forbidden_openers`, `contractions`, `typical_words`, `max_words_reactive`, and what `resolve` rejects. |
+| `dialect` | `static_prefix` | Optional persistent character-chosen dialect preference (omitted when `null`). |
+| `voice_guidance` | `dynamic_turn` | Per-turn resolved voice cues: `active_mode` (`baseline` \| `defensive` \| `generative` \| `reactive`), `stance_cue`, `target_shift` (matched `relational_verbal_shifts`), `register_rule`, `somatic_speech_cue`, and `drift_correction` (when tripped). |
+| `voice_drift` | `dynamic_turn` | Present **only** when recent replies show drift (`abstract_register_drift`, `register_creep`, `question_ending_habit`, `repeated_stage_beat`, `crutch_opener`, `tic_saturation`, `length_drift`, `stiff_contraction_drift`). |
+| `recent_action_pattern` / `recent_reply_pattern` | `dynamic_turn` | Present **only** when consecutive repeated actions, repeated openers, or user-echoing are detected. |
+
+#### Event, Time & Context
+| Key | Meaning |
+|---|---|
+| `event` | Current trigger: `id` (required in decision), `kind` (`incoming` \| `idle` \| `plan` \| `world`), `text` / `context`, optional `relationship_target`, `medium` (`text` \| `voice`), `topic`, `activity_due`, `depiction` (`sfw` \| `fade_to_black` \| `explicit`). |
+| `at` | ISO-8601 UTC timestamp for this tick. |
+| `scene_time` | `elapsed_seconds` since last tick; optional `seconds_since_last_incoming` and `previous_contact`. |
+| `recent` | Active 2-hour event window. Older entries cap text fields at 120 chars; latest at 320 chars. |
+| `recalled_memories` | Only cue-matched durable memories and relevant older episodes surfaced for this turn. Private until the character chooses to disclose. |
+| `activity` | Currently active or due timed activity (`id`, `kind`, `state`, `started_at`, `due_at`, `data`). |
+| `dream_opportunity` / `waking_dream` | Present during sustained sleep (`dream_opportunity`) or immediately on waking (`waking_dream`). |
+
+#### Body, Affect, Needs & Arbitration
+| Key / Subkey | Scale / Enum | How to Interpret |
+|---|---|---|
+| `body.activity` | `awake` \| `resting` \| `sleeping` | Current physical activity state. If `sleeping`, deliberate speech/gaze requires waking. |
+| `body.cognitive_regime` | `deliberative` \| `reactive` | **`reactive`** = limbic short-circuit: drop polite debate, zero concession, keep spoken reflex short/raw. |
+| `body.involuntary_response` | `none` \| `brace` \| `freeze` | Physical reflex already happening this tick (`freeze` = stillness/stalled answer; `brace` = held posture). |
+| `body.stress`, `body.arousal` | `0–100` | General autonomic activation & stress. At `>= 40` calm concession is blocked; at `stress >= 70` or `arousal >= 75` regime flips `reactive`. |
+| `body.somatic_telemetry` | `0–100` each | `hrv`, `peripheral_perfusion`, `muscle_tension`, `postural_bracing`, `vocal_register`, **`register_shift` (`50` = resting; `<42` flat/dropped; `>=58` tight/clipped)**, `energy_expenditure`. |
+| `body.somatic_map` | `{site: {sensation: 0–100}}` | Localized felt sensations (`head`, `back`, `left_palm`, `neck`, `skin`, `whole_body`, etc.). |
+| `body.body_temperature` | `0–100` (**`50` = neutral**) | `<= 30` chilled; `>= 70` flushed/overheated. Omitted at `50`. |
+| `body.physical_pleasure`, `social_comfort`, `playful_stimulation`, `visceral_comfort` | `0–100` | **Non-sexual** bodily comfort modalities (general pleasure, being held/reassured, tickling/play, warm food/drink). **Never feed sexual arousal.** |
+| `body.physical_pain`, `musculoskeletal_soreness`, `ocular_fatigue`, `headache`, `exertion` | `0–100` | **Physical strain/load, NOT emotional mood.** Affects focus, pacing, and patience. |
+| `body.*_exposure` / `*_discomfort` | `0–100` | Environmental load (`cold`, `heat`, `noise`, `bright_light`). |
+| `body.sexual_arousal`, `sexual_pleasure`, `lingering_arousal`, `orgasm`, `orgasm_recovery` | `0–100` / `bool` | Confirmed adults (`canon_adult: true`, `age >= 18`) only. Private bodily response; never implies intent or consent. |
+| `emotions` | `{name: 1–100}` | Concurrent felt emotions (mixed feelings are normal, e.g. `{"grief": 55, "pleasure": 25}`). |
+| `current_cues` | `string[]` (0–2 items) | Up to 2 most salient bodily sensations this tick. Quiet turns may be `[]`. |
+| `maintenance_needs` / `pressing_needs` | `hunger`, `fatigue`, `sleep_debt` | Felt pressures, **not commands**. When `pressing_needs` is non-empty on an `idle` turn, either address it or return `need_deferral`. |
+| `body_echo` | list (≤ 3) | Last few self-reported sensations with `band` (`faint` \| `present` \| `strong`) and `seconds_ago`. |
+| `winning_drive`, `arbitration_status`, `mask`, `initiative`, `impulse` | strings / object | Top active drive, whether arbitrated or bypassed (`arbitrated` \| `bypassed_reactive` \| `impulse_override`), and social facade strain/fracture. |
+| `relational_vectors` / `relationship_state` | object | Current speaker's bond scores (`emotional_safety`, `respect_competence`, `resentment_friction`, `status_dynamic`, etc.). |
+| `reply_guidance`, `goal_guidance`, `expression_guidance`, `app_render` | strings / object | Turn-specific reminders and host depiction ceiling (`sfw` \| `fade_to_black` \| `explicit`). |
+
+---
+
+## 3. Standalone Golem Tick Output (`scripts/run.py golem`)
+
+When running Golem directly without the SQLite loop, stdout returns one JSON object:
+
+```json
+{
+  "psychosomatic_snapshot": {
+    "character_id": "mara",
+    "autonomic_state": { "...": "validates against Framework/Schemas/psychosomatic_state.json" },
+    "affective_state": { "primary_emotion": "...", "secondary_emotion": "...", "emotional_intensity": 25, "emotions": {}, "impulse": "..." },
+    "subconscious_bias": { "active_wound": "...", "active_gift": "...", "bias_state": "DORMANT", "subconscious_visceral_truth": "...", "conscious_rationalization": "...", "defense_posture": "none" },
+    "social_mask": { "facade_type": "cool_politeness", "mask_strain": 10, "mask_fracture": false },
+    "relational_vectors": {},
+    "priority_arbitration": { "winning_drive": "...", "salience_score": 50, "arbitration_status": "arbitrated", "internal_friction": 10, "competing_drives": [] },
+    "output_vector": { "feels": "Deterministic somatic summary across 2+ zones." }
+  },
+  "golem_meta": {
+    "triggered_rules": ["DUAL_CIRCUIT_DELIBERATIVE"],
+    "stimulus_warnings": [],
+    "emitted_cues": [],
+    "pressure_tier": "Low",
+    "time_pressure": "normal",
+    "response_time_ms": 0,
+    "elapsed_ms": 0,
+    "commit_eligible": false
+  },
+  "next_history": { "...": "Pass back verbatim as history on the next standalone tick" }
+}
+```
+
+Optional top-level keys included only when non-empty: `current_goals`, `recalled_memories`, `conversation_intent`.
+Note: `psychosomatic_snapshot.autonomic_state.primary_somatic_zones` always contains at least 2 zones (`minItems: 2`), and `golem_meta.stimulus_warnings` lists any malformed/ignored stimulus inputs.
+
+---
+
+## 4. Decision JSON Contract (What the LLM/SLM Must Return)
+
+### 4.1 Minimal Valid Decision
+
+```json
+{
+  "id": "msg-42",
+  "character_id": "mara",
+  "reply": "Yeah. Put the kettle on.",
+  "body_check": {
+    "ate": false,
+    "slept": false,
+    "sensation": "none"
+  }
+}
+```
+
+- `character_id` is **required** whenever the request includes `character_id` (all multi-character profiles).
+- `reply` is **optional** on `idle`/`plan` turns (omit it when acting privately).
+- `body_check` is **always required** with exact keys `{"ate": bool, "slept": bool, "sensation": "none"|"felt"}`.
+
+### 4.2 Full Optional Decision Fields
+
+| Field | Type | Rules & Notes |
+|---|---|---|
+| `id` | `string` (required) | Must exactly match `event.id`. |
+| `character_id` | `string` | Required when `request.character_id` is present. |
+| `body_check` | `object` (required) | Exact keys `ate` (bool), `slept` (bool), `sensation` (`"none"` \| `"felt"`). `ate: false` fails if `food_intake` was recorded; `slept: true` fails without a sleeping activity; `sensation: "felt"` fails without a body field in `experience.stimulus`. |
+| `reply` | `string` | Action-before-words scene output: when the character performs a visible physical or somatic action (e.g., a hug, gesture, posture shift), place `*action*` inside `reply` **before** the spoken words (e.g. `*Pulls them into a quick hug.* "Come inside."`) so the user sees the action and then the speech—never hide visible interpersonal actions solely in `action`. Validated by `copied_card_field` and `character_consistency_violation`. |
+| `action` / `outcome` | `string` | Private/bookkeeping action taken and observed result (especially for `idle` / `plan` turns or unobserved background work). |
+| `experience` | `object` | Post-turn feedback: `stimulus` (put `food_intake`, `exertion`, `physical_pain`, `emotional_distress`, `physical_pleasure`, `social_comfort`, `playful_stimulation`, `visceral_comfort`, `sexual_pleasure`, `tactile_contact`, `thermal_contact`, `musculoskeletal_soreness`, `ocular_fatigue`, `headache`, `somatic_map`, `emotions` here — **never at top level**), `appraisal` (`interest`, `attraction`, `disgust`, `unease`, `uncertainty`, `anticipation`, `loss`, `frustration`, `delight`, `relief`), `benefit` / `cost`, `relationship_change`. |
+| `activity` | `object` | Duration lifecycle: `{"op": "start"\|"complete"\|"extend"\|"interrupt"\|"resume", "id": "...", "kind": "...", "state": "awake"\|"resting"\|"sleeping", "duration_seconds": 1800, "data": {...}}`. |
+| `need_deferral` | `object` or `list` | Required on `idle` turns if any `pressing_needs` item is not addressed: `{"need": "hunger"\|"fatigue"\|"sleep_debt", "reason": "Finishing the wiring first."}`. |
+| `remember` | `object` or `list` | Promote durable memory: `{"summary": "...", "cues": ["keyword"], "kind": "detailed"\|"footnote"\|"dream", "reason": "..."}`. |
+| `plans` | `list[object]` | Future scheduled events: `[{"id": "plan-1", "at": "ISO-8601", "context": "...", "topic": "..."}]`. |
+| `goal_events` / `motivation_events` | `list[object]` | Record goal/motivation status changes grounded in experience. |
+| `dialect` | `string` \| `null` | Adopt/revise lasting dialect (`null` clears). Rejected if it contradicts a `plain`/`colloquial` card register. |
+| `dream` | `object` | During `dream_opportunity`: `{"scene": "...", "mood": {...}}`. |
+| `learning` / `notebook` | `object` | Record topic observations (`{"topic": "...", "observation": "..."}`) or notebook page updates. |
+
+### 4.3 Hard Rejections at `resolve()` (Retry Contract)
+
+If a decision violates any hard check, `resolve` raises `ValueError` (CLI exits non-zero, error on `stderr`), **the event remains `pending`, and the clock does not advance**. The host can feed the exact error string back to the model for a revised draft:
+
+| Failure / Rule ID | Trigger | How to Fix on Retry |
+|---|---|---|
+| Missing / bad `body_check` | Missing key, wrong type, or contradicts `food_intake` / `sleeping` / `experience.stimulus` | Match `body_check` to what is actually recorded in the same JSON. |
+| Misplaced stimulus fields | Putting `food_intake`, `headache`, `social_comfort`, etc. at top level | Move them under `experience.stimulus.<field>`. |
+| `off_page_matrix` | Framework terms, psychological labels (`coping mechanism`, `healing journey`), or Golem telemetry words (`somatic`, `cortisol`, `ocular fatigue`, `autonomic`) in `reply` | Translate into lived plain speech (e.g. *"my eyes burn"*). |
+| `technical_dialect_bleed` | Clinical/systems/ops jargon (`telemetry`, `calibrate`, `bandwidth`, `protocol`, `nervous system`, `reconcile`, or ≥2 clustered borderline terms, or `Status: ...` headers) on a `plain`/`colloquial` card, or clinical drift at `stress >= 40` | Rewrite in short, concrete everyday words (check `voice_contract.allowed_terms`). |
+| `formatting_leak` | `[jaw tightens]`, standalone `Beat.`, or markdown headings/code/bullet lists in spoken chat | Use natural prose sentences and optional `*stage*` beats only. |
+| `dialogue_banned_marker` | `"Are you okay?"`, `"I understand how you feel"`, `"I feel like"`, `"said gently"`, `"whispered"`, or AI/therapy phrasing (`"as an AI"`, `"that's completely valid"`) | Answer directly in the character's voice or concrete physical action. |
+| `reactive_anti_concession` | Calm concession (`"you're right"`, `"fair enough"`, `"I concede"`) while `reactive` or `stress/arousal >= 40` | Output raw reflex, refusal, pushback, or silence. |
+| `reactive_speech_overflow` | Long/multi-paragraph speech while `cognitive_regime == "reactive"` or `involuntary_response == "freeze"` | Cut to a sharp, clipped line under `max_words_reactive` (default 120 words). |
+| `emotion_contradiction` | Asserting joy when sadness/fear/alarm dominates at ≥ 70 (or reverse) | Match what the character actually feels or stay quiet. |
+| `voice_forbidden_opener` / `voice_forbidden_phrase` / `voice_contractions` | Violating card's `forbidden_openers`, `forbidden_phrases`, or `contractions: never` | Rewrite without the banned opener/phrase/contraction. |
+| `copied_card_field` | Copying 8+ consecutive words verbatim from the character card | Express the beat in the character's own words. |
+| Unmet `pressing_needs` (idle) | Idle turn ignores a pressing need without `need_deferral` | Address the need or add `need_deferral` with a plain reason. |
+
+---
+
+## 5. SLM Playbook (3B–14B / Local / Tight-Context Models)
+
+Small Language Models struggle most with (1) large JSON context dilution, (2) echoing technical field names from `body`, and (3) forgetting `body_check` or valid JSON syntax. Use this workflow:
+
+### 5.1 Split & Prioritize the Context
+1. Always request **`split_cache=True`** (`--split-cache`). Put `static_prefix` into the system prompt so it stays cached across turns.
+2. If your SLM has a small context window (≤ 4K–8K tokens), keep these fields in priority order and trim long `recent` history first:
+   1. `identity_anchor.name` + `identity_anchor.voice` + `voice_contract`
+   2. `event` + `voice_guidance`
+   3. `body` + `emotions` + `pressing_needs`
+   4. `voice_drift` / `recent_reply_pattern` (only present when tripped)
+   5. Last 2–4 entries of `recent` + `recalled_memories`
+
+### 5.2 Number-to-Plain-Speech Cheat Sheet (Give This to Your SLM)
+- **0 / omitted** → nothing unusual; do not mention it.
+- **1–19 (faint)** → quiet background; leave unspoken unless relevant.
+- **20–39 (present)** → subtle tint on posture, tone, or patience.
+- **40–69 (strong)** → noticeable physical load or feeling; shapes pacing and choices.
+- **70–100 (acute)** → dominates attention. If `cognitive_regime == "reactive"`, keep speech short, blunt, and non-conceding.
+- **`body_temperature`** → `50` is neutral; `<= 30` feels cold/shivering; `>= 70` feels hot/flushed.
+- **`register_shift`** → `50` is normal voice; `< 42` is flat/low; `>= 58` is tight/clipped.
+- **`headache` / `ocular_fatigue` / `musculoskeletal_soreness`** → physical ache/strain, **not** sadness or anger.
+- **`social_comfort` / `playful_stimulation` / `visceral_comfort`** → warm non-sexual ease, **not** sexual arousal.
+
+### 5.3 Minimal SLM System Prompt Template
+
+```text
+You are the character in static_prefix.identity_anchor. You are NOT an AI assistant.
+Return ONE valid JSON object only — no markdown fences, no commentary.
+
+Rules:
+1. Always include: "id" (from dynamic_turn.event.id), "character_id" (if present), and
+   "body_check": {"ate": false, "slept": false, "sensation": "none"}.
+2. Only set body_check.sensation to "felt" if you also include a body field inside
+   experience.stimulus. Never place body fields at the top level.
+3. Read dynamic_turn.voice_guidance first. Obey active_mode, target_shift, register_rule,
+   somatic_speech_cue, and any voice_drift correction.
+4. Put visible scene actions inside "reply" as *action* BEFORE the spoken words (e.g. "*Hugs them briefly.* Come inside.") so actions are not lost.
+5. Translate numbers in body/emotions into lived plain speech. NEVER print JSON field names,
+   clinical/therapy terms, systems/corporate jargon, bullet lists, or [bracketed tells].
+6. If voice_guidance.active_mode is "reactive", keep reply brief and never calmly concede.
+7. On idle turns with pressing_needs, either address the need or include need_deferral.
+```
+
+### 5.4 Host Retry Loop Pattern (LLM & SLM)
+```text
+1. Call prepare(split_cache=True) -> {prefix_hash, static_prefix, dynamic_turn}
+2. Call model with JSON mode / grammar constraint -> candidate_decision
+3. Call resolve(candidate_decision)
+4. If resolve raises ValueError(err):
+   - Event is still pending; clock did not move.
+   - Re-prompt model once or twice with: "Your JSON was rejected: <err>. Fix only what failed and return valid JSON."
+```

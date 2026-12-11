@@ -26,7 +26,7 @@ The loop is **body/state → interpretation and competing motivations → decisi
 - **Development:** Outcomes can change expectations and goal commitments; new goals can emerge while older goals become dormant, blocked, completed, or abandoned.
 - **Individual expression:** Cards provide an initial voice; the host renders what the individual chooses to disclose, say, or withhold. A character-chosen dialect preference can persist across wakes.
 
-These are **architectural capabilities, not a guarantee of human-equivalent cognition or spontaneous autonomy in every deployment**. Actual behavior depends on the host's decision model, scheduling, context, persistence, and tool permissions. The [project scope](PROJECT_SCOPE.md) documents the core/host boundary; [host integration](scripts/README.md#always-on-golem-loop) describes the persistent runtime.
+These are **architectural capabilities, not a guarantee of human-equivalent cognition or spontaneous autonomy in every deployment**. Actual behavior depends on the host's decision model, scheduling, context, persistence, and tool permissions. The [project scope](PROJECT_SCOPE.md) documents the core/host boundary; [LLM & SLM output contract](Framework/LLM_SLM_CONTRACT.md) documents every Golem/Simulacra output payload and decision requirement; [host integration](scripts/README.md#always-on-golem-loop) describes the persistent runtime.
 
 ## Draft a scene
 

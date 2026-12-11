@@ -746,12 +746,23 @@ def analyze_voice_drift(
         }
 
     # 4. Non-consecutive opener/skeleton repetition
+    # Opening with *action* before speech is expected (action -> words), so never
+    # penalize stage-first ordering — only flag identical repeated stage beats or
+    # spoken crutch openers.
     if len(replies) >= 3:
-        stage_first_count = sum(1 for seg, _ in replies if seg["raw"].lstrip().startswith("*"))
-        if len(replies) >= 4 and stage_first_count == len(replies):
-            flags["stage_opener_rut"] = {
-                "count": stage_first_count,
-                "guidance": "Every recent reply opened with a stage direction; open directly with speech when it fits.",
+        stage_counts: dict[str, int] = {}
+        for seg, _ in replies:
+            if seg["stage"]:
+                key = re.sub(r"\W+", " ", seg["stage"].casefold()).strip()
+                if key:
+                    stage_counts[key] = stage_counts.get(key, 0) + 1
+        repeated_stage = [(k, c) for k, c in stage_counts.items() if c >= 3]
+        if repeated_stage:
+            top_stage, top_count = max(repeated_stage, key=lambda item: item[1])
+            flags["repeated_stage_beat"] = {
+                "beat": top_stage,
+                "count": top_count,
+                "guidance": f"The same stage beat ('{top_stage}') repeated across recent turns; vary the physical action.",
             }
         opener_counts: dict[str, int] = {}
         for sp, _ in spoken_replies:
@@ -818,6 +829,11 @@ def build_voice_contract(card: dict[str, Any] | None) -> dict[str, Any]:
             "Speak strictly as the character in identity_anchor, never as an AI assistant, therapist, or systems analyst. "
             "Translate Golem physiology and telemetry numbers into lived plain speech; never echo field names or clinical jargon."
         ),
+        "action_before_words": (
+            "When the character performs a visible physical or somatic action in the scene (such as a hug, gesture, "
+            "or handing over an object), render the *action* inside reply BEFORE the spoken words so the listener "
+            "sees both the action and the speech. Keep unobserved private work in decision.action."
+        ),
         "rules_enforced_at_resolve": (
             "Resolve rejects off-page/Golem terminology leaks, psychological labels, banned dialogue markers, "
             "markdown/bracketed tells, reactive concession or speech overflow, card forbidden openers/phrases, "
@@ -862,7 +878,7 @@ def build_voice_guidance(
     telemetry = body.get("somatic_telemetry") or {}
 
     regime = body.get("cognitive_regime", "deliberative")
-    bias_state = bias.get("bias_activation_state", "DORMANT")
+    bias_state = bias.get("bias_state") or bias.get("bias_activation_state") or "DORMANT"
     mask_strain = mask.get("mask_strain", 0) or 0
     mask_fracture = bool(mask.get("mask_fracture"))
 

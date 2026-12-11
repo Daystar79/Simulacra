@@ -42,7 +42,9 @@ BODY_FEEDBACK_GUIDANCE = (
 )
 VOICE_DISCIPLINE_GUIDANCE = (
     "Translate Golem body and telemetry fields into lived plain speech; never echo field names, clinical "
-    "psychology labels, or systems/corporate jargon in spoken dialogue. Obey voice_contract and voice_guidance "
+    "psychology labels, or systems/corporate jargon in spoken dialogue. When the character performs a visible "
+    "physical or somatic action in the scene (e.g. a hug or gesture), put the *action* inside reply BEFORE "
+    "the spoken words so the action is not lost behind private bookkeeping. Obey voice_contract and voice_guidance "
     "(active verbal mode, target shift, register, forbidden openers/phrases, contractions, and reactive brevity). "
     "Resolve rejects replies with off-page/Golem terminology, banned dialogue markers, markdown/bracketed tells, "
     "card-banned openers/phrases, or technical/clinical dialect bleed."

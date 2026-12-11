@@ -30,7 +30,7 @@ The `scripts/run.py` entry point is a Python CLI wrapper. It locates platform wr
 
 Hosts that cannot invoke Python may call this CLI only if they can launch its interpreter/wrapper and capture JSON stdout. If no compatible interpreter or process-launch capability exists, the runtime cannot execute locally: report that capability failure. Do not ask an LLM to invent Golem snapshots or state transitions. An independently executable non-Python runtime is not currently provided.
 
-The Golem and loop commands return JSON objects on stdout. Errors go to stderr and return a nonzero exit status. Use `golem --card ... --stimulus '<JSON>'` for a stateless diagnostic tick; use the persistent loop for character runtime state. The standalone tick does not provide idempotent multi-host scheduling.
+The Golem and loop commands return JSON objects on stdout. Errors go to stderr and return a nonzero exit status. Use `golem --card ... --stimulus '<JSON>'` for a stateless diagnostic tick; use the persistent loop for character runtime state. The standalone tick does not provide idempotent multi-host scheduling. For a complete field-by-field reference of every output payload, at-rest omission rule, decision schema, retry error, and Small Language Model prompt template, see [Framework/LLM_SLM_CONTRACT.md](Framework/LLM_SLM_CONTRACT.md).
 
 ## Persistent host loop
 

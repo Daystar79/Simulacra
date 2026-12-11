@@ -48,6 +48,7 @@ FRAMEWORK_FILES = [
     "Examples/characters/rowan_chen.yaml",
     "Framework/Main.md",
     "Framework/CognitivePipeline.md",
+    "Framework/LLM_SLM_CONTRACT.md",
     "Framework/rules_index.yaml",
     "Framework/Psychology/realm_data.yaml",
     "Framework/Schemas/psychosomatic_state.json",

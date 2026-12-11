@@ -245,11 +245,20 @@ class TestVoiceUnitEnforcement(unittest.TestCase):
         self.assertIn("stiff_contraction_drift", drift)
 
         clean_events = [
-            {"event": {"text": "Hey"}, "decision": {"reply": "Coffee's on the stove."}},
-            {"event": {"text": "Thanks"}, "decision": {"reply": "Don't burn your tongue, I just poured it."}},
-            {"event": {"text": "How'd you sleep?"}, "decision": {"reply": "Not great. Rain woke me up."}},
+            {"event": {"text": "Hey"}, "decision": {"reply": "*Sets the mug down.* Coffee's on the stove."}},
+            {"event": {"text": "Thanks"}, "decision": {"reply": "*Pulls him into a quick hug.* Don't burn your tongue."}},
+            {"event": {"text": "Cold out"}, "decision": {"reply": "*Shuts the latch behind them.* Rain woke me up too."}},
+            {"event": {"text": "How'd you sleep?"}, "decision": {"reply": "*Leans against the counter.* Not great."}},
         ]
+        # Distinct action-before-words replies must not be penalized.
         self.assertEqual(golem_voice.analyze_voice_drift(clean_events, card), {})
+
+        repeated_stage_events = [
+            {"event": {"text": "1"}, "decision": {"reply": "*Sighs heavily.* Fine."}},
+            {"event": {"text": "2"}, "decision": {"reply": "*Sighs heavily.* Alright."}},
+            {"event": {"text": "3"}, "decision": {"reply": "*Sighs heavily.* Sure."}},
+        ]
+        self.assertIn("repeated_stage_beat", golem_voice.analyze_voice_drift(repeated_stage_events, card))
 
 
 class TestVoiceLoopIntegration(unittest.TestCase):

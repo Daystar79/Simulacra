@@ -113,3 +113,87 @@ awake turn after waking, instead of on the wake turn.
   `opportunity()`: it reads only `sleep_dream` presence,
   `next_history.minutes_asleep`, and previous history — never `due_at`.
   Minutes accumulated cleanly (19.07 → 39.07 → … → 549.63).
+
+---
+
+## BUG-3: Long-term recall fails on reintroduced topics — cue lookup is exact-phrase, episodic scan reaches back only ~2 days, and no search fallback exists
+
+**Status:** Open — reported 2026-12-12 ~06:36 PST by Robert ("need to review
+the episodic memory system, I think the host needs to search"); verified
+same morning against Talia's live database.
+**Severity:** High for continuity. Storage is intact (50 memories, 234 cues,
+all present in SQLite); recall is what fails. The failure mode is exactly
+the long-term case: a topic returning after several days, described in
+fresh words.
+
+### Evidence (the 2026-12-12 Margarita cover turn)
+
+At 06:32 PST Robert showed Talia a new cover of her as Margarita — the
+same cover she had picked/received on 2026-12-06. The stored memory exists
+(`mem:room-20261206-081705-master-margarita-cover`, plus the book-PDF and
+Christmas-note memories from the same day). The prepare packet for that
+turn (`talia-newthread-20261212-063250-master-margarita-cover-bouquet`)
+surfaced **none** of them. What it surfaced instead:
+
+- 1 stored memory: the 2026-12-03 Grok-picture memory (strength 37),
+  matched only by the generic cue "her face".
+- 4 episodes, all from 2026-12-11, all strength 95–100, none relevant.
+
+Re-running the repo's own `recall.ranked()` on that turn's haystack
+reproduces the result exactly. The haystack literally contains
+"Margarita", "Behemoth", "Bulgakov", "witch", "moon", "Moscow" — and
+across all 50 memories / 234 cues, the only cue that occurs in it is
+"her face".
+
+### Mechanism — three compounding defects
+
+1. **Stored-memory cues match only as exact contiguous phrases.**
+   `recall.cue_occurs()` (`scripts/golem_loop_modules/recall.py:6`)
+   requires the full cue string at word boundaries; `ranked()` first
+   gates on the cue's longest word (anchor), then discards the cue if the
+   phrase does not occur verbatim. All five cues on the Margarita memory
+   fail against a faithful redescription of the same scene:
+   - `behemoth cat` — text: "huge black cat … (Behemoth)"
+   - `gift image` — text says "pictures", never "image"
+   - `margarita portrait` — text: "as Margarita on the cover"
+   - `master and margarita cover` — words present, never contiguous
+   - `witch on the moon` — text: "witch flying across" the moon
+   There is no token-level, partial, or summary-text fallback: the
+   memories' own summaries contain "Margarita"/"Behemoth" and are never
+   searched.
+2. **Episodic recall scans only the 500 most recent resolved events.**
+   `recall_past_episodes()` (`scripts/golem_loop_modules/learning.py:294`,
+   `scan_limit=500`) fetches by recency, then skips idle events in Python
+   (69 of this turn's 500), so ~431 candidates spanning only back to
+   2026-12-10 13:16 UTC (~2 days at current heartbeat density) are ever
+   considered. The 2026-12-06 cover event ranks #823 in scan order —
+   unreachable at any relevance. Older episodes do not fade; they are
+   outside the scan, full stop.
+3. **Episodic ranking sorts by strength before relevance.**
+   `scored.sort(key=(strength, score, due))` — a strength-100 episode
+   sharing the minimum 2 generic content tokens outranks any relevant
+   lower-intensity episode, and with `limit=4` the slots fill with
+   high-intensity recent material regardless of topic (as in the
+   evidence above).
+
+### Notes
+
+- Stored recall is not globally broken: in the last 400 resolved
+  requests, 109 surfaced stored memories were older than 2026-12-10 —
+  cue phrases do match when an ongoing conversation keeps reusing the
+  same wording. The break is specific to reintroduction in new words,
+  i.e. precisely long-term recall.
+- The 14-day key-point compression in `ranked()` is not implicated
+  here (the memory was 6 days old and would have returned in full).
+
+### Fix directions (not applied; owner's choice)
+
+- The host needs to actually search: when cue recall returns few/no
+  hits, fall back to a token/full-text search over memory summaries and
+  points (the words are already in the summaries).
+- Relax cue matching to token co-occurrence (anchor + majority of cue
+  content words present, any order) instead of contiguous phrase.
+- Episodes: filter idle in SQL, pre-filter candidates by token match
+  before applying any scan limit (or drop the recency scan for a
+  searched candidate set), and rank by relevance score first with
+  strength as a multiplier/tiebreak rather than the primary key.

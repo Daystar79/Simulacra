@@ -42,9 +42,9 @@ BODY_FEEDBACK_GUIDANCE = (
 )
 VOICE_DISCIPLINE_GUIDANCE = (
     "Translate Golem body and telemetry fields into lived plain speech; never echo field names, clinical "
-    "psychology labels, or systems/corporate jargon in spoken dialogue. When the character performs a visible "
-    "physical or somatic action in the scene (e.g. a hug or gesture), put the *action* inside reply BEFORE "
-    "the spoken words so the action is not lost behind private bookkeeping. Obey voice_contract and voice_guidance "
+    "psychology labels, or systems/corporate jargon in spoken dialogue. Give observable action, visible emotion, "
+    "and any bodily tell separate *marked lines* before dialogue. Include only relevant lines. "
+    "Obey voice_contract and voice_guidance "
     "(active verbal mode, target shift, register, forbidden openers/phrases, contractions, and reactive brevity). "
     "Resolve rejects replies with off-page/Golem terminology, banned dialogue markers, markdown/bracketed tells, "
     "card-banned openers/phrases, or technical/clinical dialect bleed."
@@ -338,7 +338,7 @@ def expression_guidance(snapshot, medium=None):
         cue += " Let the recovery affect pacing only as far as the character and scene warrant."
     if body.get("lingering_arousal"):
         cue += " Carryover can outlast its original cue or listener. Let the current relationship and purpose guide the reply."
-    return (cue + " Choose at most one salient beat, or leave it private. Use only cues the listener "
+    return (cue + " Choose at most one salient bodily tell, or leave it private. Use only cues the listener "
             "could perceive. Decide what the character would say or leave "
             "unsaid. For welcome flirting or affection, let a particular action carry the subtext. "
             "Use a pet name only when established for this speaker and listener. "
@@ -527,6 +527,11 @@ def pending_request(connection):
                     "The sleeping body describes the interval that just ended. Process this due event "
                     "on this turn. Completing it wakes the character."
                 )
+                if request.get("waking_dream"):
+                    follow_up.append(
+                        "Use waking_dream only if the character wakes on this turn. "
+                        "Keep it private while extending sleep."
+                    )
             effects = due_activity.get("data", {}).get("effects", {})
             if effects.get("food_intake"):
                 follow_up.append("Completing this meal applies the stored food intake. Record what was eaten in outcome.")

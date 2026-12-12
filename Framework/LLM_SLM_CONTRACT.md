@@ -276,7 +276,7 @@ Note: `psychosomatic_snapshot.autonomic_state.primary_somatic_zones` always cont
 | `id` | `string` (required) | Must exactly match `event.id`. |
 | `character_id` | `string` | Required when `request.character_id` is present. |
 | `body_check` | `object` (required) | Exact keys `ate` (bool), `slept` (bool), `sensation` (`"none"` \| `"felt"`). `ate: false` fails if `food_intake` was recorded; `slept: true` fails without a sleeping activity; `sensation: "felt"` fails without a body field in `experience.stimulus`. |
-| `reply` | `string` | Action-before-words scene output: when the character performs a visible physical or somatic action (e.g., a hug, gesture, posture shift), place `*action*` inside `reply` **before** the spoken words (e.g. `*Pulls them into a quick hug.* "Come inside."`) so the user sees the action and then the speech—never hide visible interpersonal actions solely in `action`. Validated by `copied_card_field` and `character_consistency_violation`. |
+| `reply` | `string` | Use separate marked opening lines for observable action, visible emotion, and a bodily tell. Include only what the listener could perceive. Put any spoken words on their own lines afterward. See [live reply formatting](formatting_rules.md#live-reply-formatting). |
 | `action` / `outcome` | `string` | Private/bookkeeping action taken and observed result (especially for `idle` / `plan` turns or unobserved background work). |
 | `experience` | `object` | Post-turn feedback: `stimulus` (put `food_intake`, `exertion`, `physical_pain`, `emotional_distress`, `physical_pleasure`, `social_comfort`, `playful_stimulation`, `visceral_comfort`, `sexual_pleasure`, `tactile_contact` (int `0..100`), `thermal_contact` (signed int `-100..100`), `musculoskeletal_soreness`, `ocular_fatigue`, `headache`, `somatic_map` (dict), `emotions` (dict) here — **never at top level**), `appraisal` (`interest`, `attraction`, `disgust`, `unease`, `uncertainty`, `anticipation`, `loss`, `frustration`, `delight`, `relief`), `benefit` / `cost`, `relationship_change`. |
 | `activity` | `object` | Duration lifecycle: `{"op": "start"\|"complete"\|"extend"\|"interrupt"\|"resume", "id": "...", "kind": "...", "state": "awake"\|"resting"\|"sleeping", "duration_seconds": 1800, "data": {...}}`. |
@@ -299,6 +299,8 @@ If a decision violates any hard check, `resolve` raises `ValueError` (CLI exits 
 | `off_page_matrix` | Framework terms, psychological labels (`coping mechanism`, `healing journey`), or Golem telemetry words (`somatic`, `cortisol`, `ocular fatigue`, `autonomic`) in `reply` | Translate into lived plain speech (e.g. *"my eyes burn"*). |
 | `technical_dialect_bleed` | Clinical/systems/ops jargon (`telemetry`, `calibrate`, `bandwidth`, `protocol`, `nervous system`, `reconcile`, or ≥2 clustered borderline terms, or `Status: ...` headers) on a `plain`/`colloquial` card, or clinical drift at `stress >= 40` | Rewrite in short, concrete everyday words (check `voice_contract.allowed_terms`). |
 | `formatting_leak` | `[jaw tightens]`, standalone `Beat.`, or markdown headings/code/bullet lists in spoken chat | Use natural prose sentences and optional `*stage*` beats only. |
+| `stage_placement` | More than three marked lines, multiple marked beats on one line, or a marked beat after speech begins | Put each optional marked beat on its own opening line, followed by dialogue on a separate line. |
+| `unmarked_narration` | A recognizable unquoted third-person action or sensation line appears among spoken lines | Move visible narration to a marked opening line. Keep private actions in the ledger. |
 | `dialogue_banned_marker` | `"Are you okay?"`, `"I understand how you feel"`, `"I feel like"`, `"said gently"`, `"whispered"`, or AI/therapy phrasing (`"as an AI"`, `"that's completely valid"`) | Answer directly in the character's voice or concrete physical action. |
 | `reactive_anti_concession` | Calm concession (`"you're right"`, `"fair enough"`, `"I concede"`) while `reactive` or `stress/arousal >= 40` | Output raw reflex, refusal, pushback, or silence. |
 | `reactive_speech_overflow` | Long/multi-paragraph speech while `cognitive_regime == "reactive"` or `involuntary_response == "freeze"` | Cut to a sharp, clipped line under `max_words_reactive` (default 120 words). |
@@ -346,7 +348,7 @@ Rules:
    experience.stimulus. Never place body fields at the top level.
 3. Read dynamic_turn.voice_guidance first. Obey active_mode, target_shift, register_rule,
    somatic_speech_cue, and any voice_drift correction.
-4. Put visible scene actions inside "reply" as *action* BEFORE the spoken words (e.g. "*Hugs them briefly.* Come inside.") so actions are not lost.
+4. Put visible action, emotion, and any bodily tell on separate marked opening lines in "reply". Use only the lines the scene calls for. Put spoken words on their own line afterward.
 5. Translate numbers in body/emotions into lived plain speech. NEVER print JSON field names,
    clinical/therapy terms, systems/corporate jargon, bullet lists, or [bracketed tells].
 6. If voice_guidance.active_mode is "reactive", keep reply brief and never calmly concede.

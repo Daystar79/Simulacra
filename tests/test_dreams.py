@@ -118,6 +118,37 @@ class TestDreams(unittest.TestCase):
         after, _ = self.turn("after", 31)
         self.assertEqual(after[0]["waking_dream"]["mood"], {"wonder": 30})
 
+    def test_existing_trace_surfaces_on_due_wake_and_survives_an_extension(self):
+        self.turn("bed", 0, {"activity": {"op": "start", "kind": "nap", "state": "sleeping",
+                                          "id": "nap", "duration_seconds": 1800}})
+        scene = "A long walk over a paper bridge."
+        self.turn("dream", 25, {"dream": {"scene": scene, "fragment": "A paper bridge.",
+                                          "cues": ["paper"], "mood": {"wonder": 30}}})
+
+        def decide(request, minute):
+            self.assertEqual(request["body"]["activity"], "sleeping")
+            self.assertNotIn("dream_opportunity", request)
+            self.assertNotIn(scene, json.dumps(request))
+            self.assertEqual(request["waking_dream"], {
+                "at": (self.start + timedelta(minutes=minute)).isoformat(),
+                "fragment": "A paper bridge.", "mood": {"wonder": 30},
+            })
+            return {"id": request["event"]["id"], "body_check": {
+                "ate": False, "slept": False, "sensation": "none",
+            }}
+
+        def extend(request):
+            return {**decide(request, 30), "activity": {"op": "extend", "id": "nap", "duration_seconds": 600}}
+
+        loop.wake_character(self.db, extend, max_events=1)
+        self.assertEqual(self.memories(), [])
+        loop.wake_character(self.db, lambda request: decide(request, 40), max_events=1)
+        after, _ = self.turn("after", 40)
+        self.assertEqual(after[0]["body"]["activity"], "awake")
+        self.assertEqual(after[0]["emotions"]["wonder"], 30)
+        self.assertNotIn("waking_dream", after[0])
+        self.assertEqual(self.memories(), [("dream", "Dream fragment: A paper bridge.")])
+
     def test_explicit_wake_cancels_scheduled_sleep_end(self):
         for index, source in enumerate(("event", "experience", "event_and_interrupt")):
             with self.subTest(source=source):

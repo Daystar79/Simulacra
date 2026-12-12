@@ -4,6 +4,20 @@ This document outlines the canonical formatting standards for the files in the `
 
 All future updates to files in the `Framework/` directory, and any automated formatting tools/agents, must adhere to these rules.
 
+## Live reply formatting
+
+Give observable action, expressed emotion, and a somatic tell their own marked lines at the start of a character reply. Use them in that order when they apply. Keep each line brief and wrap it in asterisks. Put dialogue on separate lines after the opening block. Use only the lines the scene needs. Keep internal feelings and body readings in the structured decision.
+
+```text
+*She sets the cup beside him.*
+*She smiles with relief.*
+*Her fingers still tremble.*
+
+You made it.
+```
+
+Hosts preserve the accepted reply's line breaks. The runtime also accepts a legacy single opening beat on the same line as speech.
+
 ---
 
 ## 1. Document Structure & Metadata

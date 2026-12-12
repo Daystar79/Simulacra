@@ -154,8 +154,18 @@ CONTRACTION_RE = re.compile(
 
 # Stage direction spans inside chat replies: *action* or standalone _action_
 # (underscore match avoids splitting snake_case identifiers like cognitive_regime).
-_STAGE_STAR_RE = re.compile(r"\*([^*\n]+)\*")
-_STAGE_UNDER_RE = re.compile(r"(?<![A-Za-z0-9_])_([^_\n]+)_(?![A-Za-z0-9_])")
+_STAGE_RE = re.compile(r"(?<!\*)\*([^*\n]+)\*(?!\*)|(?<![\w_])_([^_\n]+)_(?![\w_])")
+_STAGE_ACTION = (
+    r"(?:nods?|glances?|sighs?|leans?|swallows?|blinks?|smiles?|frowns?|shivers?|"
+    r"reaches?|settles?|turns?|looks?|presses|rests?|exhales?|inhales?|closes?|"
+    r"sets?|takes?|steps?|draws?|pulls?)\b"
+)
+_MARKED_ACTION_RE = re.compile(r"^(?:(?:she|he|they)\s+)?" + _STAGE_ACTION, re.IGNORECASE)
+_UNMARKED_ACTION_RE = re.compile(
+    r"^(?:she|he|they)\s+(?:" + _STAGE_ACTION
+    + r"|feels?\s+(?:(?:a|the)\s+)?(?:warmth|heat|cold|tension|pressure|a?che|tingling)\b)",
+    re.IGNORECASE,
+)
 _BRACKET_TELL_RE = re.compile(
     r"\[(?:tell|jaw\s+tightens?|blinks?|sighs?|swallows?|somatic|pause|beat|breathes?|exhales?|inhales?)[^\]]*\]",
     re.IGNORECASE,
@@ -213,20 +223,34 @@ def _opener_pattern(opener: str) -> re.Pattern[str]:
     return re.compile(r'^[\s"\'“”‘’—-]*' + body, re.IGNORECASE)
 
 
+def stage_spans(text: str):
+    for match in _STAGE_RE.finditer(text):
+        inner = (match[1] or match[2]).strip()
+        prefix = text[:match.start()]
+        whole_line = (
+            not prefix.rsplit("\n", 1)[-1].strip()
+            and not text[match.end():].split("\n", 1)[0].strip()
+        )
+        boundary = not prefix.strip() or prefix.rstrip().endswith((".", "!", "?", '"', "”", "*", "_"))
+        # Keep short inline emphasis in speech.
+        if inner and (not prefix.strip() or whole_line
+                      or (boundary and " " in inner and inner.endswith((".", "!", "?")))
+                      or (_MARKED_ACTION_RE.match(inner) and (" " in inner or inner.endswith(".")))):
+            yield match.span(), inner
+
+
 def split_reply_segments(text: str) -> dict[str, str]:
     """Separate a chat reply into spoken dialogue and stage/action beats."""
     if not isinstance(text, str):
         raise ValueError("Rendered text must be a string")
-    stage_parts: list[str] = []
-
-    def _collect(match: re.Match[str]) -> str:
-        inner = match.group(1).strip()
-        if inner:
-            stage_parts.append(inner)
-        return " "
-
-    without_stars = _STAGE_STAR_RE.sub(_collect, text)
-    spoken = _STAGE_UNDER_RE.sub(_collect, without_stars)
+    stage_parts, spoken_parts = [], []
+    cursor = 0
+    for (start, end), inner in stage_spans(text):
+        spoken_parts.append(text[cursor:start])
+        stage_parts.append(inner)
+        cursor = end
+    spoken_parts.append(text[cursor:])
+    spoken = " ".join(spoken_parts)
     spoken = re.sub(r"[ \t]+", " ", spoken).strip()
     spoken = re.sub(r"\n{3,}", "\n\n", spoken)
     return {
@@ -505,6 +529,24 @@ def voice_consistency_violation(
             }
 
     # 2. Structural formatting leaks (brackets, markdown lists/headers/code in chat speech)
+    beats = list(stage_spans(text))
+    if beats and (len(beats) > 1 or text[:beats[0][0][0]].strip()):
+        return {
+            "code": "stage_placement",
+            "message": "Use one optional marked action at the start of the reply, followed by spoken words.",
+            "matches": [beat for _, beat in beats],
+        }
+    # A lone third-person sentence can be ordinary speech about another
+    # person. Flag an unquoted narration paragraph in a mixed reply.
+    paragraphs = re.split(r"\n\s*\n", spoken)
+    for paragraph in paragraphs if beats or len(paragraphs) > 1 else ():
+        match = _UNMARKED_ACTION_RE.match(paragraph.strip())
+        if match:
+            return {
+                "code": "unmarked_narration",
+                "message": "Use the opening action beat for visible narration and spoken words for the rest of the reply.",
+                "matches": [match[0]],
+            }
     bracket_match = _BRACKET_TELL_RE.search(text)
     if bracket_match:
         return {
@@ -830,13 +872,13 @@ def build_voice_contract(card: dict[str, Any] | None) -> dict[str, Any]:
             "Translate Golem physiology and telemetry numbers into lived plain speech; never echo field names or clinical jargon."
         ),
         "action_before_words": (
-            "When the character performs a visible physical or somatic action in the scene (such as a hug, gesture, "
-            "or handing over an object), render the *action* inside reply BEFORE the spoken words so the listener "
-            "sees both the action and the speech. Keep unobserved private work in decision.action."
+            "Use at most one brief *action beat* at the start of reply when the listener can observe it. "
+            "Follow it with speech only. An action-only reply is valid. Keep private work in decision.action."
         ),
         "rules_enforced_at_resolve": (
             "Resolve rejects off-page/Golem terminology leaks, psychological labels, banned dialogue markers, "
-            "markdown/bracketed tells, reactive concession or speech overflow, card forbidden openers/phrases, "
+            "markdown/bracketed tells, stage placement and unmarked narration, reactive concession or speech overflow, "
+            "card forbidden openers/phrases, "
             "and technical/clinical dialect bleed."
         ),
     }

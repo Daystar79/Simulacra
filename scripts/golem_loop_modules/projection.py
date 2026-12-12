@@ -527,6 +527,11 @@ def pending_request(connection):
                     "The sleeping body describes the interval that just ended. Process this due event "
                     "on this turn. Completing it wakes the character."
                 )
+                if request.get("waking_dream"):
+                    follow_up.append(
+                        "Use waking_dream only if the character wakes on this turn. "
+                        "Keep it private while extending sleep."
+                    )
             effects = due_activity.get("data", {}).get("effects", {})
             if effects.get("food_intake"):
                 follow_up.append("Completing this meal applies the stored food intake. Record what was eaten in outcome.")

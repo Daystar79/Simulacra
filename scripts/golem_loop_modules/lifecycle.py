@@ -1006,6 +1006,12 @@ def advance(connection, config, now, allow_idle=True):
         request["activity"] = active_activity(connection)
     else:
         request["activity"] = active_activity(connection)
+    activity = request["activity"] or {}
+    if (tick["next_history"]["activity"] == "sleeping" and activity.get("state") == "sleeping"
+            and activity.get("status") == "due" and activity.get("due_event_id") == event["id"]):
+        trace = dreams.recollection(config.get("sleep_dream", {}))
+        if trace:
+            request["waking_dream"] = {**trace, "at": request["at"]}
     request["behavior_guidance"] = {
         "affect_and_action": "Golem has calculated the emotion values. Choose what, if anything, to do or show.",
         "identity_first_rule": (

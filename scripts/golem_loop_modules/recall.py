@@ -8,6 +8,49 @@ def cue_occurs(cue: str, text: str) -> bool:
     return re.search(rf"(?<!\w){re.escape(cue)}(?!\w)", text) is not None
 
 
+_CUE_STOPWORDS = {
+    "a", "an", "the", "and", "or", "of", "on", "in", "at", "to", "by",
+    "for", "with", "from", "her", "his", "she", "was", "were",
+}
+
+_SEARCH_STOPWORDS = _CUE_STOPWORDS | {
+    "that", "this", "then", "than", "them", "they", "their", "there",
+    "here", "what", "when", "where", "which", "while", "about", "into",
+    "over", "under", "again", "once", "just", "very", "really",
+}
+
+
+def _content_words(text: str) -> list[str]:
+    return [w for w in re.findall(r"\w+", text.casefold()) if w not in _CUE_STOPWORDS]
+
+
+def cue_fuzzy_occurs(cue: str, haystack_tokens: set) -> bool:
+    """Order-free cue match: the cue's anchor word plus at least two thirds
+    of its content words appear in the haystack, in any order or phrasing.
+
+    Exact-phrase matching (cue_occurs) misses every redescription of the
+    same scene — "master and margarita cover" against "a book cover for
+    'The Master and Margarita'". Fuzzy matching is what lets a topic
+    reintroduced days later in fresh words reach its memory again.
+    """
+    words = _content_words(cue)
+    if not words:
+        return False
+    if len(words) == 1:
+        return words[0] in haystack_tokens
+    anchor = max(words, key=len)
+    if anchor not in haystack_tokens:
+        return False
+    present = sum(1 for w in set(words) if w in haystack_tokens)
+    needed = max(2, -(-2 * len(set(words)) // 3))  # ceil(2/3 of distinct words)
+    return present >= needed
+
+
+def _search_tokens(text: str) -> set:
+    return {w for w in re.findall(r"\w+", text.casefold())
+            if len(w) >= 4 and w not in _SEARCH_STOPWORDS}
+
+
 def key_point(summary):
     sentence = re.split(r"(?<=[.!?])\s+|\n", summary.strip(), maxsplit=1)[0]
     if len(sentence) <= 160:
@@ -106,31 +149,62 @@ def sync_authored(db, memories, stamp):
     db.execute("INSERT OR REPLACE INTO authored_recall_version VALUES(1,?)", (stamp,))
 
 
+def _card_result(row, now):
+    recorded = row["recorded"]
+    days = max(0, (now - recorded) / 86400.0) if recorded is not None else None
+    strength = max(row["emotional_intensity"], row["physical_intensity"],
+                   85 if row["remember_by_choice"] else 0)
+    brief = (days is None or days >= 14) and strength < 80
+    return {"id": row["id"], "kind": row["kind"],
+            "summary": row["point"] if brief else row["summary"],
+            "emotional_intensity": row["emotional_intensity"],
+            "physical_intensity": row["physical_intensity"],
+            "remember_by_choice": bool(row["remember_by_choice"]),
+            "strength": strength,
+            "at": datetime.fromtimestamp(recorded, timezone.utc).isoformat() if recorded is not None else None,
+            **({"detail": "key_point"} if brief else {})}
+
+
 def ranked(db, haystack, explicit, at, limit):
     matched = set(explicit)
+    haystack_tokens = set(re.findall(r"\w+", haystack.casefold())) if haystack else set()
     if haystack:
         anchors = set(re.findall(r"\w+|[^\w\s]", haystack))
         for cue, in db.execute("""SELECT DISTINCT cue FROM memory_cues
                 WHERE anchor IN (SELECT value FROM json_each(?))""", (json.dumps(sorted(anchors)),)):
-            if cue_occurs(cue, haystack):
+            if cue_occurs(cue, haystack) or cue_fuzzy_occurs(cue, haystack_tokens):
                 matched.add(cue)
-    if not matched:
-        return []
     now = datetime.fromisoformat(at).timestamp() if at else datetime.now(timezone.utc).timestamp()
-    rows = db.execute("""SELECT c.*, max(emotional_intensity,physical_intensity,85*remember_by_choice) AS strength, max(0,(? - recorded)/86400.0) AS days FROM recall_cards c
-        WHERE id IN (SELECT memory_id FROM memory_cues WHERE cue IN (SELECT value FROM json_each(?)))
-        ORDER BY strength DESC,
-                 recorded DESC, c.rowid DESC LIMIT ?""", (now, json.dumps(sorted(matched)), limit))
     result = []
-    for row in rows:
-        brief = (row["days"] is None or row["days"] >= 14) and row["strength"] < 80
-        result.append({"id": row["id"], "kind": row["kind"],
-                       "summary": row["point"] if brief else row["summary"],
-                       "emotional_intensity": row["emotional_intensity"],
-                       "physical_intensity": row["physical_intensity"], "remember_by_choice": bool(row["remember_by_choice"]),
-                       "strength": row["strength"],
-                       "at": datetime.fromtimestamp(row["recorded"], timezone.utc).isoformat() if row["recorded"] is not None else None,
-                       **({"detail": "key_point"} if brief else {})})
+    seen = set()
+    if matched:
+        rows = db.execute("""SELECT c.*, max(emotional_intensity,physical_intensity,85*remember_by_choice) AS strength, max(0,(? - recorded)/86400.0) AS days FROM recall_cards c
+            WHERE id IN (SELECT memory_id FROM memory_cues WHERE cue IN (SELECT value FROM json_each(?)))
+            ORDER BY strength DESC,
+                     recorded DESC, c.rowid DESC LIMIT ?""", (now, json.dumps(sorted(matched)), limit))
+        for row in rows:
+            result.append(_card_result(row, now))
+            seen.add(row["id"])
+    if haystack and len(result) < limit:
+        # Search fallback: cue lookup alone cannot find a memory whose cues
+        # were phrased differently from today's words. Search the stored
+        # summaries/points themselves by content-token overlap and append
+        # the best of what cue matching missed.
+        query_tokens = _search_tokens(haystack)
+        if len(query_tokens) >= 2:
+            scored = []
+            for row in db.execute("SELECT * FROM recall_cards"):
+                if row["id"] in seen:
+                    continue
+                card_tokens = _search_tokens(f"{row['summary']} {row['point']}")
+                overlap = len(query_tokens & card_tokens)
+                if overlap >= 2:
+                    strength = max(row["emotional_intensity"], row["physical_intensity"],
+                                   85 if row["remember_by_choice"] else 0)
+                    scored.append((overlap, strength, row["recorded"] or 0, row))
+            scored.sort(key=lambda item: item[:3], reverse=True)
+            for _, _, _, row in scored[:limit - len(result)]:
+                result.append(_card_result(row, now))
     return result
 
 

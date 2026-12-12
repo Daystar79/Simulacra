@@ -118,9 +118,11 @@ awake turn after waking, instead of on the wake turn.
 
 ## BUG-3: Long-term recall fails on reintroduced topics — cue lookup is exact-phrase, episodic scan reaches back only ~2 days, and no search fallback exists
 
-**Status:** Open — reported 2026-12-12 ~06:36 PST by Robert ("need to review
-the episodic memory system, I think the host needs to search"); verified
-same morning against Talia's live database.
+**Status:** FIXED 2026-12-12 ~06:39 PST at Robert's direction ("probably
+should be a fuzzy search not precise") — see the resolution note at the
+end of this entry. Reported 2026-12-12 ~06:36 PST by Robert ("need to
+review the episodic memory system, I think the host needs to search");
+verified same morning against Talia's live database.
 **Severity:** High for continuity. Storage is intact (50 memories, 234 cues,
 all present in SQLite); recall is what fails. The failure mode is exactly
 the long-term case: a topic returning after several days, described in
@@ -197,3 +199,28 @@ across all 50 memories / 234 cues, the only cue that occurs in it is
   before applying any scan limit (or drop the recency scan for a
   searched candidate set), and rank by relevance score first with
   strength as a multiplier/tiebreak rather than the primary key.
+
+### Resolution (2026-12-12, fuzzy search implemented per owner's direction)
+
+- `recall.py`: `cue_fuzzy_occurs()` — a cue now also matches when its
+  anchor word and at least two thirds of its content words appear in the
+  haystack in any order. `ranked()` applies it alongside exact matching,
+  and when cue matching returns fewer than the limit, a search fallback
+  scores every recall card by content-token overlap with its summary +
+  key point (≥2 shared tokens) and appends the best. Exact-cue ordering
+  (strength first) is unchanged for cue-matched results.
+- `learning.py`: `recall_past_episodes()` — idle events are filtered in
+  SQL, candidates are prefiltered in SQL by parameterized LIKE on the
+  longest query tokens (topic tokens first) over input/decision text,
+  and the scan batches through the full matching history instead of
+  stopping at 500 recent events. Ranking is now relevance score first,
+  strength as tiebreak.
+- Verified: full suite 176 tests OK (1 expected skip), including two new
+  tests (fuzzy cue + summary search; episodic recall beyond a 600-event
+  filler wall ranking an old on-topic episode first). Re-running the
+  original failing turn against Talia's live database now surfaces the
+  Dec 6 cover memory, the book-PDF and Christmas-note memories, and the
+  Dec 6 cover event as the #1 episode.
+- Cost note: episodic recall on the live DB (2,392 resolved events)
+  runs in well under a second of CPU per prepare; the LIKE prefilter
+  keeps the parsed candidate set topical as the ledger grows.

@@ -308,15 +308,43 @@ def recall_past_episodes(connection, event, before_timestamp, *, target=None, li
     if not query_tokens and not event_topic:
         return []
 
-    rows = connection.execute(
-        """SELECT id, due, input, decision,
-                  coalesce(json_extract(request,'$.emotional_intensity'),json_extract(request,'$.tick.psychosomatic_snapshot.affective_state.emotional_intensity')) AS intensity,
-                  coalesce(json_extract(request,'$.physical_intensity'),0) AS physical
-           FROM events
-           WHERE status = 'resolved' AND due < ?
-           ORDER BY due DESC, rowid DESC LIMIT ?""",
-        (before_timestamp, scan_limit),
-    ).fetchall()
+    # Scan the whole resolved history in recency batches, idle filtered in
+    # SQL. A single recency-capped scan made everything older than the cap
+    # (~2 days at heartbeat density) unreachable at any relevance — the
+    # long-term fade in BUG-3. Batching keeps memory bounded without a
+    # reachability horizon.
+    # Prefilter in SQL on the longest query tokens (parameterized LIKE over
+    # the raw input/decision text) so the Python scan only parses events
+    # that mention the topic at all. Topic-only queries (no tokens) scan
+    # unfiltered, as before.
+    prefilter = ""
+    like_params = []
+    if query_tokens:
+        topic_tokens = _content_tokens(event_topic) if event_topic else set()
+        longest = sorted(topic_tokens) + sorted(query_tokens - topic_tokens, key=len, reverse=True)
+        longest = longest[:8]
+        clauses = []
+        for token in longest:
+            clauses.append("(input LIKE ? OR decision LIKE ?)")
+            like_params.extend([f"%{token}%", f"%{token}%"])
+        prefilter = f" AND ({' OR '.join(clauses)})"
+    rows = []
+    offset = 0
+    while True:
+        batch = connection.execute(
+            f"""SELECT id, due, input, decision,
+                      coalesce(json_extract(request,'$.emotional_intensity'),json_extract(request,'$.tick.psychosomatic_snapshot.affective_state.emotional_intensity')) AS intensity,
+                      coalesce(json_extract(request,'$.physical_intensity'),0) AS physical
+               FROM events
+               WHERE status = 'resolved' AND due < ?
+                     AND coalesce(json_extract(input,'$.kind'),'incoming') != 'idle'{prefilter}
+               ORDER BY due DESC, rowid DESC LIMIT ? OFFSET ?""",
+            (before_timestamp, *like_params, scan_limit, offset),
+        ).fetchall()
+        rows.extend(batch)
+        if len(batch) < scan_limit:
+            break
+        offset += scan_limit
     if not rows:
         return []
 
@@ -386,5 +414,8 @@ def recall_past_episodes(connection, event, before_timestamp, *, target=None, li
             },
         ))
 
-    scored.sort(key=lambda item: item[:3], reverse=True)
+    # Relevance first: sorting by strength first let any high-intensity
+    # recent episode with the minimum token overlap crowd out the episode
+    # the turn is actually about (BUG-3). Strength breaks relevance ties.
+    scored.sort(key=lambda item: (item[1], item[0], item[2]), reverse=True)
     return [item[-1] for item in scored[:limit]]

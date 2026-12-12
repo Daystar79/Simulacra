@@ -44,6 +44,7 @@ DEPLOY_ALLOWLIST = frozenset({
 # Downstream projects own their host runtime; this repo ships the framework only.
 FRAMEWORK_FILES = [
     "SKILL.md",
+    "Examples/HOST_AGENTS.md",
     "Examples/characters/mira_vale.yaml",
     "Examples/characters/rowan_chen.yaml",
     "Framework/Main.md",

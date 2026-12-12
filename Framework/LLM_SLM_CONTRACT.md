@@ -2,6 +2,8 @@
 
 **Purpose:** Tell any general **LLM** or **Small Language Model (SLM)** host exactly what JSON Simulacra/Golem emits, how to read every field without leaking technical vocabulary, and what JSON the model must return to resolve a turn.
 
+For a general-purpose host's agent instructions, copy the [host AGENTS.md example](../Examples/HOST_AGENTS.md). It covers age verification, jurisdiction, and conservative defaults. The host verifies the receiving audience and selects a ceiling before preparing a turn. Golem checks the portrayed cast and can lower that ceiling.
+
 - **Golem** is deterministic Python physiology + time + loop state. It emits JSON on `stdout` (errors on `stderr`, non-zero exit).
 - **The LLM/SLM** is the cognitive decider and renderer. It reads Golem's packet, decides what the character thinks, says, or does, and returns a decision JSON object.
 - **Core rule:** Everything inside the packet is **off-page state**. Never repeat field names, scales, or clinical labels in spoken dialogue.

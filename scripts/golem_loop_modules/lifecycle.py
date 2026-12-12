@@ -31,7 +31,9 @@ from golem_loop_modules.db import ensure_activity_schema, last_incoming, pending
 from golem_loop_modules.learning import (  # noqa: E402
     RECENT_LIMIT,
     contextual_forecast,
+    ensure_episode_index,
     expectation_dimensions,
+    index_episode,
     next_expectation,
     recall_past_episodes,
     recall_stored_memories,
@@ -814,6 +816,9 @@ def resolve(connection, decision, history, now):
     voice_stats = record_voice_drift_stats(connection, request, decision)
     if voice_stats is not None:
         result["voice_drift_stats"] = voice_stats
+    if request["event"]["kind"] != "idle":
+        ensure_episode_index(connection)
+        index_episode(connection, request["event"], decision)
     connection.execute(
         "UPDATE events SET status = 'resolved', decision = ? WHERE id = ?",
         (json.dumps(decision), event_id),
@@ -942,7 +947,6 @@ def advance(connection, config, now, allow_idle=True):
         if mem_id and mem_id not in seen_mem_ids:
             seen_mem_ids.add(mem_id)
             merged_memories.append(mem)
-    merged_memories.sort(key=lambda m: (m.get("strength", m.get("emotional_intensity", 50)), m.get("at") or ""), reverse=True)
     last_contact = last_incoming(connection, at.timestamp())
     scene_time = {"elapsed_seconds": tick["golem_meta"]["elapsed_ms"] / 1000}
     if last_contact:

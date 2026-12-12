@@ -540,6 +540,12 @@ def pending_request(connection):
             request["goal_guidance"] = " ".join([request.get("goal_guidance", ""), *follow_up]).strip()
     if request["event"]["kind"] != "incoming":
         request["goal_guidance"] = " ".join(filter(None, (request.get("goal_guidance"), BODY_FEEDBACK_GUIDANCE)))
+    if any(memory.get("kind") == "episode" for memory in request.get("recalled_memories", ())):
+        gist = "Treat recalled episodes as approximate recollections. Leave uncertain wording and details open."
+        if request["event"]["kind"] == "incoming":
+            request["reply_guidance"]["stance"] += " " + gist
+        else:
+            request["goal_guidance"] += " " + gist
     if "depiction" in request["event"]:
         request["app_render"] = intimacy_render(request, profile)
         request["event"]["depiction"] = request["app_render"]["depiction"]

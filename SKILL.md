@@ -34,6 +34,8 @@ Hosts that cannot invoke Python may call this CLI only if they can launch its in
 
 The Golem and loop commands return JSON objects on stdout. Errors go to stderr and return a nonzero exit status. Use `golem --card ... --stimulus '<JSON>'` for a stateless diagnostic tick; use the persistent loop for character runtime state. The standalone tick does not provide idempotent multi-host scheduling. For a complete field-by-field reference of every output payload, at-rest omission rule, decision schema, retry error, and Small Language Model prompt template, see [Framework/LLM_SLM_CONTRACT.md](Framework/LLM_SLM_CONTRACT.md).
 
+Give observable action, expressed emotion, and bodily tells separate marked opening lines. Put dialogue below them and preserve the accepted line breaks when delivering the reply. [Live reply formatting](Framework/formatting_rules.md#live-reply-formatting)
+
 ## Persistent host loop
 
 For multiple characters on one VM, provision a private profile per character. Route every message and heartbeat from its configured character ID, use a separate model conversation per character, and return both the character ID and event ID on each profile decision. The shared checkout contains the code. Each profile directory contains the writable state. [Multi-character setup](README.md#multiple-characters-on-one-machine)

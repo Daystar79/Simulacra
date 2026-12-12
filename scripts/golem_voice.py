@@ -223,14 +223,16 @@ def _opener_pattern(opener: str) -> re.Pattern[str]:
     return re.compile(r'^[\s"\'“”‘’—-]*' + body, re.IGNORECASE)
 
 
+def is_standalone_stage_line(text: str, start: int, end: int) -> bool:
+    return (not text[text.rfind("\n", 0, start) + 1:start].strip()
+            and not text[end:].split("\n", 1)[0].strip())
+
+
 def stage_spans(text: str):
     for match in _STAGE_RE.finditer(text):
         inner = (match[1] or match[2]).strip()
         prefix = text[:match.start()]
-        whole_line = (
-            not prefix.rsplit("\n", 1)[-1].strip()
-            and not text[match.end():].split("\n", 1)[0].strip()
-        )
+        whole_line = is_standalone_stage_line(text, match.start(), match.end())
         boundary = not prefix.strip() or prefix.rstrip().endswith((".", "!", "?", '"', "”", "*", "_"))
         # Keep short inline emphasis in speech.
         if inner and (not prefix.strip() or whole_line
@@ -530,21 +532,29 @@ def voice_consistency_violation(
 
     # 2. Structural formatting leaks (brackets, markdown lists/headers/code in chat speech)
     beats = list(stage_spans(text))
-    if beats and (len(beats) > 1 or text[:beats[0][0][0]].strip()):
+    cursor = 0
+    misplaced = len(beats) > 3
+    for (start, end), _ in beats:
+        if text[cursor:start].strip() or (len(beats) > 1 and not is_standalone_stage_line(text, start, end)):
+            misplaced = True
+            break
+        cursor = end
+    if misplaced:
         return {
             "code": "stage_placement",
-            "message": "Use one optional marked action at the start of the reply, followed by spoken words.",
+            "message": "Use up to three marked opening lines, one each for action, visible emotion, or a bodily tell. "
+                       "Put dialogue on its own line after them.",
             "matches": [beat for _, beat in beats],
         }
     # A lone third-person sentence can be ordinary speech about another
     # person. Flag an unquoted narration paragraph in a mixed reply.
-    paragraphs = re.split(r"\n\s*\n", spoken)
-    for paragraph in paragraphs if beats or len(paragraphs) > 1 else ():
-        match = _UNMARKED_ACTION_RE.match(paragraph.strip())
+    spoken_lines = [line.strip() for line in spoken.splitlines() if line.strip()]
+    for line in spoken_lines if beats or len(spoken_lines) > 1 else ():
+        match = _UNMARKED_ACTION_RE.match(line)
         if match:
             return {
                 "code": "unmarked_narration",
-                "message": "Use the opening action beat for visible narration and spoken words for the rest of the reply.",
+                "message": "Put visible narration on a marked opening line and keep spoken words on separate lines.",
                 "matches": [match[0]],
             }
     bracket_match = _BRACKET_TELL_RE.search(text)
@@ -872,8 +882,9 @@ def build_voice_contract(card: dict[str, Any] | None) -> dict[str, Any]:
             "Translate Golem physiology and telemetry numbers into lived plain speech; never echo field names or clinical jargon."
         ),
         "action_before_words": (
-            "Use at most one brief *action beat* at the start of reply when the listener can observe it. "
-            "Follow it with speech only. An action-only reply is valid. Keep private work in decision.action."
+            "Open reply with separate optional *marked lines* for an observable action, visible emotion, "
+            "and a bodily tell, in that order. Give each its own line and use only the lines the scene needs. "
+            "Put dialogue on its own line after them. Keep private thoughts and bodily readings off-page."
         ),
         "rules_enforced_at_resolve": (
             "Resolve rejects off-page/Golem terminology leaks, psychological labels, banned dialogue markers, "

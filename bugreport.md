@@ -55,11 +55,11 @@ own `golem_voice.split_reply_segments()`:
 
 ### Resolution
 
-Resolve accepts a single optional opening action beat and rejects additional
-marked beats or beats after speech begins. It also flags recognizable unquoted
-third-person narration paragraphs in a mixed reply. That last check is
-heuristic. A retry test verifies that a corrected reply can keep the opening
-action and ordinary inline emphasis.
+Resolve accepts up to three optional marked opening lines for observable
+action, visible emotion, and a bodily tell. It rejects stage beats after
+speech begins and flags recognizable unquoted third-person narration among
+spoken lines. The latter check is heuristic. A retry test verifies that the
+corrected reply keeps the separate lines and ordinary inline emphasis.
 
 ---
 

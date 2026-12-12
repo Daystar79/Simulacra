@@ -271,18 +271,28 @@ class TestVoiceLoopIntegration(unittest.TestCase):
             for reply, rule in (
                 ("*Sets down her mug.* Sit here. _Glances away._", "stage_placement"),
                 ("Sit here. *She sets the mug down*", "stage_placement"),
-                ("Sit here.\n\nShe feels warmth across her shoulders.", "unmarked_narration"),
+                ("*Sets down her mug.* _She smiles._\nSit here.", "stage_placement"),
+                ("*Sets down her mug.*\n*She smiles.*\n*Her hands tremble.*\n*She nods.*", "stage_placement"),
+                ("Sit here.\nShe feels warmth across her shoulders.", "unmarked_narration"),
             ):
                 with self.subTest(rule=rule, reply=reply):
                     with self.assertRaisesRegex(ValueError, rule):
                         golem_loop.wake_character(db, lambda _: {
                             "id": "tea", "body_check": BODY_OK, "reply": reply,
                         }, event=event)
-            corrected = "*Sets down her mug.* You can sit *here*. She looks well today."
+            corrected = (
+                "*Sets down her mug.*\n"
+                "*She smiles.*\n"
+                "*Her fingers tremble.*\n\n"
+                "You can sit *here*. She looks well today."
+            )
             result = golem_loop.wake_character(db, lambda _: {
                 "id": "tea", "body_check": BODY_OK, "reply": corrected,
             }, event=event)
             self.assertEqual(result["events"][0]["reply"], corrected)
+            self.assertIsNone(golem_voice.voice_consistency_violation(
+                {"tick": _make_tick()}, "*Sets down her mug.* Sit here.",
+            ))
 
     def test_loop_enforces_plain_speech_projects_voice_guidance_and_keeps_prefix_stable(self):
         with TemporaryDirectory() as tmp:

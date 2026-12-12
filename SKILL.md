@@ -9,6 +9,8 @@
 
 The `attraction` stimulus is a short-lived situational appraisal used for immediate response. It decays after the event. Enduring relationship attraction is the target-specific `relational_baselines` bond field and is not modified by elapsed time. The host/Simulacra layer updates it only after a qualifying interpreted relationship event.
 
+Treat a recalled episode as a gist. Use what the character remembers and leave uncertain details open. Quote exact words only when the current scene establishes them.
+
 ## Supported execution modes
 
 Run commands from any working directory; resolve paths from this installed directory (the directory containing this file). Keep each character's SQLite database and YAML log in persistent host storage.

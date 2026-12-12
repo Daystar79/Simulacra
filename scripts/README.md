@@ -372,6 +372,8 @@ Retrying `wake_character` with the identical event can recover its stored reply 
 
 The pending decision request carries a compact projection of recent episodes (event ID, topic, short context, action, outcome, reply, and learned forecast/observation), rather than full historical body snapshots. Full event records and body assessments remain available through the SQLite timeline. The request includes learned expectations for the current topic and recently encountered topics only; the complete expectation map remains persisted in runtime state. The tick omits recalled memories and current goals already provided as top-level request fields.
 
+Older episodes are searched across the profile's resolved history by indexed topic words. Each result gives one relevant key point. Relevance ranks ahead of intensity. Stored memories use an index of cues, summaries, and key points to find partial matches. A partial match returns a key point. Existing profiles build each index once when the runtime first needs it. The ledger and durable memory entries retain their full records.
+
 This is a context-transport optimization, **not** deletion of memories, logs, or physiological history. Hosts should use the request's `identity_anchor` and relevant context rather than re-reading the full card on every turn; load additional character detail only when necessary. Always resolve the exact pending event ID. Existing pending requests created before an update are not rewritten automatically.
 
 Incoming events still use chronological ordering. Priority scheduling needs a separate clock-safe change because processing a newer incoming event before an older due event can violate Golem's monotonic event-time rule.

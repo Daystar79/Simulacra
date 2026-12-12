@@ -178,6 +178,9 @@ def clear_activity_and_archive(connection):
         connection.execute("DELETE FROM memories")
     if connection.execute("SELECT 1 FROM sqlite_master WHERE name='relationships' AND type='table'").fetchone():
         connection.execute("DELETE FROM relationships")
+    for table in ("episode_terms", "memory_terms"):
+        if connection.execute("SELECT 1 FROM sqlite_master WHERE name=? AND type='table'", (table,)).fetchone():
+            connection.execute(f"DELETE FROM {table}")
     if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='request_archive'").fetchone():
         connection.execute("DELETE FROM request_archive")
 

@@ -6,6 +6,63 @@ from scripts.golem_loop_modules import learning, recall
 
 
 class TestWeightedRecall(unittest.TestCase):
+    def test_reintroduced_topic_recalls_a_gist_beyond_the_old_scan_limit(self):
+        with sqlite3.connect(":memory:") as db:
+            db.row_factory = sqlite3.Row
+            db.execute("CREATE TABLE events (id TEXT PRIMARY KEY, due REAL, input TEXT, decision TEXT, status TEXT, request TEXT)")
+            original = {"id": "cover", "kind": "incoming", "text": "Bulgakov's Margarita cover shows Behemoth."}
+            reply = {"reply": "I picked the version with Margarita and Behemoth. The back is blank."}
+            db.execute("INSERT INTO events VALUES (?, ?, ?, ?, 'resolved', ?)",
+                       ("cover", 1000, json.dumps(original), json.dumps(reply), '{"emotional_intensity":40}'))
+            db.executemany("INSERT INTO events VALUES (?, ?, ?, '{}', 'resolved', ?)", (
+                (f"other-{i}", 2000 + i, json.dumps({
+                    "id": f"other-{i}", "kind": "world", "context": "Bulgakov cover design for an unrelated volume.",
+                }), '{"emotional_intensity":100}')
+                for i in range(823)
+            ))
+            recalled, = learning.recall_past_episodes(
+                db, {"text": "On those covers, is Behemoth beside Margarita in the Bulgakov artwork?"},
+                9000, limit=1, scan_limit=1,
+            )
+            self.assertEqual(recalled["id"], "episode:cover")
+            self.assertEqual(recalled["detail"], "key_point")
+            self.assertIn("Behemoth", recalled["summary"])
+            self.assertNotIn("back is blank", recalled["summary"])
+            self.assertEqual(json.loads(db.execute("SELECT decision FROM events WHERE id='cover'").fetchone()[0]), reply)
+
+    def test_stored_cues_and_summaries_match_in_different_words(self):
+        with sqlite3.connect(":memory:") as db:
+            db.row_factory = sqlite3.Row
+            db.execute("CREATE TABLE memories(id,kind,summary,cues,created_at)")
+            recall.ensure_schema(db)
+            for entry in (
+                {"id": "cover", "summary": "Chose the cover with Margarita and Behemoth. A second detail.",
+                 "cues": ["margarita portrait", "behemoth cat"], "emotional_intensity": 30},
+                {"id": "face", "summary": "Saw an unrelated picture.", "cues": ["her face"], "emotional_intensity": 100},
+            ):
+                recall.index_entry(db, {**entry, "kind": "detailed"}, "stored", 1700000000)
+            memories = recall.ranked(db, "Behemoth is beside her face as Margarita on the cover", set(), None, 2)
+            self.assertEqual([memory["id"] for memory in memories], ["cover", "face"])
+            self.assertEqual(memories[0]["summary"], "Chose the cover with Margarita and Behemoth.")
+            self.assertEqual(memories[0]["detail"], "key_point")
+
+    def test_stored_term_index_backfills_and_tracks_authored_edits(self):
+        with sqlite3.connect(":memory:") as db:
+            db.row_factory = sqlite3.Row
+            db.execute("CREATE TABLE memories(id,kind,summary,cues,created_at)")
+            recall.ensure_schema(db)
+            original = {"id": "card", "summary": "Bulgakov picked a cover with Behemoth.", "cues": ["book choice"]}
+            recall.sync_authored(db, {"detailed": [original]}, "original")
+            db.execute("DROP TABLE memory_terms")
+            recall.ensure_schema(db)
+            before, = recall.ranked(db, "On the covers Behemoth appears", set(), None, 4)
+            self.assertEqual(before["id"], "card")
+            self.assertEqual(recall.ranked(db, "", {"book choice"}, None, 4)[0]["id"], "card")
+            revised = {"id": "card", "summary": "A new photo of the north pier.", "cues": ["harbor weather"]}
+            recall.sync_authored(db, {"detailed": [revised]}, "revised")
+            self.assertEqual(recall.ranked(db, "On the covers Behemoth appears", set(), None, 4), [])
+            self.assertEqual(recall.ranked(db, "The north pier", set(), None, 4)[0]["summary"], revised["summary"])
+
     def test_two_week_boundary_intensity_and_notebook(self):
         with sqlite3.connect(":memory:") as db:
             db.row_factory = sqlite3.Row

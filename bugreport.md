@@ -224,3 +224,7 @@ across all 50 memories / 234 cues, the only cue that occurs in it is
 - Cost note: episodic recall on the live DB (2,392 resolved events)
   runs in well under a second of CPU per prepare; the LIKE prefilter
   keeps the parsed candidate set topical as the ledger grows.
+
+### Indexed follow-up
+
+SQLite term indexes now select episode candidates and partial matches for stored memories. Existing profiles build the indexes once. Episodic recall returns a relevant key point, and the ledger retains the full exchange. The live replay above verified the earlier implementation. The indexed follow-up was tested with disposable profiles.

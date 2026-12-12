@@ -257,23 +257,6 @@ def recalculate_expectations(connection, config):
     }
 
 
-_EPISODE_STOPWORDS = _OBSERVATION_STOPWORDS | {
-    "remember", "recalled", "yesterday", "today", "tomorrow", "earlier", "later",
-    "always", "really", "think", "thought", "know", "knew", "going", "went",
-    "said", "told", "asked", "about", "something", "anything", "everything",
-    "nothing", "someone", "anyone", "everyone", "there", "here", "doing", "done",
-    "have", "having", "been", "were", "will", "would", "should", "could", "might",
-    "want", "wanted", "need", "needed", "feel", "felt", "like", "just", "very",
-}
-
-
-def _content_tokens(text: str) -> set[str]:
-    return {
-        w for w in re.findall(r"[a-z0-9']+", text.casefold())
-        if len(w) >= 4 and w not in _EPISODE_STOPWORDS
-    }
-
-
 def recall_stored_memories(connection, event, stimulus=None, limit=8, *, authored=None, stamp=None, at=None):
     """Recall cue-matched durable memories stored in the SQLite memories table."""
     stim = stimulus if isinstance(stimulus, dict) else (event.get("stimulus") or {})
@@ -291,131 +274,102 @@ def recall_stored_memories(connection, event, stimulus=None, limit=8, *, authore
     return recall.ranked(connection, haystack, explicit_cues, at or event.get("at"), limit)
 
 
+def episode_topic(event):
+    topic = event.get("topic")
+    return topic.strip().casefold() if isinstance(topic, str) else ""
+
+
+def episode_details(event, decision):
+    return [
+        line for line in (
+            decision.get("outcome"), decision.get("action"), message_text(event),
+            event.get("context"), decision.get("reply"),
+        )
+        if isinstance(line, str) and line.strip()
+    ]
+
+
+def index_episode(connection, event, decision):
+    if event.get("kind") == "idle":
+        return
+    topic = episode_topic(event)
+    terms = recall.content_terms(" ".join([topic, *episode_details(event, decision)]))
+    if topic:
+        terms.add(f"topic:{topic}")
+    connection.executemany(
+        "INSERT OR IGNORE INTO episode_terms (term, event_id) VALUES (?, ?)",
+        ((term, event["id"]) for term in sorted(terms)),
+    )
+
+
+def ensure_episode_index(connection):
+    if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='episode_terms'").fetchone():
+        return
+    connection.execute("""CREATE TABLE episode_terms (
+        term TEXT NOT NULL, event_id TEXT NOT NULL, PRIMARY KEY (term, event_id)
+    ) WITHOUT ROWID""")
+    for row in connection.execute("""SELECT id, input, decision FROM events
+            WHERE status='resolved' AND coalesce(json_extract(input, '$.kind'), 'incoming') != 'idle'"""):
+        event = {**json.loads(row["input"]), "id": row["id"]}
+        index_episode(connection, event, json.loads(row["decision"] or "{}"))
+
+
 def recall_past_episodes(connection, event, before_timestamp, *, target=None, limit=4, scan_limit=500):
-    """On-demand episodic recall over resolved SQLite events older than the active window."""
+    """Retrieve relevant old episodes and project a single remembered point."""
     stim = event.get("stimulus") if isinstance(event.get("stimulus"), dict) else {}
     conv = stim.get("conversation") if isinstance(stim.get("conversation"), dict) else {}
-    query_parts = [
-        message_text(event),
-        event.get("context"),
-        event.get("topic"),
-        conv.get("open_topic"),
-        *(stim.get("memory_cues") or []),
-    ]
-    query_text = " ".join(str(p) for p in query_parts if isinstance(p, str) and p.strip())
-    query_tokens = _content_tokens(query_text)
-    event_topic = event.get("topic").strip().casefold() if isinstance(event.get("topic"), str) and event.get("topic").strip() else None
-    if not query_tokens and not event_topic:
+    topic = episode_topic(event)
+    query_parts = [message_text(event), event.get("context"), topic, conv.get("open_topic"),
+                   *(stim.get("memory_cues") or [])]
+    terms = recall.content_terms(" ".join(part for part in query_parts if isinstance(part, str)))
+    if not terms and not topic:
         return []
 
-    # Scan the whole resolved history in recency batches, idle filtered in
-    # SQL. A single recency-capped scan made everything older than the cap
-    # (~2 days at heartbeat density) unreachable at any relevance — the
-    # long-term fade in BUG-3. Batching keeps memory bounded without a
-    # reachability horizon.
-    # Prefilter in SQL on the longest query tokens (parameterized LIKE over
-    # the raw input/decision text) so the Python scan only parses events
-    # that mention the topic at all. Topic-only queries (no tokens) scan
-    # unfiltered, as before.
-    prefilter = ""
-    like_params = []
-    if query_tokens:
-        topic_tokens = _content_tokens(event_topic) if event_topic else set()
-        longest = sorted(topic_tokens) + sorted(query_tokens - topic_tokens, key=len, reverse=True)
-        longest = longest[:8]
-        clauses = []
-        for token in longest:
-            clauses.append("(input LIKE ? OR decision LIKE ?)")
-            like_params.extend([f"%{token}%", f"%{token}%"])
-        prefilter = f" AND ({' OR '.join(clauses)})"
-    rows = []
-    offset = 0
-    while True:
-        batch = connection.execute(
-            f"""SELECT id, due, input, decision,
-                      coalesce(json_extract(request,'$.emotional_intensity'),json_extract(request,'$.tick.psychosomatic_snapshot.affective_state.emotional_intensity')) AS intensity,
-                      coalesce(json_extract(request,'$.physical_intensity'),0) AS physical
-               FROM events
-               WHERE status = 'resolved' AND due < ?
-                     AND coalesce(json_extract(input,'$.kind'),'incoming') != 'idle'{prefilter}
-               ORDER BY due DESC, rowid DESC LIMIT ? OFFSET ?""",
-            (before_timestamp, *like_params, scan_limit, offset),
-        ).fetchall()
-        rows.extend(batch)
-        if len(batch) < scan_limit:
-            break
-        offset += scan_limit
-    if not rows:
-        return []
-
+    ensure_episode_index(connection)
+    topic_term = f"topic:{topic}" if topic else ""
+    search = terms | ({topic_term} if topic else set())
+    rows = connection.execute(
+        """WITH matches AS (
+               SELECT t.event_id, count(*) AS overlap, max(t.term = :topic) AS topic_match
+               FROM episode_terms t
+               WHERE t.term IN (SELECT value FROM json_each(:terms))
+               GROUP BY t.event_id
+           )
+           SELECT e.id, e.due, e.input, e.decision, m.overlap, m.topic_match,
+                  coalesce(json_extract(e.request,'$.emotional_intensity'),
+                           json_extract(e.request,'$.tick.psychosomatic_snapshot.affective_state.emotional_intensity'),
+                           50) AS intensity,
+                  coalesce(json_extract(e.request,'$.physical_intensity'),0) AS physical
+           FROM matches m JOIN events e ON e.id=m.event_id
+           WHERE e.status='resolved' AND e.due < :before
+                 AND (m.topic_match OR m.overlap >= :minimum)
+           ORDER BY (m.overlap + 3 * m.topic_match) DESC,
+                    max(intensity, physical) DESC, e.due DESC, e.rowid DESC LIMIT :candidates""",
+        {"topic": topic_term, "terms": json.dumps(sorted(search)), "before": before_timestamp,
+         "minimum": 2 if len(terms) >= 2 else 1, "candidates": scan_limit},
+    ).fetchall()
     scored = []
-    required_overlap = 1 if len(query_tokens) <= 2 else 2
     for row in rows:
         past_event = json.loads(row["input"])
-        if past_event.get("kind") == "idle":
+        details = episode_details(past_event, json.loads(row["decision"] or "{}"))
+        sentences = [
+            sentence.strip()
+            for line in details
+            for sentence in re.split(r"(?<=[.!?])\s+|\n", line)
+            if sentence.strip()
+        ]
+        if not sentences:
             continue
-        past_decision = json.loads(row["decision"] or "{}")
-        past_topic = (
-            past_event.get("topic").strip().casefold()
-            if isinstance(past_event.get("topic"), str) and past_event.get("topic").strip()
-            else None
-        )
-        past_utterance = message_text(past_event)
-        past_context = past_event.get("context") or ""
-        past_action = past_decision.get("action") if isinstance(past_decision.get("action"), str) else ""
-        past_outcome = past_decision.get("outcome") if isinstance(past_decision.get("outcome"), str) else ""
-        past_reply = past_decision.get("reply") if isinstance(past_decision.get("reply"), str) else ""
-
-        candidate_text = " ".join(
-            part for part in (past_utterance, past_context, past_topic or "", past_action, past_outcome, past_reply)
-            if part
-        )
-        candidate_tokens = _content_tokens(candidate_text)
-        overlap = query_tokens & candidate_tokens
-        topic_match = bool(event_topic and past_topic and event_topic == past_topic)
-        if not topic_match and len(overlap) < required_overlap:
-            continue
-
-        score = (30 if topic_match else 0) + len(overlap) * 10
+        point = recall.key_point(max(sentences, key=lambda sentence: len(terms & recall.content_terms(sentence))))
         past_target = resolve_relationship_target(past_event)
-        if target and past_target and target == past_target:
-            score += 5
-
-        summary_bits = []
-        if past_target:
-            summary_bits.append(f"with {past_target}")
-        if past_utterance:
-            summary_bits.append(f"heard: {past_utterance[:100]}")
-        elif past_context:
-            summary_bits.append(past_context[:100])
-        if past_reply:
-            summary_bits.append(f"replied: {past_reply[:100]}")
-        elif past_outcome:
-            summary_bits.append(f"outcome: {past_outcome[:100]}")
-        elif past_action:
-            summary_bits.append(f"did: {past_action[:100]}")
-        summary = "; ".join(summary_bits)[:240]
-        if not summary:
-            continue
-        intensity = row["intensity"] if row["intensity"] is not None else 50
-        strength = max(intensity, row["physical"])
-        if before_timestamp + 2 * 3600 - row["due"] >= 14 * 86400 and strength < 80:
-            point = recall.key_point(past_outcome or past_context or past_utterance or past_action or past_reply)
-            summary = f"with {past_target}: {point}" if past_target else point
+        strength = max(row["intensity"], row["physical"])
+        relevance = row["overlap"] + 3 * row["topic_match"]
         scored.append((
-            strength, score,
-            row["due"],
-            {
-                "id": f"episode:{row['id']}",
-                "kind": "episode",
-                "emotional_intensity": intensity, "physical_intensity": row["physical"], "strength": strength,
-                "at": datetime.fromtimestamp(row["due"], timezone.utc).isoformat(),
-                "summary": summary,
-            },
+            relevance, bool(target and past_target == target), strength, row["due"],
+            {"id": f"episode:{row['id']}", "kind": "episode", "detail": "key_point",
+             "emotional_intensity": row["intensity"], "physical_intensity": row["physical"],
+             "strength": strength, "at": datetime.fromtimestamp(row["due"], timezone.utc).isoformat(),
+             "summary": f"with {past_target}: {point}" if past_target else point},
         ))
-
-    # Relevance first: sorting by strength first let any high-intensity
-    # recent episode with the minimum token overlap crowd out the episode
-    # the turn is actually about (BUG-3). Strength breaks relevance ties.
-    scored.sort(key=lambda item: (item[1], item[0], item[2]), reverse=True)
+    scored.sort(key=lambda item: item[:4], reverse=True)
     return [item[-1] for item in scored[:limit]]

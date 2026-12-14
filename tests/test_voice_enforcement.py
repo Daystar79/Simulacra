@@ -221,6 +221,125 @@ class TestVoiceUnitEnforcement(unittest.TestCase):
         self.assertIsNotNone(issue)
         self.assertEqual(issue["code"], "technical_dialect_bleed")
 
+    def test_comfort_speech_rejected_only_under_dominant_hostile_emotion(self):
+        card = {"voice": {"register": "plain"}}
+
+        def angry_req():
+            tick = _make_tick()
+            tick["psychosomatic_snapshot"]["affective_state"] = {
+                "primary_emotion": "anger", "emotional_intensity": 85,
+                "emotions": {"anger": 85, "interest": 20},
+            }
+            return {"tick": tick, "event": {"kind": "incoming", "text": "I had a bad day."}}
+
+        # Angry character offering therapy-style comfort is host drift.
+        issue = golem_voice.voice_consistency_violation(
+            angry_req(), "I'm sorry you had a bad day. That sounds really hard.", card
+        )
+        self.assertIsNotNone(issue)
+        self.assertEqual(issue["code"], "affect_incongruent_support")
+
+        # Same words are fine when the character is not hostile: in character.
+        calm_req = {"tick": _make_tick(), "event": {"kind": "incoming", "text": "I had a bad day."}}
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(
+                calm_req, "I'm sorry you had a bad day. That sounds really hard.", card
+            )
+        )
+        warm_tick = _make_tick()
+        warm_tick["psychosomatic_snapshot"]["affective_state"] = {
+            "primary_emotion": "joy", "emotional_intensity": 80,
+            "emotions": {"joy": 80, "affection": 60},
+        }
+        warm_req = {"tick": warm_tick, "event": {"kind": "incoming", "text": "I had a bad day."}}
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(
+                warm_req, "That sounds really hard. I'm here for you.", card
+            )
+        )
+
+        # Below the intensity floor the affect does not dominate; allowed.
+        mild_tick = _make_tick()
+        mild_tick["psychosomatic_snapshot"]["affective_state"] = {
+            "primary_emotion": "anger", "emotional_intensity": 55,
+            "emotions": {"anger": 55, "interest": 40},
+        }
+        mild_req = {"tick": mild_tick, "event": {"kind": "incoming", "text": "I had a bad day."}}
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(
+                mild_req, "That sounds hard. Have you tried talking to someone?", card
+            )
+        )
+
+        # Card-level carve-out still wins.
+        carve_card = {"voice": {"register": "plain", "allowed_terms": ["that sounds really hard"]}}
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(
+                angry_req(), "That sounds really hard.", carve_card
+            )
+        )
+
+    def test_warm_stage_action_rejected_under_dominant_hostile_emotion(self):
+        card = {"voice": {"register": "plain"}}
+        tick = _make_tick()
+        tick["psychosomatic_snapshot"]["affective_state"] = {
+            "primary_emotion": "disgust", "emotional_intensity": 78,
+            "emotions": {"disgust": 78},
+        }
+        req = {"tick": tick, "event": {"kind": "incoming", "text": "I had a bad day."}}
+
+        issue = golem_voice.voice_consistency_violation(
+            req, '*Smiles warmly.* "Sorry to hear that."', card
+        )
+        # Comfort speech is caught first; a neutral line with a warm beat is not.
+        self.assertEqual(issue["code"], "affect_incongruent_support")
+        issue = golem_voice.voice_consistency_violation(req, "*Hugs you.* Get out.", card)
+        self.assertIsNotNone(issue)
+        self.assertEqual(issue["code"], "action_affect_contradiction")
+
+        # Neutral action under anger passes.
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(req, "*Slams the door.* Not my problem.", card)
+        )
+
+    def test_named_hostile_emotions_count_for_affect_congruence(self):
+        card = {"voice": {"register": "plain"}}
+        tick = _make_tick()
+        tick["psychosomatic_snapshot"]["affective_state"] = {
+            "primary_emotion": "jealousy", "emotional_intensity": 82,
+            "emotions": {"jealousy": 82},
+        }
+        req = {"tick": tick, "event": {"kind": "incoming", "text": "I had a bad day."}}
+        issue = golem_voice.voice_consistency_violation(
+            req, "I'm sorry you had a bad day. That sounds hard.", card
+        )
+        self.assertIsNotNone(issue)
+        self.assertEqual(issue["code"], "affect_incongruent_support")
+
+    def test_co_resident_id_in_reply_is_a_hard_leak_and_name_is_a_soft_signal(self):
+        card = {"voice": {"register": "plain"},
+                "co_residents": [{"id": "psyche_tech", "name": "Psyche"}]}
+        req = {"tick": _make_tick(), "event": {"kind": "incoming", "text": "Hi."}}
+
+        # Machine ID of another instance in prose: hard reject.
+        issue = golem_voice.voice_consistency_violation(req, "Ask psyche_tech about it.", card)
+        self.assertIsNotNone(issue)
+        self.assertEqual(issue["code"], "foreign_identity_leak")
+
+        # Display name alone passes the hard check but trips the soft drift flag.
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(req, "Psyche would know.", card)
+        )
+        events = [{"decision": {"reply": "Psyche would know."}, "event": {"kind": "incoming", "text": "x"}}]
+        drift = golem_voice.analyze_voice_drift(events, card)
+        self.assertIn("cross_talk_signal", drift)
+        self.assertEqual(drift["cross_talk_signal"]["name"], "Psyche")
+
+        # No co_residents configured: nothing fires.
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(req, "Psyche would know.", {"voice": {"register": "plain"}})
+        )
+
     def test_analyze_voice_drift_flags_register_creep_nominalizations_tics_and_questions(self):
         card = {
             "voice": {

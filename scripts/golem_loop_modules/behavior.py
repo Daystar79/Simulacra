@@ -2,9 +2,16 @@
 
 import json
 import re
+import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
-from golem_loop_modules.recall import content_terms
+_scripts_dir = str(Path(__file__).resolve().parents[1])
+if _scripts_dir not in sys.path:
+    sys.path.insert(0, _scripts_dir)
+
+import relationship_memory  # noqa: E402
+from golem_loop_modules.recall import content_terms  # noqa: E402
 
 BASE = {
     "eat": "physiological", "drink": "physiological", "sleep": "physiological",
@@ -53,11 +60,38 @@ def ensure_schema(db):
     )""")
 
 
+DEFAULT_INTERVAL_SECONDS = 3600
+
+
+def ensure_default(config, now):
+    """Seed default behavior settings for character-ID profiles that never configured them.
+
+    Autonomous behavior is on by default for profiles with a stable character
+    ID; ID-less databases keep the opt-in path. Returns True when it changed config.
+    """
+    if (config.get("character_id") and "behavior_settings" not in config
+            and not config.get("behavior_opt_out")):
+        config["behavior_settings"] = {"interval_seconds": DEFAULT_INTERVAL_SECONDS,
+                                       "capabilities": [], "contacts": {}}
+        config["behavior_due_at"] = now.timestamp() + DEFAULT_INTERVAL_SECONDS
+        return True
+    return False
+
+
 def configure(db, config, settings, now):
     if not config.get("character_id"):
         raise ValueError("Behavior configuration requires a stable character ID")
-    if set(settings) - {"interval_seconds", "capabilities", "contacts"}:
+    if set(settings) - {"interval_seconds", "capabilities", "contacts", "enabled"}:
         raise ValueError("Unknown behavior configuration field")
+    if "enabled" in settings and type(settings["enabled"]) is not bool:
+        raise ValueError("enabled must be a boolean")
+    if settings.get("enabled") is False:
+        config.pop("behavior_settings", None)
+        config.pop("behavior_due_at", None)
+        config["behavior_opt_out"] = True
+        db.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+        return {"status": "disabled"}
+    config.pop("behavior_opt_out", None)
     interval = settings.get("interval_seconds", 3600)
     if type(interval) is not int or not 1 <= interval <= 86400:
         raise ValueError("interval_seconds must be from 1 to 86400")
@@ -106,7 +140,7 @@ def delivery_policy(db, settings, recipient, now, *, check_pending=True):
     return ("blocked", None) if recent else ("pending", contact["channel"])
 
 
-def context(db, config, event, body, activity, speaker, now, cues):
+def context(db, config, event, body, activity, speaker, now, cues, baselines=None):
     settings = config["behavior_settings"]
     available = INTERNAL | set(settings["capabilities"])
     contacts = [{"id": recipient, "available": delivery_policy(db, settings, recipient, now)[0] == "pending"}
@@ -137,6 +171,19 @@ def context(db, config, event, body, activity, speaker, now, cues):
                               (key, speaker)).fetchone()
         if previous:
             result["previous_judgment"] = dict(previous)
+    # Relational standing for the current speaker and every contact, so an
+    # interruption or request is weighed against the actual bond instead of
+    # defaulting to annoyance.
+    relational = {}
+    for target in dict.fromkeys([speaker, *settings["contacts"]]):
+        if not target:
+            continue
+        entry = relationship_memory.state_at(db, target, now.isoformat(), baselines or {})
+        values = entry.get("values") or {}
+        relational[target] = {name: (round(value, 2) if isinstance(value, float) else value)
+                              for name, value in values.items()}
+    if relational:
+        result["relational_context"] = relational
     return result
 
 

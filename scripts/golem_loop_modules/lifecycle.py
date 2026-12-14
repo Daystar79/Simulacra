@@ -14,6 +14,7 @@ if _scripts_dir not in sys.path:
     sys.path.insert(0, _scripts_dir)
 
 import golem  # noqa: E402
+import golem_time  # noqa: E402
 import golem_voice  # noqa: E402
 from golem_logs import mirror_memories
 import goal_evolution  # noqa: E402
@@ -1016,16 +1017,31 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True):
             seen_mem_ids.add(mem_id)
             merged_memories.append(mem)
     last_contact = last_incoming(connection, at.timestamp())
-    scene_time = {"elapsed_seconds": tick["golem_meta"]["elapsed_ms"] / 1000}
+    elapsed_seconds = tick["golem_meta"]["elapsed_ms"] / 1000
+    # Exact seconds plus a humanized reading and a subjective estimate: models
+    # misjudge raw durations, so the packet carries both ("5 minutes" vs "an hour").
+    time_scale = golem_time.subjective_time_scale(tick["psychosomatic_snapshot"])
+    scene_time = {
+        "elapsed_seconds": elapsed_seconds,
+        "elapsed": golem_time.human_duration(elapsed_seconds),
+        "subjective_elapsed": golem_time.human_duration(elapsed_seconds * time_scale),
+        "time_scale": time_scale,
+    }
     if last_contact:
-        scene_time["seconds_since_last_incoming"] = at.timestamp() - last_contact["due"]
+        gap = at.timestamp() - last_contact["due"]
+        scene_time["seconds_since_last_incoming"] = gap
+        scene_time["since_last_incoming"] = golem_time.human_duration(gap)
+        scene_time["subjective_since_last_incoming"] = golem_time.human_duration(gap * time_scale)
     if event["kind"] == "incoming" and rel_target:
         previous = last_incoming(connection, at.timestamp(), rel_target)
         if previous:
+            gap = at.timestamp() - previous["due"]
             scene_time["previous_contact"] = {
                 "event_id": previous["id"],
                 "at": datetime.fromtimestamp(previous["due"], timezone.utc).isoformat(),
-                "elapsed_seconds": at.timestamp() - previous["due"],
+                "elapsed_seconds": gap,
+                "elapsed": golem_time.human_duration(gap),
+                "subjective_elapsed": golem_time.human_duration(gap * time_scale),
                 **({"topic": previous["topic"]} if previous["topic"] else {}),
             }
     voice_drift = golem_voice.analyze_voice_drift(full_recent, card)
@@ -1075,11 +1091,16 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True):
     else:
         request["activity"] = active_activity(connection)
     if "behavior_settings" in config:
+        rel_baselines = {bond["other"]: {key: value for key, value in bond.items()
+                                          if key not in ("other", "dynamic", "notes")}
+                         for bond in card.get("relationships") or []
+                         if isinstance(bond, dict) and bond.get("other")}
         request["behavior_context"] = behavior.context(
             connection, config, event, tick["psychosomatic_snapshot"]["autonomic_state"],
             request["activity"], rel_target, now,
             " ".join([message_text(event), *(memory["summary"] for memory in merged_memories
                                              if isinstance(memory.get("summary"), str))]),
+            baselines=rel_baselines,
         )
     activity = request["activity"] or {}
     if (tick["next_history"]["activity"] == "sleeping" and activity.get("state") == "sleeping"

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
@@ -16,6 +16,7 @@ if _scripts_dir not in sys.path:
 
 import golem  # noqa: E402
 import relationship_memory  # noqa: E402
+from golem_loop_modules import behavior  # noqa: E402
 from golem_loop_modules.recall import cue_occurs
 from golem_loop_modules.db import (  # noqa: E402
     check_character_files,
@@ -163,7 +164,7 @@ def build_identity_anchor(card, state):
     anchor = {
         key: card[key]
         for key in ("name", "call_name", "character_id", "cognitive_bias", "cognitive_gift", "voice",
-                    "pleasure_sources", "physical_pleasure_sources")
+                    "pleasure_sources", "physical_pleasure_sources", "co_residents")
         if key in card
     }
     boundaries = card.get("intimacy_boundaries")
@@ -230,6 +231,8 @@ def runtime_config(connection, character_id=None):
     elif "relationship_store_version" not in config:
         relationship_memory.initialize(connection, config)
         connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+    if behavior.ensure_default(config, datetime.now(timezone.utc)):
+        connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     return config
 
 
@@ -261,6 +264,7 @@ def setup(connection, args, now):
         "idle_seconds": args.idle_seconds, "history": history,
         "idle_at": (now + timedelta(seconds=args.idle_seconds)).timestamp(),
     }
+    behavior.ensure_default(config, now)
     load_cached_character(config, connection)
     connection.execute("CREATE TABLE runtime (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)")
     connection.execute("""

@@ -137,6 +137,56 @@ AI_ASSISTANT_SPOKEN_BANS: tuple[str, ...] = (
 # Narration-only dialogue tags from rules_index.yaml (checked on stage/narration beats).
 NARRATION_ONLY_MARKERS = {"said gently", "whispered", "said quietly"}
 
+# Comforting / therapy-style phrasing that reads as host-assistant voice. Not
+# banned outright: a warm character may say these. They are rejected only when
+# they contradict a dominant hostile emotion (see AFFECT_CONGRUENCE_FLOOR).
+COMFORT_SUPPORT_LEXICON: tuple[str, ...] = (
+    "i'm sorry you", "im sorry you", "sorry to hear", "i'm sorry that happened",
+    "that sounds really hard", "that sounds so hard", "that sounds hard",
+    "that sounds tough", "that sounds difficult", "that sounds rough",
+    "must have been hard", "must have been tough", "must have been difficult",
+    "must have been rough", "that must have been hard",
+    "have you talked to anyone", "have you tried", "have you considered",
+    "it makes sense that", "makes sense that you",
+    "how does that make you feel", "be kind to yourself", "take care of yourself",
+    "you deserve better", "i'm here for you", "here for you", "sending you",
+    "thinking of you", "want to talk about it", "thank you for sharing",
+    "glad you told me", "poor you", "poor thing",
+)
+
+# Warm, soothing stage actions. Contradict a dominant hostile emotion.
+WARM_STAGE_ACTION_RE = re.compile(
+    r"\b(?:smiles? warmly|warm smile|soft(?:ly)? smil(?:e|es)|hugs?|hugging|embraces?|"
+    r"caress(?:es|ing)?|gentle(?:ly)? (?:touch|pat)|pats? (?:your|his|her|their) (?:hand|shoulder|arm|cheek)|"
+    r"reaches? for (?:your|his|her|their) hand|wipes? (?:your|his|her|their) tear|opens? (?:his|her|their) arms|"
+    r"nods? sympathetically|strokes? (?:your|his|her|their) (?:hair|arm|cheek))\b",
+    re.IGNORECASE,
+)
+
+# Dominant emotions that make comfort speech / warm actions out of character.
+HOSTILE_EMOTIONS = frozenset({"anger", "disgust", "contempt", "jealousy", "possessiveness", "resentment"})
+AFFECT_CONGRUENCE_FLOOR = 70
+
+
+def co_resident_ids(card) -> list[tuple[str, str | None]]:
+    """Other character instances this host runs, from the card's co_residents list.
+
+    Each entry maps a machine ID (never legitimate in prose) to an optional
+    display name (legitimate to mention, but a soft cross-talk signal when the
+    model leans on it). Used to keep one AI's context from bleeding across profiles.
+    """
+    residents = (card or {}).get("co_residents") or []
+    if not isinstance(residents, list):
+        return []
+    result = []
+    for item in residents:
+        if isinstance(item, dict):
+            rid = item.get("id") or item.get("character_id")
+            name = item.get("name") or item.get("call_name")
+            if isinstance(rid, str) and rid.strip():
+                result.append((rid.strip(), name.strip() if isinstance(name, str) and name.strip() else None))
+    return result
+
 # Standard English contractions for `voice.contractions` checks.
 CONTRACTION_RE = re.compile(
     r"\b(?:"
@@ -712,6 +762,53 @@ def voice_consistency_violation(
                 "matches": hits["borderline"],
             }
 
+    # 7. Affect congruence: comfort speech or warm actions contradict a dominant
+    # hostile emotion. In character for a warm character, out of character for
+    # an angry or disgusted one, so the check keys off the live affective state.
+    affect = snapshot.get("affective_state") or {}
+    emotions = affect.get("emotions") or {}
+    if not emotions and affect.get("primary_emotion"):
+        emotions = {affect["primary_emotion"]: affect.get("emotional_intensity", 0)}
+    if emotions:
+        dominant, intensity = max(emotions.items(), key=lambda item: item[1])
+        if intensity >= AFFECT_CONGRUENCE_FLOOR and dominant in HOSTILE_EMOTIONS:
+            if spoken:
+                for phrase in COMFORT_SUPPORT_LEXICON:
+                    if phrase in profile["allowed_terms"]:
+                        continue
+                    if _term_pattern(phrase).search(spoken):
+                        return {
+                            "code": "affect_incongruent_support",
+                            "message": (
+                                f"Draft reply offers comfort ('{phrase}') while the character's dominant "
+                                f"emotion is {dominant} ({intensity}). Render what the character actually feels "
+                                "and would say in that state."
+                            ),
+                            "matches": [phrase],
+                        }
+            if stage and WARM_STAGE_ACTION_RE.search(stage):
+                return {
+                    "code": "action_affect_contradiction",
+                    "message": (
+                        f"Stage action '{WARM_STAGE_ACTION_RE.search(stage).group(0)}' contradicts the "
+                        f"character's dominant emotion ({dominant}, {intensity}). Show the body as it is."
+                    ),
+                    "matches": [WARM_STAGE_ACTION_RE.search(stage).group(0)],
+                }
+
+    # 8. Cross-character leak: another running instance's machine ID in the
+    # rendered text is always context drift when several profiles share one AI.
+    for rid, _name in co_resident_ids(card):
+        if _term_pattern(rid).search(text):
+            return {
+                "code": "foreign_identity_leak",
+                "message": (
+                    f"Draft reply contains another character's ID ('{rid}'). "
+                    "Speak only as this character; never reference a co-resident by ID."
+                ),
+                "matches": [rid],
+            }
+
     # Catch non-spoken raw leaks of standalone 'Beat.' or system strings handled elsewhere
     _ = raw_lower
     return None
@@ -796,6 +893,23 @@ def analyze_voice_drift(
             "consecutive_count": 3,
             "guidance": "Last 3 replies all ended in a question; vary turn endings with statements, actions, or silence.",
         }
+
+    # 3b. Cross-talk: a co-resident character's name surfacing in this character's
+    # speech — legitimate to mention, but a soft signal the shared AI is blending profiles.
+    resident_names = [name for _rid, name in co_resident_ids(card) if name]
+    if spoken_replies and resident_names:
+        for sp, _ in spoken_replies[-3:]:
+            for name in resident_names:
+                if _term_pattern(name).search(sp):
+                    flags["cross_talk_signal"] = {
+                        "name": name,
+                        "guidance": (f"'{name}' is another running character; keep this character's voice "
+                                     "and memories their own."),
+                    }
+                    break
+            else:
+                continue
+            break
 
     # 4. Non-consecutive opener/skeleton repetition
     # Opening with *action* before speech is expected (action -> words), so never

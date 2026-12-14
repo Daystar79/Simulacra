@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scripts import golem_loop as loop
+from scripts import golem_loop as loop, relationship_memory
 from scripts.golem_loop_modules import behavior
 
 BODY_CHECK = {"ate": False, "slept": False, "sensation": "none"}
@@ -45,6 +45,63 @@ class TestEndogenousBehavior(unittest.TestCase):
 
     def status(self):
         return self.operation("status")["history"]
+
+    def test_behavior_is_on_by_default_for_character_id_profiles(self):
+        # A fresh character-ID profile gets the loop without any configure call.
+        fresh_card = self.root / "nova.yaml"
+        fresh_card.write_text("name: Nova\n", encoding="utf-8")
+        fresh = self.root / "nova.sqlite3"
+        loop.initialize_character(fresh, fresh_card, character_id="nova", history_at=self.start.isoformat())
+        with loop.transaction(fresh) as conn:
+            config = loop.runtime_config(conn)
+        self.assertEqual(config["behavior_settings"],
+                         {"interval_seconds": 3600, "capabilities": [], "contacts": {}})
+        self.assertGreater(config["behavior_due_at"], self.start.timestamp())
+
+        seen = []
+        loop.wake_character(fresh, lambda req: seen.append(req) or {
+            "id": req["event"]["id"], "character_id": "nova", "body_check": BODY_CHECK,
+        }, event={"id": "hi", "kind": "incoming", "text": "Hi.",
+                  "at": self.start.isoformat()}, max_events=1)
+        self.assertIn("behavior_context", seen[0])
+        self.assertIn("possibilities", seen[0]["behavior_context"])
+
+        # Explicit disable turns the loop and the packet field off.
+        self.configure(enabled=False)
+        with loop.transaction(self.db) as conn:
+            config = loop.runtime_config(conn)
+        self.assertNotIn("behavior_settings", config)
+        self.assertNotIn("behavior_due_at", config)
+
+        def check_off(request):
+            self.assertNotIn("behavior_context", request)
+            return self.resolve(request)
+
+        self.turn(self.event("off", 1, kind="incoming", text="Still there?"), check_off)
+
+    def test_behavior_context_carries_relational_standing(self):
+        with loop.transaction(self.db) as conn:
+            relationship_memory.apply_change(
+                conn, {"target": "ari", "delta": {"emotional_safety": 82, "resentment_friction": 10}},
+                self.start.isoformat(), {}, speaker="ari")
+
+        def check(request):
+            bond = request["behavior_context"]["relational_context"]["ari"]
+            self.assertEqual(bond["emotional_safety"], 82)
+            self.assertEqual(bond["resentment_friction"], 10)
+            return {"behavior": {"choice": "inactive"}}
+
+        self.turn(self.event("bond", 0, kind="incoming", text="Hi.", relationship_target="ari"), check)
+
+    def test_migrate_command_applies_and_reports_defaults(self):
+        result = self.operation("migrate")
+        self.assertIn("migrate", result)
+        self.assertEqual(result["migrate"]["behavior_settings"]["interval_seconds"], 3600)
+        self.assertIn("episode_terms", result["migrate"])
+        self.assertIn("memory_terms", result["migrate"])
+        with loop.transaction(self.db) as conn:
+            config = loop.runtime_config(conn)
+        self.assertIn("behavior_settings", config)
 
     def test_timer_precedes_newer_input_and_coalesces_offline_ticks(self):
         self.configure(interval_seconds=30)

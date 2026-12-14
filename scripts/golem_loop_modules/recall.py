@@ -1,6 +1,7 @@
 """Persistent cue lookup and salience for one character's memories."""
 import json
 import re
+import zlib
 from datetime import datetime, timezone
 
 RECENT_MEMORY_DAYS = 14
@@ -203,6 +204,44 @@ def ranked(db, haystack, explicit, at, limit):
                        "at": datetime.fromtimestamp(row["recorded"], timezone.utc).isoformat() if row["recorded"] is not None else None,
                        **({"detail": "key_point"} if brief else {})})
     return result
+
+
+def compress_old_memories(db, *, at=None, days=RECENT_MEMORY_DAYS):
+    """Gist stored memories older than the recent window, archiving the full text.
+
+    Mirrors the serving rule in ranked(): beyond `days`, memories with strength
+    below 80 are surfaced as their key point anyway, so the full summary moves to
+    a lossless zlib archive (memory_archive) and the live row keeps the gist.
+    Cues and search terms stay indexed, so recall still finds the memory and the
+    served content is unchanged. Strong memories (strength >= 80) keep full text.
+    """
+    db.execute("""CREATE TABLE IF NOT EXISTS memory_archive (
+        memory_id TEXT PRIMARY KEY, compressed BLOB NOT NULL)""")
+    now = datetime.fromisoformat(at).timestamp() if at else datetime.now(timezone.utc).timestamp()
+    cutoff = now - days * 86400
+    rows = db.execute("""SELECT id, summary, recorded, emotional_intensity, physical_intensity,
+                         remember_by_choice FROM recall_cards
+                         WHERE recorded IS NOT NULL AND recorded < ?""", (cutoff,)).fetchall()
+    compressed = 0
+    bytes_saved = 0
+    has_memories = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memories'").fetchone()
+    for row in rows:
+        strength = max(row["emotional_intensity"], row["physical_intensity"],
+                       85 * bool(row["remember_by_choice"]))
+        if strength >= 80:
+            continue
+        point = key_point(row["summary"])
+        if point == row["summary"]:
+            continue
+        db.execute("INSERT OR REPLACE INTO memory_archive VALUES (?, ?)",
+                   (row["id"], zlib.compress(row["summary"].encode("utf-8"), level=9)))
+        db.execute("UPDATE recall_cards SET summary=?, point=? WHERE id=?", (point, point, row["id"]))
+        if has_memories:
+            db.execute("UPDATE memories SET summary=? WHERE id=?", (point, row["id"]))
+        bytes_saved += max(0, len(row["summary"].encode("utf-8")) - len(point.encode("utf-8")))
+        compressed += 1
+    return {"candidates": len(rows), "compressed": compressed, "bytes_saved": bytes_saved,
+            "note": "Full text stays retrievable from memory_archive (zlib); run VACUUM after a backup to reclaim file space"}
 
 
 def use_notebook(db, command, event_id, at):

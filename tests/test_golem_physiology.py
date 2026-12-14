@@ -157,6 +157,21 @@ class TestStressAndEnduranceFidelity(unittest.TestCase):
         usual = golem.run_golem(self.state, {"elapsed_ms": (16 * 60) * 60_000}, self.realms, {})
         self.assertEqual(usual["psychosomatic_snapshot"]["autonomic_state"]["exhaustion"], 0)
 
+    def test_named_complex_emotions_persist_on_authored_half_lives(self):
+        history = {"felt_emotions": {"jealousy": 80, "affection": 90, "flibbertigibbet": 80}}
+        result = golem.run_golem(adult(), {"elapsed_ms": 30 * 60_000}, self.realms, history)
+        felt = result["next_history"]["felt_emotions"]
+        # Jealousy half-life is ~30 scene minutes: 80 -> 40 after 30 minutes.
+        self.assertAlmostEqual(felt["jealousy"], 40, delta=1)
+        # Affection lasts about a scene day: nearly intact after half an hour.
+        self.assertAlmostEqual(felt["affection"], 88.7, delta=0.5)
+        # Unknown names keep the 10-second default half-life and vanish.
+        self.assertNotIn("flibbertigibbet", felt)
+        # Named feelings surface in the affective mix and can lead it.
+        emotions = result["psychosomatic_snapshot"]["affective_state"]["emotions"]
+        self.assertIn("jealousy", emotions)
+        self.assertIn("affection", emotions)
+
     def test_moderate_threat_clips_excitation_below_ceiling(self):
         resting = golem.run_golem(self.state, {"elapsed_ms": 0, "sexual_arousal": 80},
                                   self.realms, {})

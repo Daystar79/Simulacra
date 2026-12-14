@@ -12,7 +12,27 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts import golem  # Makes the scripts directory available to the CLI modules.
-from scripts import golem_loop
+from scripts import golem_loop, golem_time
+
+
+class TestSubjectiveTime(unittest.TestCase):
+    def test_human_duration_readings(self):
+        self.assertEqual(golem_time.human_duration(0), "moments")
+        self.assertEqual(golem_time.human_duration(300), "5 minutes")
+        self.assertEqual(golem_time.human_duration(3600), "about an hour")
+        self.assertEqual(golem_time.human_duration(7260), "2 hours")
+        self.assertEqual(golem_time.human_duration(86400), "about a day")
+        self.assertEqual(golem_time.human_duration(172800), "2 days")
+
+    def test_subjective_time_scale_compresses_and_stretches(self):
+        calm = {"autonomic_state": {"stress": 10}, "affective_state": {"emotions": {}}}
+        self.assertEqual(golem_time.subjective_time_scale(calm), 1.0)
+        engaged = {"autonomic_state": {"stress": 10}, "affective_state": {"emotions": {"interest": 80}}}
+        self.assertEqual(golem_time.subjective_time_scale(engaged), 0.7)
+        stressed = {"autonomic_state": {"stress": 80}, "affective_state": {"emotions": {}}}
+        self.assertEqual(golem_time.subjective_time_scale(stressed), 1.5)
+        both = {"autonomic_state": {"stress": 80}, "affective_state": {"emotions": {"interest": 80, "unease": 70}}}
+        self.assertEqual(golem_time.subjective_time_scale(both), 1.05)
 
 
 class TestGolemLoop(unittest.TestCase):

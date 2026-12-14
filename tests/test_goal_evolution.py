@@ -212,13 +212,21 @@ class TestGoalEvolution(unittest.TestCase):
         })
         self.assertNotIn("seconds_since_last_incoming", first["scene_time"])
         day_two = turn("reflect", 2, "world", {})
-        self.assertEqual(day_two["scene_time"], {"elapsed_seconds": 172800, "seconds_since_last_incoming": 172800})
+        self.assertEqual(day_two["scene_time"]["elapsed_seconds"], 172800)
+        self.assertEqual(day_two["scene_time"]["seconds_since_last_incoming"], 172800)
+        self.assertEqual(day_two["scene_time"]["elapsed"], "2 days")
+        self.assertEqual(day_two["scene_time"]["since_last_incoming"], "2 days")
+        self.assertEqual(day_two["scene_time"]["time_scale"], 1.0)
+        self.assertEqual(day_two["scene_time"]["subjective_elapsed"], "2 days")
         self.assertEqual(day_two["motivations"]["music"],
                          {"reason": "Enjoys playing", "strength": 30, "status": "dormant"})
         self.assertEqual(day_two["motivation_evidence"]["music"]["at"], start.isoformat())
         self.assertEqual(day_two["current_goals"]["perform"]["status"], "dormant")
         day_three = turn("return", 3, "incoming", {})
-        self.assertEqual(day_three["scene_time"], {"elapsed_seconds": 86400, "seconds_since_last_incoming": 259200})
+        self.assertEqual(day_three["scene_time"]["elapsed_seconds"], 86400)
+        self.assertEqual(day_three["scene_time"]["seconds_since_last_incoming"], 259200)
+        self.assertEqual(day_three["scene_time"]["elapsed"], "about a day")
+        self.assertEqual(day_three["scene_time"]["since_last_incoming"], "3 days")
 
     def test_returning_speaker_sees_own_gap_despite_intervening_turns(self):
         start = datetime.now(timezone.utc) - timedelta(days=1)
@@ -242,9 +250,11 @@ class TestGoalEvolution(unittest.TestCase):
         turn("visitor", 119, "incoming", relationship_target="Nia")
         resumed = turn("return", 121, "incoming", relationship_target="Ari")
         self.assertEqual(resumed["scene_time"]["elapsed_seconds"], 120)
+        self.assertEqual(resumed["scene_time"]["elapsed"], "2 minutes")
         self.assertEqual(resumed["scene_time"]["seconds_since_last_incoming"], 120)
         self.assertEqual(resumed["scene_time"]["previous_contact"], {
-            "event_id": "confidence", "at": start.isoformat(), "elapsed_seconds": 7260, "topic": "confidence",
+            "event_id": "confidence", "at": start.isoformat(), "elapsed_seconds": 7260,
+            "elapsed": "2 hours", "subjective_elapsed": "2 hours", "topic": "confidence",
         })
         self.assertFalse(any(item["id"] == "confidence" for item in resumed["recent"]))
         self.assertIn("acknowledge the pause", resumed["reply_guidance"]["continuity"])

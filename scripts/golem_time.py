@@ -45,3 +45,42 @@ def event_clock(stimulus: dict[str, Any], history: dict[str, Any]) -> tuple[floa
 def sleep_stage(minutes_asleep):
     """Coarse simulation phase for a sampled 90-minute sleep cycle."""
     return "REM" if minutes_asleep % 90 >= 65 else "NREM"
+
+
+def human_duration(seconds: float) -> str:
+    """Render a duration the way a person would say it out loud."""
+    seconds = max(0.0, float(seconds))
+    if seconds < 45:
+        return "moments"
+    minutes = seconds / 60
+    if minutes < 1.5:
+        return "about a minute"
+    if minutes < 45:
+        return f"{round(minutes)} minutes"
+    hours = minutes / 60
+    if hours < 1.5:
+        return "about an hour"
+    if hours < 10:
+        return f"{round(hours)} hours"
+    if hours < 20:
+        return f"about {round(hours)} hours"
+    if hours < 36:
+        return "about a day"
+    days = hours / 24
+    return f"{round(days)} days" if days >= 1.5 else "about a day"
+
+
+def subjective_time_scale(snapshot: dict[str, Any]) -> float:
+    """Human time-perception factor for a psychosomatic snapshot.
+
+    Absorbed attention compresses the felt gap (time flew); stress and
+    unease stretch it (time dragged). 1.0 is veridical; clamped to [0.5, 2.0].
+    """
+    body = snapshot.get("autonomic_state") or {}
+    emotions = (snapshot.get("affective_state") or {}).get("emotions") or {}
+    scale = 1.0
+    if emotions.get("interest", 0) >= 60:
+        scale *= 0.7
+    if (body.get("stress", 0) or 0) >= 60 or emotions.get("unease", 0) >= 60:
+        scale *= 1.5
+    return round(min(2.0, max(0.5, scale)), 2)

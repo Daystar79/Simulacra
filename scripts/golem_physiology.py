@@ -88,6 +88,31 @@ FELT_EMOTION_HALF_LIVES = {
     **APPRAISAL_HALF_LIVES,
     "curiosity": APPRAISAL_HALF_LIVES["interest"],
     "grief": APPRAISAL_HALF_LIVES["loss"],
+    # Named complex emotions, authored on the same scene-time scale. Short
+    # flashes first, then feelings that outlast a scene, then enduring states.
+    "embarrassment": SCENE_DAY_SECONDS / 288,   # ~5 minutes
+    "shame": SCENE_DAY_SECONDS / 144,            # ~10 minutes
+    "humiliation": SCENE_DAY_SECONDS / 96,       # ~15 minutes
+    "contempt": SCENE_DAY_SECONDS / 96,
+    "amusement": SCENE_DAY_SECONDS / 48,
+    "jealousy": SCENE_DAY_SECONDS / 48,         # ~30 minutes
+    "envy": SCENE_DAY_SECONDS / 48,
+    "dread": SCENE_DAY_SECONDS / 48,
+    "guilt": SCENE_DAY_SECONDS / 24,            # ~1 hour
+    "resentment": SCENE_DAY_SECONDS / 24,
+    "longing": SCENE_DAY_SECONDS / 24,
+    "wonder": SCENE_DAY_SECONDS / 24,
+    "awe": SCENE_DAY_SECONDS / 24,
+    "bitterness": SCENE_DAY_SECONDS / 12,       # ~2 hours
+    "loneliness": SCENE_DAY_SECONDS / 12,
+    "hope": SCENE_DAY_SECONDS / 4,              # ~6 hours
+    "nostalgia": SCENE_DAY_SECONDS / 4,
+    "contentment": SCENE_DAY_SECONDS / 8,       # ~3 hours
+    "pride": SCENE_DAY_SECONDS / 8,
+    "gratitude": SCENE_DAY_SECONDS / 8,
+    "serenity": SCENE_DAY_SECONDS / 8,
+    "affection": SCENE_DAY_SECONDS,             # ~a day
+    "possessiveness": SCENE_DAY_SECONDS,
 }
 ACTIVATION_RECOVERY_MINUTES = 1
 SLEEP_PULSE_HALF_LIFE_MINUTES = 2

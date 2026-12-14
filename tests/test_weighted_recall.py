@@ -1,6 +1,8 @@
 import json
 import sqlite3
 import unittest
+import zlib
+from datetime import datetime, timezone
 
 from scripts.golem_loop_modules import learning, recall
 
@@ -163,6 +165,40 @@ class TestWeightedRecall(unittest.TestCase):
             self.assertEqual([hit["id"] for hit in hits], ["episode:distinct", "episode:recent", "episode:old"])
             self.assertEqual(hits[1]["summary"], "Bicycle brake. A seized bolt delayed the repair.")
             self.assertEqual(hits[2]["summary"], "Bicycle brake.")
+
+    def test_compress_old_memories_gists_only_old_weak_and_archives_full_text(self):
+        with sqlite3.connect(":memory:") as db:
+            db.row_factory = sqlite3.Row
+            db.execute("CREATE TABLE memories(id,kind,summary,cues,created_at)")
+            recall.ensure_schema(db)
+            now = 1800000000
+            old = now - 20 * 86400
+            full = "A long summary about the ferry ticket nobody needs in full. Second sentence with detail."
+            recall.index_entry(db, {"id": "old-weak", "kind": "detailed", "emotional_intensity": 40,
+                                    "summary": full, "cues": ["ferry"]}, "stored", old)
+            recall.index_entry(db, {"id": "old-strong", "kind": "detailed", "emotional_intensity": 90,
+                                    "summary": full, "cues": ["ferry"]}, "stored", old)
+            recall.index_entry(db, {"id": "recent", "kind": "detailed", "emotional_intensity": 40,
+                                    "summary": full, "cues": ["ferry"]}, "stored", now - 3600)
+            at = datetime.fromtimestamp(now, timezone.utc).isoformat()
+            result = recall.compress_old_memories(db, at=at)
+            self.assertEqual(result["candidates"], 2)
+            self.assertEqual(result["compressed"], 1)
+            self.assertGreater(result["bytes_saved"], 0)
+            # Old weak memory is now the gist, full text archived losslessly.
+            row = db.execute("SELECT summary, point FROM recall_cards WHERE id='old-weak'").fetchone()
+            self.assertEqual(row["summary"], "A long summary about the ferry ticket nobody needs in full.")
+            self.assertEqual(row["point"], row["summary"])
+            blob = db.execute("SELECT compressed FROM memory_archive WHERE memory_id='old-weak'").fetchone()
+            self.assertEqual(zlib.decompress(blob["compressed"]).decode("utf-8"), full)
+            # Strong and recent memories keep their full text.
+            for ident in ("old-strong", "recent"):
+                self.assertEqual(db.execute("SELECT summary FROM recall_cards WHERE id=?", (ident,)).fetchone()[0], full)
+            # Recall still finds the compressed memory and serves the same gist.
+            hits = recall.ranked(db, "ferry", set(), at, 8)
+            self.assertIn("old-weak", [h["id"] for h in hits])
+            hit = next(h for h in hits if h["id"] == "old-weak")
+            self.assertEqual(hit["summary"], "A long summary about the ferry ticket nobody needs in full.")
 
     def test_physical_sensation_and_intent_can_each_sustain_recall(self):
         with sqlite3.connect(":memory:") as db:

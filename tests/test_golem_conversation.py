@@ -73,7 +73,9 @@ class TestGolemConversation(unittest.TestCase):
         later = self.tick({"emotions": {"pride": 0, "envy": 3}, "elapsed_ms": 10000})
         emotions = later["psychosomatic_snapshot"]["affective_state"]["emotions"]
         self.assertNotIn("pride", emotions)
-        self.assertEqual([emotions[k] for k in ("grief", "gratitude", "envy")], [68, 27, 3])
+        # Grief (1-day) and gratitude (authored ~3-hour half-life) barely decay in
+        # 10 s; envy was selectively revised to 3.
+        self.assertEqual([emotions[k] for k in ("grief", "gratitude", "envy")], [68, 54, 3])
 
     def test_full_body_localization_and_diffuse_discomfort(self):
         sites = {"scalp": {"tingle": 8}, "throat": {"tightness": 10}, "upper_back": {"ache": 11},

@@ -35,7 +35,7 @@ else:
     import relationship_memory
 
 from golem_logs import mirror_memories
-from golem_loop_modules import behavior, host_notes
+from golem_loop_modules import behavior, host_notes, recall
 from golem_loop_modules.activities import (  # noqa: E402, F401
     active_activity,
     apply_activity_decision,
@@ -71,6 +71,7 @@ from golem_loop_modules.learning import (  # noqa: E402, F401
     RECENT_LIMIT,
     _OBSERVATION_STOPWORDS,
     contextual_forecast,
+    ensure_episode_index,
     expectation_dimensions,
     expectation_matches,
     learned_observations,
@@ -265,6 +266,22 @@ def execute(db, args):
             return recalculate_expectations(connection, config)
         if args.command == "compact-history":
             return compact_event_requests(connection, apply=args.apply)
+        if args.command == "migrate":
+            seeded = behavior.ensure_default(config, now)
+            if seeded:
+                connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+            ensure_episode_index(connection)
+            recall.ensure_memory_terms(connection)
+            return {**tag, "migrate": {
+                "behavior_defaulted": seeded,
+                "behavior_settings": config.get("behavior_settings"),
+                "episode_terms": connection.execute("SELECT count(*) FROM episode_terms").fetchone()[0],
+                "memory_terms": connection.execute("SELECT count(*) FROM memory_terms").fetchone()[0],
+                "note": "Schema, behavior tables, and recall indexes are applied on first read; "
+                        "this command builds them eagerly and reports the result",
+            }}
+        if args.command == "compress-memories":
+            return {**tag, **recall.compress_old_memories(connection, at=now.isoformat())}
         if args.command == "enqueue" or (args.command == "prepare" and args.event is not None):
             event = read_object(args.event)
             if event.get("kind") == "incoming" and config.get("owned_files"):
@@ -723,6 +740,8 @@ def main(argv):
     commands.add_parser("recalculate-expectations", help="Refresh current estimates from recorded outcomes")
     compact = commands.add_parser("compact-history", help="Losslessly compress completed event requests")
     compact.add_argument("--apply", action="store_true", help="Archive completed requests (default is preview)")
+    commands.add_parser("migrate", help="Apply schema, recall-index, and behavior-default migrations to an existing database")
+    commands.add_parser("compress-memories", help="Gist old low-strength memories into key points; full text is archived losslessly")
     commands.add_parser("timeline").add_argument("--limit", type=int, default=100)
     commands.add_parser("learned").add_argument("topic")
     commands.add_parser("remember", help="Save an approved memory in this character's log").add_argument(

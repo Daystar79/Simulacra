@@ -463,10 +463,12 @@ def pending_request(connection):
             )
         if request.get("scene_time", {}).get("previous_contact"):
             request["reply_guidance"]["continuity"] = (
-                "Use scene_time.previous_contact to judge the pause with this person. "
-                "Reassess what is happening now and how the character would return to the exchange. "
-                "If time has passed during an intimate, vulnerable, or tense exchange, use the current body, "
-                "relationship, and scene to decide whether to acknowledge the pause, check in, or move on."
+                "Use scene_time.previous_contact to judge the pause with this person: elapsed is the plain "
+                "reading of the gap and subjective_elapsed is how long it likely felt given the character's "
+                "state (time_scale). Reassess what is happening now and how the character would return to "
+                "the exchange. If time has passed during an intimate, vulnerable, or tense exchange, use the "
+                "current body, relationship, and scene to decide whether to acknowledge the pause, check in, "
+                "or move on."
             )
         if request.get("relationship_state"):
             request["reply_guidance"]["relationship_update"] = (
@@ -519,7 +521,8 @@ def pending_request(connection):
                 "serves the character, choose that. Private work can proceed with an empty outward response."
             )
         request["goal_guidance"] = guidance + (
-            " Use scene_time and the dated evidence to judge whether priorities have changed since earlier events. "
+            " Use scene_time and the dated evidence to judge whether priorities have changed since earlier events; "
+            "trust its elapsed/subjective_elapsed readings over your own duration arithmetic. "
             "Use goal_events for goal choices and progress. Use motivation_events when experience changes a "
             "motivation's strength, reason, or status. Base changes on what the character experienced."
         )
@@ -559,7 +562,9 @@ def pending_request(connection):
         request["goal_guidance"] = " ".join(filter(None, (request.get("goal_guidance"), (
             "Use behavior_context as a list of possibilities. Choose by the character's feelings, priorities, and "
             "circumstances. You may decline, defer, interrupt, revise your judgment, or do nothing. Respect a prior "
-            "refusal on the same request until circumstances change or you actually choose to revise it. When the "
+            "refusal on the same request until circumstances change or you actually choose to revise it. Weight any "
+            "irritation or warmth toward a person by behavior_context.relational_context: a close, safe bond "
+            "tempers annoyance, a strained one can sharpen it. When the "
             "event has a request_id, use behavior.request_choice to accept, refuse, defer, or withdraw explicitly. "
             "Use behavior.choice with select, continue, interrupt, refuse, defer, withdraw, propose, or inactive. "
             "For select, give a branch ID. Start and finish timed actions with the existing activity contract. "

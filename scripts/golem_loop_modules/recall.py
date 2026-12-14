@@ -3,6 +3,8 @@ import json
 import re
 from datetime import datetime, timezone
 
+RECENT_MEMORY_DAYS = 14
+
 STOPWORDS = set("""
 about after again before being between could first from have into just like make more
 only other over same some still than that their them then there these they this those
@@ -28,11 +30,11 @@ def cue_occurs(cue: str, text: str) -> bool:
     return re.search(rf"(?<!\w){re.escape(cue)}(?!\w)", text) is not None
 
 
-def key_point(summary):
+def key_point(summary, limit=160):
     sentence = re.split(r"(?<=[.!?])\s+|\n", summary.strip(), maxsplit=1)[0]
-    if len(sentence) <= 160:
+    if len(sentence) <= limit:
         return sentence
-    return sentence[:159].rsplit(" ", 1)[0] + "…"
+    return sentence[:limit - 1].rsplit(" ", 1)[0] + "…"
 
 
 def retention_fields(entry):
@@ -190,7 +192,9 @@ def ranked(db, haystack, explicit, at, limit):
     matches.sort(key=lambda match: match[0], reverse=True)
     result = []
     for _, row, exact in matches[:limit]:
-        brief = not exact or ((row["days"] is None or row["days"] >= 14) and row["strength"] < 80)
+        brief = not exact or (
+            (row["days"] is None or row["days"] >= RECENT_MEMORY_DAYS) and row["strength"] < 80
+        )
         result.append({"id": row["id"], "kind": row["kind"],
                        "summary": row["point"] if brief else row["summary"],
                        "emotional_intensity": row["emotional_intensity"],

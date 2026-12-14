@@ -50,6 +50,7 @@ FRAMEWORK_FILES = [
     "Framework/Main.md",
     "Framework/CognitivePipeline.md",
     "Framework/LLM_SLM_CONTRACT.md",
+    "Framework/Endogenous_Behavior.md",
     "Framework/rules_index.yaml",
     "Framework/Psychology/realm_data.yaml",
     "Framework/Schemas/psychosomatic_state.json",
@@ -109,7 +110,7 @@ UPDATE_FILES = [
     "scripts/golem_loop.py",
     "scripts/golem_loop_modules/__init__.py",
     *(f"scripts/golem_loop_modules/{name}.py" for name in (
-        "db", "activities", "projection", "cache", "dreams", "recall", "learning", "lifecycle", "host_notes",
+        "db", "activities", "behavior", "projection", "cache", "dreams", "recall", "learning", "lifecycle", "host_notes",
     )),
     "scripts/golem_paths.py",
     "scripts/golem_physiology.py",

@@ -13,6 +13,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from golem_loop_modules import behavior
+
 
 @contextmanager
 def file_lock(lock_path: Path):
@@ -122,6 +124,7 @@ def ensure_activity_schema(connection):
     )""")
     recall.ensure_schema(connection)
     host_notes.initialize(connection)
+    behavior.ensure_schema(connection)
     if connection.execute("SELECT 1 FROM sqlite_master WHERE name='events' AND type='table'").fetchone():
         ensure_contact_indexes(connection)
     if db_file and stamp is not None:
@@ -178,7 +181,7 @@ def clear_activity_and_archive(connection):
         connection.execute("DELETE FROM memories")
     if connection.execute("SELECT 1 FROM sqlite_master WHERE name='relationships' AND type='table'").fetchone():
         connection.execute("DELETE FROM relationships")
-    for table in ("episode_terms", "memory_terms"):
+    for table in ("episode_terms", "memory_terms", "behavior_branches", "behavior_delivery", "behavior_requests"):
         if connection.execute("SELECT 1 FROM sqlite_master WHERE name=? AND type='table'", (table,)).fetchone():
             connection.execute(f"DELETE FROM {table}")
     if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='request_archive'").fetchone():
@@ -201,7 +204,9 @@ def compact_event_requests(connection, *, apply=False):
             compressed = zlib.compress(row["request"].encode("utf-8"), level=9)
             connection.execute("INSERT INTO request_archive VALUES (?, ?)", (row["id"], compressed))
             # Keep the evidence used by recalculate_expectations and recent_events.
-            slim = {key: data[key] for key in ("at", "assessment", "body_response", "physical_intensity") if key in data}
+            slim = {key: data[key] for key in (
+                "at", "assessment", "body_response", "physical_intensity", "behavior_resolution", "behavior_model_ms",
+            ) if key in data}
             intensity = data.get("tick", {}).get("psychosomatic_snapshot", {}).get("affective_state", {}).get("emotional_intensity")
             if intensity is not None:
                 slim["emotional_intensity"] = intensity
@@ -212,9 +217,15 @@ def compact_event_requests(connection, *, apply=False):
 
 
 def completed_event(connection, event_id):
-    row = connection.execute("SELECT status, decision FROM events WHERE id=?", (event_id,)).fetchone()
+    row = connection.execute("""SELECT status, decision,
+        json_extract(request, '$.behavior_resolution.status') AS behavior_status
+        FROM events WHERE id=?""", (event_id,)).fetchone()
     if row is None or row["status"] not in ("resolved", "failed", "cancelled"):
         return None
     decision = json.loads(row["decision"] or "{}")
-    return {"id": event_id, "status": row["status"],
-            **{key: decision[key] for key in ("reply", "error") if key in decision}}
+    receipt = {"id": event_id, "status": row["status"]}
+    if "error" in decision:
+        receipt["error"] = decision["error"]
+    if "reply" in decision and row["behavior_status"] not in ("blocked", "unavailable"):
+        receipt["reply"] = decision["reply"]
+    return receipt

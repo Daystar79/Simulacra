@@ -1,0 +1,62 @@
+# Endogenous behavioral loop
+
+Golem advances body state and scene time. Simulacra uses the resulting state, feelings, commitments, and memories to decide whether to act. The host executes supported choices and records their results. An unprompted turn can resolve in silence. A character can keep a refusal, change its mind, continue an activity, or put its own interests first.
+
+## Configure the host
+
+For each participating profile, call `golem loop ... configure-behavior settings.json` using the trusted character route and the active context manifest if the profile is bound. Example settings for a fictional profile with one authorized chat recipient follow.
+
+```json
+{
+  "interval_seconds": 300,
+  "capabilities": ["read", "write", "rest", "sleep"],
+  "contacts": {
+    "ari": {"channel": "room", "quiet_utc": [22, 7], "min_interval_seconds": 3600}
+  }
+}
+```
+
+The host lists simulated capabilities after checking the current environment and resources. The contact keys are stable host recipient IDs. The channel is an opaque route resolved by the host. An empty contact map disables outbound contact. A configured route represents standing permission. Apply channel availability, audience rules, and opt-outs at delivery as well. The runtime rechecks configured routes, quiet hours in UTC, and pacing when a worker claims a message. A blocked attempt finishes without automatic redelivery.
+
+Continue to run the normal heartbeat on a schedule. Each profile has a persisted evaluation deadline independent of incoming turns. Earlier queued events retain their order. At the next eligible queue position, Golem gives the timer priority over newer input. One wake processes at most one autonomous evaluation and still honors the normal event limit. Missed evaluations collapse into one opportunity. Scheduled activity events keep their own due times. Hosts that leave behavior unconfigured keep their previous heartbeat and packet behavior.
+
+## Evaluate and persist a choice
+
+The prepared packet includes `behavior_context` when configured. It describes the base possibilities, a bounded selection of relevant acquired branches, available contact routes, recent delivery results, and any prior judgment for the current request. Feasibility comes from the host's capability list and the current state. Simulacra determines desirability. The runtime supplies no preferred behavior or emotion-to-action mapping.
+
+A decision may include `behavior.choice` with `select`, `continue`, `interrupt`, `refuse`, `defer`, `withdraw`, `propose`, or `inactive`. Use `branch` for a selected possibility and optional `reason` for a private appraisal. Use the existing `activity` operations for a timed action. Report observed outcomes through the existing `outcome`, `experience`, and memory fields. Acquiring a branch with `behavior.discovery` requires a stable `id`, existing `parent` discipline or branch, `description`, and optional existing simulated `capability`. Its originating event is retained. An unsupported branch remains a possibility to consider.
+
+For a specific incoming request, the trusted transport supplies a stable `request_id` and speaker ID. Use `behavior.request_choice` to explicitly accept, refuse, defer, or withdraw. Reuse that request ID for an unchanged request. An unrelated activity leaves the original judgment intact. A revision records a new event. Retries of the same event use its committed receipt.
+
+For outbound contact, return a choice such as the following alongside the normal event identifiers and `body_check`.
+
+```json
+{
+  "behavior": {
+    "choice": "select",
+    "branch": "contact",
+    "recipient": "ari",
+    "message": "Want to sit with me for a while?",
+    "reason": "She would like company."
+  }
+}
+```
+
+The character can originate this choice on a clock turn. An autonomous turn uses the contact capability for public delivery. A validated selection queues a durable delivery ID on the same transaction as the character's private decision. Report a later emotional appraisal from an actual outcome. Sending a request leaves the requested interaction unresolved.
+
+## Deliver and record the outcome
+
+These commands are for the trusted host. They use the same profile and UUID checks as other host operations.
+
+1. Call `golem loop ... behavior-claim`. A claim contains only the stable ID, channel, recipient, and exact public message. The adapter uses the configured route to send that message and uses the ID as a transport idempotency key when supported.
+2. Record the actual result with `golem loop ... behavior-result result.json`. The JSON contains `id` and `status`, where status can be `sent`, `blocked`, `unavailable`, `failed`, or `unknown`. Reporting the same result is safe to retry. The next evaluation can see the result and choose what to do.
+3. If a worker stops after claiming a message, use `behavior-deliveries` to find its operational ID. Reconcile it with the transport before reporting success or choosing another send. The queue does not hand the same claimed message to a second worker. An unknown result pauses further contact to that recipient until the host reconciles it.
+4. A real recipient response is an incoming event. When the adapter can correlate it, include `related_delivery_id` and the actual sender. If the recipient explicitly supplied a structured choice, forward it as `interpersonal_response` with `accepted`, `declined`, `deferred`, or `withdrawn`. To withdraw an unsent request, use `behavior.choice: withdraw` with its `delivery_id`.
+
+An unavailable or blocked action retains the original intention in the private event ledger and a distinct execution result. No bodily effect, completed work, or public reply is attributed to that attempt. An ordinary incoming reply still uses the accepted `reply` contract. Simulated activities use the existing ledger and physiology transitions.
+
+## Privacy and verification
+
+Publish only the host delivery payload required by the destination. Keep prepared turns, diagnostic results, `status`, `timeline`, and `behavior-metrics` on operator routes. A private thought, emotion, or unexecuted intention stays private unless the character chooses to express it. Host adapters must apply that boundary to notifications, exports, user logs, and any user-facing API. Administrators with database or inference-host access can inspect private records.
+
+The Python callback path records elapsed model-call time for autonomous evaluations. `behavior-metrics` reports private counts for timer evaluations, resolutions, inactivity, acquired branches, and delivery states. These counts measure operation, not personality. A downstream transport worker must implement the claim and result contract before real outbound messages can be delivered. The repository supplies the queue and host API, and tests it with controlled decisions and a simulated delivery worker.

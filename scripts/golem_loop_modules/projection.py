@@ -104,6 +104,10 @@ def compact_recent_events(events, older_limit=None):
             item["relationship_target"] = target
         if event.get("topic"):
             item["topic"] = event["topic"]
+        if event.get("related_delivery_id"):
+            item["related_delivery_id"] = event["related_delivery_id"]
+            if event.get("interpersonal_response"):
+                item["interpersonal_response"] = event["interpersonal_response"]
         limit = 320 if older_limit is None or index == len(events) - 1 else older_limit
         utterance = message_text(event)
         context = event.get("context") or utterance
@@ -111,7 +115,13 @@ def compact_recent_events(events, older_limit=None):
             item["context"] = context[:limit]
         if utterance and utterance != context:
             item["text"] = utterance[:limit]
-        for key in ("action", "outcome", "reply"):
+        resolution = entry.get("behavior_resolution")
+        if resolution:
+            item["behavior_resolution"] = resolution
+            selected = decision.get("behavior", {})
+            item["behavior"] = {key: selected[key] for key in ("choice", "branch", "reason") if key in selected}
+        blocked = resolution and resolution["status"] in ("blocked", "unavailable", "pending")
+        for key in (("reply",) if blocked else ("action", "outcome", "reply")):
             if isinstance(decision.get(key), str) and decision[key]:
                 item[key] = decision[key][:limit]
         assessment = entry.get("assessment") or {}
@@ -545,6 +555,19 @@ def pending_request(connection):
             request["goal_guidance"] = " ".join([request.get("goal_guidance", ""), *follow_up]).strip()
     if request["event"]["kind"] != "incoming":
         request["goal_guidance"] = " ".join(filter(None, (request.get("goal_guidance"), BODY_FEEDBACK_GUIDANCE)))
+    if request.get("behavior_context"):
+        request["goal_guidance"] = " ".join(filter(None, (request.get("goal_guidance"), (
+            "Use behavior_context as a list of possibilities. Choose by the character's feelings, priorities, and "
+            "circumstances. You may decline, defer, interrupt, revise your judgment, or do nothing. Respect a prior "
+            "refusal on the same request until circumstances change or you actually choose to revise it. When the "
+            "event has a request_id, use behavior.request_choice to accept, refuse, defer, or withdraw explicitly. "
+            "Use behavior.choice with select, continue, interrupt, refuse, defer, withdraw, propose, or inactive. "
+            "For select, give a branch ID. Start and finish timed actions with the existing activity contract. "
+            "To contact someone independently, select contact with a recipient ID and the intended public message "
+            "in behavior.message. Keep motivation in behavior.reason. Wait for delivery or a real response "
+            "before reporting any interpersonal outcome. To save a discovered possibility, give behavior.discovery "
+            "with id, parent, description, and an optional existing simulated capability."
+        ))))
     if any(memory.get("kind") == "episode" for memory in request.get("recalled_memories", ())):
         gist = "Treat recalled episodes as approximate recollections. Leave uncertain wording and details open."
         if request["event"]["kind"] == "incoming":
@@ -612,7 +635,7 @@ def decision_context(request):
         if key in affect:
             context[key] = affect[key]
     for key in ("character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives",
-                "goal_guidance", "scene_time", "motivation_evidence", "recalled_memories", "learned", "activity", "maintenance_needs", "pressing_needs", "body_echo", "expectations",
+                "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "learned", "activity", "maintenance_needs", "pressing_needs", "body_echo", "expectations",
                 "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations", "relationship_state", "reply_guidance", "expression_guidance", "voice_guidance", "app_render"):
         if request.get(key):
             context[key] = request[key]

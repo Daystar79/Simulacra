@@ -141,6 +141,29 @@ class TestWeightedRecall(unittest.TestCase):
             self.assertTrue(hits, "episodic recall returned nothing")
             self.assertEqual(hits[0]["id"], "episode:old-cover")
 
+    def test_recent_episodes_break_relevance_ties_and_include_resolved_outcome(self):
+        with sqlite3.connect(":memory:") as db:
+            db.row_factory = sqlite3.Row
+            db.execute("CREATE TABLE events (id TEXT PRIMARY KEY, due REAL, input TEXT, decision TEXT, status TEXT, request TEXT)")
+            boundary = 1700000000
+            for ident, due, words, intensity in (
+                ("distinct", boundary - 86400, "Bicycle brake inspection.", 30),
+                ("old", boundary, "Bicycle brake.", 100),
+                ("recent", boundary + 1, "Bicycle brake.", 40),
+            ):
+                db.execute("INSERT INTO events VALUES (?, ?, ?, ?, 'resolved', ?)", (
+                    ident, due, json.dumps({"kind": "incoming", "text": words}),
+                    json.dumps({"outcome": "A seized bolt delayed the repair. A later detail."}),
+                    json.dumps({"emotional_intensity": intensity}),
+                ))
+            hits = learning.recall_past_episodes(
+                db, {"text": "bicycle brake inspection"}, boundary + 86400,
+                recent_after=boundary, scan_limit=3,
+            )
+            self.assertEqual([hit["id"] for hit in hits], ["episode:distinct", "episode:recent", "episode:old"])
+            self.assertEqual(hits[1]["summary"], "Bicycle brake. A seized bolt delayed the repair.")
+            self.assertEqual(hits[2]["summary"], "Bicycle brake.")
+
     def test_physical_sensation_and_intent_can_each_sustain_recall(self):
         with sqlite3.connect(":memory:") as db:
             db.row_factory = sqlite3.Row

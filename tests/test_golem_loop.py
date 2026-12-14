@@ -1164,7 +1164,12 @@ class TestGolemLoop(unittest.TestCase):
                 seen.append(req)
                 eid = req["event"]["id"]
                 if eid == "day1":
-                    return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": eid, "reply": "I tightened the bicycle brake cable on Elm Street."}
+                    return {
+                        "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                        "id": eid,
+                        "reply": "I tightened the bicycle brake cable on Elm Street.",
+                        "outcome": "A test ride confirmed the repair. The weather turned cloudy.",
+                    }
                 return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": eid, "reply": "Okay."}
 
             golem_loop.wake_character(
@@ -1179,14 +1184,17 @@ class TestGolemLoop(unittest.TestCase):
             self.assertEqual(seen[-1]["recent"], [])
             self.assertNotIn("recalled_memories", seen[-1])
 
-            # Day 3, cue matches Day 1: recent stays empty (beyond 2h), Day 1 episode is recalled on demand.
+            # Almost two weeks later, the cue recalls the episode and its outcome.
             golem_loop.wake_character(
                 db, decide,
-                event={"id": "day3", "kind": "incoming", "at": (start + timedelta(days=2)).isoformat(),
+                event={"id": "day14", "kind": "incoming", "at": (start + timedelta(days=13)).isoformat(),
                        "relationship_target": "alex", "text": "How is the bicycle brake holding up?"})
             self.assertEqual(seen[-1]["recent"], [])
             recalled = seen[-1].get("recalled_memories", [])
-            self.assertTrue(any(m["id"] == "episode:day1" and m["kind"] == "episode" for m in recalled))
+            repair, = (m for m in recalled if m["id"] == "episode:day1")
+            self.assertEqual(repair["kind"], "episode")
+            self.assertIn("A test ride confirmed the repair.", repair["summary"])
+            self.assertNotIn("cloudy", repair["summary"])
 
     def test_no_recall_query_without_cues(self):
         with sqlite3.connect(":memory:") as connection:

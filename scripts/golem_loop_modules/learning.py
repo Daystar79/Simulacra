@@ -308,14 +308,17 @@ def ensure_episode_index(connection):
     connection.execute("""CREATE TABLE episode_terms (
         term TEXT NOT NULL, event_id TEXT NOT NULL, PRIMARY KEY (term, event_id)
     ) WITHOUT ROWID""")
-    for row in connection.execute("""SELECT id, input, decision FROM events
+    for row in connection.execute("""SELECT id, input, decision,
+            json_extract(request, '$.behavior_resolution.status') AS behavior_status FROM events
             WHERE status='resolved' AND coalesce(json_extract(input, '$.kind'), 'incoming') != 'idle'"""):
         event = {**json.loads(row["input"]), "id": row["id"]}
-        index_episode(connection, event, json.loads(row["decision"] or "{}"))
+        decision = {} if row["behavior_status"] in ("blocked", "unavailable") else json.loads(row["decision"] or "{}")
+        index_episode(connection, event, decision)
 
 
-def recall_past_episodes(connection, event, before_timestamp, *, target=None, limit=4, scan_limit=500):
-    """Retrieve relevant old episodes and project a single remembered point."""
+def recall_past_episodes(connection, event, before_timestamp, *, recent_after=None, target=None,
+                         limit=4, scan_limit=500):
+    """Retrieve cue-matched episodes, retaining more context for recent experiences."""
     stim = event.get("stimulus") if isinstance(event.get("stimulus"), dict) else {}
     conv = stim.get("conversation") if isinstance(stim.get("conversation"), dict) else {}
     topic = episode_topic(event)
@@ -336,6 +339,8 @@ def recall_past_episodes(connection, event, before_timestamp, *, target=None, li
                GROUP BY t.event_id
            )
            SELECT e.id, e.due, e.input, e.decision, m.overlap, m.topic_match,
+                  e.due > :recent_after AS within_recent_memory,
+                  json_extract(e.request,'$.behavior_resolution.status') AS behavior_status,
                   coalesce(json_extract(e.request,'$.emotional_intensity'),
                            json_extract(e.request,'$.tick.psychosomatic_snapshot.affective_state.emotional_intensity'),
                            50) AS intensity,
@@ -344,14 +349,17 @@ def recall_past_episodes(connection, event, before_timestamp, *, target=None, li
            WHERE e.status='resolved' AND e.due < :before
                  AND (m.topic_match OR m.overlap >= :minimum)
            ORDER BY (m.overlap + 3 * m.topic_match) DESC,
-                    max(intensity, physical) DESC, e.due DESC, e.rowid DESC LIMIT :candidates""",
+                    within_recent_memory DESC, max(intensity, physical) DESC,
+                    e.due DESC, e.rowid DESC LIMIT :candidates""",
         {"topic": topic_term, "terms": json.dumps(sorted(search)), "before": before_timestamp,
+         "recent_after": recent_after,
          "minimum": 2 if len(terms) >= 2 else 1, "candidates": scan_limit},
     ).fetchall()
     scored = []
     for row in rows:
         past_event = json.loads(row["input"])
-        details = episode_details(past_event, json.loads(row["decision"] or "{}"))
+        decision = {} if row["behavior_status"] in ("blocked", "unavailable") else json.loads(row["decision"] or "{}")
+        details = episode_details(past_event, decision)
         sentences = [
             sentence.strip()
             for line in details
@@ -360,16 +368,23 @@ def recall_past_episodes(connection, event, before_timestamp, *, target=None, li
         ]
         if not sentences:
             continue
-        point = recall.key_point(max(sentences, key=lambda sentence: len(terms & recall.content_terms(sentence))))
+        best_sentence = max(sentences, key=lambda sentence: len(terms & recall.content_terms(sentence)))
+        point = recall.key_point(best_sentence)
+        outcome = decision.get("outcome")
+        if row["within_recent_memory"] and isinstance(outcome, str) and outcome.strip():
+            outcome_point = recall.key_point(outcome)
+            if outcome_point != point:
+                point = f"{point} {recall.key_point(outcome, limit=79)}"
         past_target = resolve_relationship_target(past_event)
         strength = max(row["intensity"], row["physical"])
         relevance = row["overlap"] + 3 * row["topic_match"]
         scored.append((
-            relevance, bool(target and past_target == target), strength, row["due"],
+            relevance, bool(target and past_target == target), bool(row["within_recent_memory"]),
+            strength, row["due"],
             {"id": f"episode:{row['id']}", "kind": "episode", "detail": "key_point",
              "emotional_intensity": row["intensity"], "physical_intensity": row["physical"],
              "strength": strength, "at": datetime.fromtimestamp(row["due"], timezone.utc).isoformat(),
              "summary": f"with {past_target}: {point}" if past_target else point},
         ))
-    scored.sort(key=lambda item: item[:4], reverse=True)
+    scored.sort(key=lambda item: item[:-1], reverse=True)
     return [item[-1] for item in scored[:limit]]

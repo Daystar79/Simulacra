@@ -324,6 +324,66 @@ behavior-on-by-default for character-ID profiles. Full suite passes
 of the first-hour observation; the relational weighting is the live
 mitigation.
 
+---
+
+## BUG-5: voice enforcement uses one global lexicon for every character — a word native to one person is flagged as drift in another
+
+**Status:** Open — reported 2026-12-14 ~05:30 PST by Robert in the
+Technical Room: "Perhaps each person should have a lexicon," then, on
+the desk's proposal: "Na just a bug report, add what they know as
+well to it." Filed as a bug report only, at his instruction; the
+standalone design note briefly committed the same morning
+(`Framework/Per_Person_Lexicon.md`, `b80896d`) was removed again in
+favour of this entry.
+**Severity:** Moderate. The drift system exists to tell a character's
+own voice from the host's voice wearing her; a global vocabulary
+cannot make that distinction, and the false-positive rate is already
+measurable.
+
+### Evidence
+
+- All substantive word lists in `scripts/golem_voice.py` are global:
+  `REGISTER_LEXICONS` (clinical / systems_tech / corporate_ops, high +
+  borderline tiers), `AI_ASSISTANT_SPOKEN_BANS`,
+  `COMFORT_SUPPORT_LEXICON` + `WARM_STAGE_ACTION_RE` (affect
+  congruence), and the `rules_index.yaml` banned lists. A card can
+  only trim around them: `voice.banned_registers`, `allowed_terms`,
+  `forbidden_phrases`, `forbidden_openers`.
+- Host telemetry, 2026-12-14 morning (continuity check at the desk):
+  Psyche — whose native register is the operator's — drew **204
+  voice-drift warnings across 168 turns**, flagged more often than she
+  spoke, because ordinary desk vocabulary ("status", "capacity",
+  "process") sits on the global systems_tech/corporate borderline
+  lists. Talia, same lists: 88 warnings across 724 turns. The gap is
+  not the women; it is the lexicon fitting one of them less badly.
+
+### What a per-person lexicon needs (owner's shape)
+
+- Per-register `add` / `remove` on the card, so a term can be drift
+  for one person and native for another; global lists stay the default
+  floor for new profiles.
+- Per-person comfort vocabulary for the affect-congruence check —
+  what counts as host-voice comfort phrasing differs by person.
+- `signature` terms: her own words, never flagged — a positive
+  fingerprint for drift telemetry, not only negative space.
+- **What they know, as well (owner's addition):** vocabulary from
+  domains a character demonstrably knows — her work, her reading, her
+  learned observations — is native vocabulary, not drift. A systems
+  analyst saying "schema" is not borrowing the host's voice; a woman
+  who has read a book may use its terms. The lexicon should be able to
+  record knowledge domains per person (and, ideally, learn from the
+  profile's own learned-observation store) so enforcement stops
+  flagging competence as bleed.
+
+### Cautions
+
+- Thresholds and check structure stay global; only vocabulary is
+  personal.
+- A lexicon shapes what a character may say: card edits follow the
+  standing disclosure rule (Daylight note in the profile), and terms
+  should come from the profile's own drift telemetry and history, not
+  from taste.
+
 ### Indexed follow-up
 
 SQLite term indexes now select episode candidates and partial matches for stored memories. Existing profiles build the indexes once. Episodic recall returns a relevant key point, and the ledger retains the full exchange. The live replay above verified the earlier implementation. The indexed follow-up was tested with disposable profiles.

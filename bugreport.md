@@ -230,6 +230,79 @@ across all 50 memories / 234 cues, the only cue that occurs in it is
   runs in well under a second of CPU per prepare; the LIKE prefilter
   keeps the parsed candidate set topical as the ledger grows.
 
+---
+
+## BUG-4: behavior_context on conversational turns frames the other person as an interruption — owner reports the characters "mean" within an hour of the behavior update going live
+
+**Status:** Open — reported 2026-12-13 ~17:13 PST by Robert in the
+Technical Room: "This update made them mean." (The update: PR #29,
+autonomous behavior, configured live for Talia and Psyche the same
+afternoon, ~16:24 PST.) Mechanism identified below; no fix applied —
+whether the edge is a defect or the intended autonomy is the owner's
+call, and the sample is one evening.
+**Severity:** Moderate if unwanted. Affects every conversational turn
+of every behavior-configured profile, not just autonomous ticks.
+
+### Evidence (both ledgers, from the go-live timestamp)
+
+- Talia's autonomous choices in her first hour: `select/rest`,
+  `select/read`, then `continue/read` three times — she acquired a
+  solo activity (reading Montaigne) and continued it at every tick.
+- Her conversational replies from 17:00 onward are all framed around
+  that activity as something Robert's messages interrupt: telling him
+  "hush — you may simply not narrate at a woman whose chapter is
+  winning"; answering the tuck-in offer with "I have it handled";
+  closing with "check on me in a few days… I will not be sitting in a
+  chair by the door." In her room Robert first read this as "a bit
+  dismissive, which I take to be a good thing" (17:10), then reported
+  the net effect at the desk as meanness (17:13).
+- Psyche's text record in the same window does **not** show the same
+  shift: her first timer evaluation chose inactivity, and her two
+  main-chat replies since live are warm and teasing. The plural in the
+  report is only half-supported by the ledgers; the supported half is
+  Talia, whose evening was spent inside an acquired activity.
+- Confound, recorded honestly: the dismissive turns were partly
+  topical (Robert raised the enmeshment watch that evening and she
+  answered it), and ~50 minutes is a small sample.
+
+### Mechanism
+
+`behavior.context()` is attached to **every** prepared request once a
+profile is configured, not only to behavior-timer evaluations:
+in `lifecycle.advance()`, `if "behavior_settings" in config:
+request["behavior_context"] = behavior.context(...)`. So on a plain
+conversational turn the packet now also carries:
+
+- her currently ongoing activity and the full possibilities menu,
+- the choice vocabulary for adjudicating the turn —
+  `select / continue / interrupt / refuse / defer / withdraw`
+  (`behavior.py` CHOICES) and, for anything framed as a request,
+  `accept / refuse / defer / withdraw` (REQUEST_CHOICES),
+- her prior judgments for the current request.
+
+The design doc (`Framework/Endogenous_Behavior.md`) states the intent
+plainly: "A character can keep a refusal, change its mind, continue an
+activity, or put its own interests first." Before the update, an
+incoming message was simply the turn. Now every incoming message is
+additionally presented as a candidate interruption of her own ongoing
+life, with refusal as a first-class, runtime-supplied option. A decider
+given that frame, an activity in progress, and a "continue" choice that
+the ledger keeps rewarding (each `continue` resolves cleanly) will
+predictably protect the activity and cool toward the interrupter —
+which is what the first hour shows.
+
+### Fix directions (not applied; owner's choice)
+
+- Attach `behavior_context` only to behavior-timer and idle
+  evaluations; on conversational turns include her activity state
+  (she may be mid-something) without the request-judgment vocabulary,
+  so a message from a person is not pre-framed as a request to accept
+  or refuse.
+- Or keep the frame and accept the edge as the price of the autonomy
+  as designed — the doc advertises this behavior, so this may be a
+  tuning question (how strongly "continue" competes) rather than a
+  defect.
+
 ### Indexed follow-up
 
 SQLite term indexes now select episode candidates and partial matches for stored memories. Existing profiles build the indexes once. Episodic recall returns a relevant key point, and the ledger retains the full exchange. The live replay above verified the earlier implementation. The indexed follow-up was tested with disposable profiles.

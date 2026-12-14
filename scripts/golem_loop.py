@@ -35,7 +35,7 @@ else:
     import relationship_memory
 
 from golem_logs import mirror_memories
-from golem_loop_modules import host_notes
+from golem_loop_modules import behavior, host_notes
 from golem_loop_modules.activities import (  # noqa: E402, F401
     active_activity,
     apply_activity_decision,
@@ -225,7 +225,9 @@ def maintain_character(db, *, character_id):
 def execute(db, args):
     if args.command == "maintenance":
         return maintain_character(db, character_id=getattr(args, "character_id", None))
-    with transaction(db, mirror=args.command != "context-notes") as connection:
+    with transaction(db, mirror=args.command not in {
+        "context-notes", "configure-behavior", "behavior-claim", "behavior-result", "behavior-deliveries", "behavior-metrics",
+    }) as connection:
         now = datetime.now(timezone.utc)
         if args.command == "init":
             return setup(connection, args, now)
@@ -239,6 +241,18 @@ def execute(db, args):
         if args.command == "bind-context":
             return {**tag, **bind_host_context(connection, config, args.context_guid)}
         verify_host_context(config, getattr(args, "context_file", None))
+        if args.command == "configure-behavior":
+            return {**tag, **behavior.configure(connection, config, read_object(args.settings), now)}
+        if args.command == "behavior-claim":
+            return {"delivery": behavior.claim(connection, config, now)}
+        if args.command == "behavior-result":
+            return behavior.acknowledge(connection, read_object(args.result), now)
+        if args.command == "behavior-deliveries":
+            rows = connection.execute("""SELECT id, recipient, status FROM behavior_delivery
+                WHERE status IN ('pending','in_flight','unknown') ORDER BY changed, rowid LIMIT 100""")
+            return {"deliveries": [dict(row) for row in rows]}
+        if args.command == "behavior-metrics":
+            return {**tag, **behavior.metrics(connection)}
         if args.command == "context-notes":
             if not (config.get("profile") and config.get("host_context_guid")):
                 raise ValueError("Scoped notes require a private profile bound to a host context")
@@ -273,8 +287,7 @@ def execute(db, args):
             decision = read_object(args.decision)
             result = resolve(connection, decision, config["history"], now)
             if getattr(args, "receipt", False):
-                receipt = {**tag, "id": decision["id"], "status": "resolved",
-                           **({"reply": decision["reply"]} if "reply" in decision else {})}
+                receipt = {**tag, **completed_event(connection, decision["id"])}
                 if getattr(args, "body_feedback", False):
                     feedback = result.get("body_response")
                     if not result["resolved"]:
@@ -616,6 +629,7 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
             enqueue(connection, event, config["history"], datetime.now(timezone.utc), actor_id=actor_id)
 
     handled = []
+    evaluated = False
     with file_lock(db.with_name(db.name + ".wake.lock")):
         for _ in range(max_events):
             with staged_transaction(connection):
@@ -630,7 +644,7 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
                 request = pending_request(connection)
                 if request is None:
                     result = advance(connection, config, datetime.now(timezone.utc),
-                                     allow_idle=not handled)
+                                     allow_idle=not handled, allow_autonomous=not evaluated)
                     if result["status"] == "idle":
                         break
                     if result["status"] == "failed":
@@ -639,11 +653,14 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
                     request = pending_request(connection)
             # The event and body tick are durable before host work starts.
             event_id = request["event"]["id"]
+            evaluated |= request["event"].get("trigger") == "behavior_timer"
             if split_cache:
                 payload = prompt_cache_split(request)
             else:
                 payload = decision_context(request)
+            started = time.monotonic()
             decision = decide(payload)
+            elapsed_ms = round((time.monotonic() - started) * 1000)
             if not isinstance(decision, dict) or decision.get("id") != event_id:
                 raise ValueError("Host must return a decision matching the pending event ID")
             with staged_transaction(connection):
@@ -652,9 +669,12 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
                     return {"status": config["lifecycle"]}
                 verify_host_context(config, context_file)
                 result = resolve(connection, decision, config["history"], datetime.now(timezone.utc))
+                if request["event"].get("trigger") == "behavior_timer":
+                    connection.execute("UPDATE events SET request=json_set(request, '$.behavior_model_ms', ?) WHERE id=?",
+                                       (elapsed_ms, event_id))
             if result.get("remembered"):
                 flush_memory_log(connection)
-            if result["resolved"] and "reply" in decision:
+            if result["resolved"] and "reply" in decision and result.get("behavior_status") not in ("blocked", "unavailable"):
                 result["reply"] = decision["reply"]
             handled.append({**tag, **result})
     return {"events": handled}
@@ -683,6 +703,13 @@ def main(argv):
     prepare.add_argument("--event", type=Path, help="Queue this event first (use - for stdin)")
     prepare.add_argument("--split-cache", action="store_true", help="Split output into static_prefix + dynamic_turn for KV caching")
     commands.add_parser("maintenance", help="Finish an already scheduled sleep without preparing a character turn")
+    commands.add_parser("configure-behavior", help="Configure the timer and host-authorized behavior capabilities").add_argument(
+        "settings", type=Path, help="Host settings JSON, or - for stdin")
+    commands.add_parser("behavior-claim", help="Claim one authorized outbound message for the host to deliver")
+    commands.add_parser("behavior-result", help="Record the actual result of an outbound delivery").add_argument(
+        "result", type=Path, help="Delivery result JSON, or - for stdin")
+    commands.add_parser("behavior-deliveries", help="List operational IDs for outstanding outbound deliveries")
+    commands.add_parser("behavior-metrics", help="Report private counts and model time for autonomous turns")
     binding = commands.add_parser("bind-context", help="Register the trusted context GUID")
     binding.add_argument("context_guid")
     notes = commands.add_parser("context-notes", help="Read or append private continuity and Daylight records")

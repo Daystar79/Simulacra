@@ -1,0 +1,218 @@
+import json
+import unittest
+from argparse import Namespace
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from scripts import golem_loop as loop
+from scripts.golem_loop_modules import behavior
+
+BODY_CHECK = {"ate": False, "slept": False, "sensation": "none"}
+
+
+class TestEndogenousBehavior(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.start = datetime.now(timezone.utc) - timedelta(minutes=5)
+        self.card = self.root / "card.yaml"
+        self.card.write_text("name: Mira\n", encoding="utf-8")
+        self.db = self.root / "mira.sqlite3"
+        loop.initialize_character(self.db, self.card, character_id="mira", history_at=self.start.isoformat())
+        self.settings = {"interval_seconds": 3600, "capabilities": ["read", "write"],
+                         "contacts": {"ari": {"channel": "room"}, "bea": {"channel": "room"}}}
+        self.configure()
+
+    def configure(self, **overrides):
+        with loop.transaction(self.db) as conn:
+            behavior.configure(conn, loop.runtime_config(conn), {**self.settings, **overrides}, self.start)
+
+    def operation(self, command, **kwargs):
+        return loop.execute(self.db, Namespace(command=command, **kwargs))
+
+    def resolve(self, request, **decision):
+        return {"id": request["event"]["id"], "character_id": "mira", "body_check": BODY_CHECK, **decision}
+
+    def event(self, ident, seconds, **values):
+        return {"id": ident, "kind": "world", "at": (self.start + timedelta(seconds=seconds)).isoformat(), **values}
+
+    def turn(self, event, decide, **kwargs):
+        return loop.wake_character(self.db, lambda req: self.resolve(req, **decide(req)),
+                                   event=event, max_events=1, **kwargs)["events"][0]
+
+    def status(self):
+        return self.operation("status")["history"]
+
+    def test_timer_precedes_newer_input_and_coalesces_offline_ticks(self):
+        self.configure(interval_seconds=30)
+        first = self.event("earlier", 20, kind="incoming", text="Morning.")
+        second = self.event("later", 40, kind="incoming", text="Still there?")
+        self.turn(first, lambda _: {})
+        seen = []
+
+        def decide(request):
+            seen.append(request["event"])
+            self.assertEqual(request["event"]["trigger"], "behavior_timer")
+            self.assertIn("possibilities", request["behavior_context"])
+            return {"behavior": {"choice": "inactive", "reason": "She wants a quiet moment."}}
+
+        result = self.turn(second, decide)
+        self.assertNotIn("reply", result)
+        self.assertEqual(self.status()["last_event_at"], second["at"])
+        loop.wake_character(self.db, lambda req: self.resolve(req), max_events=1)
+        with loop.transaction(self.db) as conn:
+            rows = conn.execute("SELECT id, status FROM events ORDER BY due, rowid").fetchall()
+            self.assertEqual({row["status"] for row in rows}, {"resolved"})
+            self.assertEqual(sum(row["id"].startswith("idle:") for row in rows), 1)
+        metrics = self.operation("behavior-metrics")
+        self.assertEqual(metrics["timer_evaluations"], 1)
+        self.assertEqual(metrics["inactive_evaluations"], 1)
+
+    def test_private_acquisition_and_refusal_survive_restart(self):
+        incoming = {"kind": "incoming", "relationship_target": "ari", "request_id": "company"}
+        self.turn(self.event("request", 0, text="Come sit with me.", **incoming), lambda _: {
+            "behavior": {"choice": "refuse", "reason": "She wants time to finish drafting.",
+                         "discovery": {"id": "poetry", "parent": "write", "description": "Try writing a poem.",
+                                       "capability": "write"}},
+            "experience": {"stimulus": {"emotions": {"anger": 70}}},
+        })
+
+        def continue_work(request):
+            self.assertEqual(request["behavior_context"]["previous_judgment"], {
+                "choice": "refuse", "event_id": "request",
+            })
+            self.assertGreater(request["emotions"]["anger"], 0)
+            self.assertTrue(request["behavior_context"]["acquired"][0]["available"])
+            return {"behavior": {"choice": "select", "branch": "poetry"}, "action": "Writes a line."}
+
+        result = self.turn(self.event("again", 1, text="Sit with me?", **incoming), continue_work)
+        self.assertNotIn("reply", result)
+
+        def revise(request):
+            self.assertEqual(request["behavior_context"]["previous_judgment"]["choice"], "refuse")
+            return {"behavior": {"choice": "inactive", "request_choice": "accept"}, "reply": "I can sit now."}
+
+        result = self.turn(self.event("changed", 2, text="There is room now.", **incoming), revise)
+        self.assertEqual(result["reply"], "I can sit now.")
+        with loop.transaction(self.db) as conn:
+            self.assertEqual(conn.execute("SELECT choice FROM behavior_requests").fetchone()[0], "accept")
+            self.assertEqual(conn.execute("SELECT event_id FROM behavior_branches").fetchone()[0], "request")
+
+    def test_outbound_contact_is_a_private_choice_and_a_single_public_dispatch(self):
+        self.configure(interval_seconds=30)
+
+        def decide(request):
+            self.assertEqual(request["event"]["trigger"], "behavior_timer")
+            return self.resolve(request, behavior={
+                "choice": "select", "branch": "contact", "recipient": "ari",
+                "message": "Want to sit with me?", "reason": "She misses him.",
+            })
+
+        result = loop.wake_character(self.db, decide, max_events=1)["events"][0]
+        self.assertEqual(result["behavior_status"], "pending")
+        self.assertNotIn("reply", result)
+        with ThreadPoolExecutor(2) as pool:
+            receipts = list(pool.map(lambda _: self.operation("behavior-claim")["delivery"], range(2)))
+        delivery, = [receipt for receipt in receipts if receipt]
+        self.assertEqual(delivery, {"id": f"mira:{result['id']}", "recipient": "ari",
+                                    "channel": "room", "message": "Want to sit with me?"})
+        self.assertEqual(self.operation("behavior-deliveries"), {"deliveries": [{
+            "id": delivery["id"], "recipient": "ari", "status": "in_flight",
+        }]})
+        confirmation = self.root / "confirmation.json"
+        confirmation.write_text(json.dumps({"id": delivery["id"], "status": "sent"}))
+        self.assertEqual(self.operation("behavior-result", result=confirmation),
+                         self.operation("behavior-result", result=confirmation))
+        self.assertEqual(self.operation("behavior-claim"), {"delivery": None})
+        with loop.transaction(self.db) as conn:
+            saved = json.loads(conn.execute("SELECT decision FROM events").fetchone()[0])
+            self.assertEqual(saved["behavior"]["reason"], "She misses him.")
+        selection, = self.operation("timeline", limit=1)
+        self.assertEqual(selection["behavior_resolution"]["delivery_status"], "sent")
+
+        def answer(request):
+            self.assertEqual(request["event"]["related_delivery_id"], delivery["id"])
+            self.assertEqual(request["event"]["text"], "Not now.")
+            self.assertEqual(request["event"]["interpersonal_response"], "deferred")
+            return {"behavior": {"choice": "defer", "reason": "Give him space."}}
+
+        self.turn({"id": "response", "kind": "incoming", "relationship_target": "ari",
+                   "text": "Not now.", "related_delivery_id": delivery["id"], "interpersonal_response": "deferred"}, answer)
+
+    def test_unavailable_contact_preserves_choice_and_no_delivery(self):
+        event = self.event("missing", 0)
+
+        def decide(_):
+            return {"behavior": {"choice": "select", "branch": "contact", "recipient": "unavailable",
+                                 "message": "Want to sit with me?", "reason": "She misses him."}}
+
+        result = self.turn(event, decide)
+        self.assertEqual(result["behavior_status"], "unavailable")
+        self.assertEqual(self.operation("behavior-claim"), {"delivery": None})
+        episode = self.operation("timeline", limit=10)[0]
+        self.assertEqual(episode["decision"]["behavior"]["choice"], "select")
+        self.assertEqual(episode["behavior_resolution"]["status"], "unavailable")
+
+    def test_quiet_hours_apply_again_when_claiming_an_accepted_message(self):
+        self.turn(self.event("outbound", 0), lambda _: {"behavior": {
+            "choice": "select", "branch": "contact", "recipient": "ari", "message": "Are you home?",
+        }})
+        hour = datetime.now(timezone.utc).hour
+        self.configure(contacts={"ari": {"channel": "room", "quiet_utc": [hour, (hour + 2) % 24]}})
+        self.assertEqual(self.operation("behavior-claim"), {"delivery": None})
+        self.assertEqual(self.operation("behavior-metrics")["delivery_statuses"], {"blocked": 1})
+
+    def test_contact_waits_when_a_previous_attempt_is_unconfirmed(self):
+        def select(_):
+            return {"behavior": {"choice": "select", "branch": "contact", "recipient": "ari",
+                                 "message": "Are you home?"}}
+
+        self.turn(self.event("first-contact", 0), select)
+        self.assertEqual(self.turn(self.event("second-contact", 1), select)["behavior_status"], "blocked")
+        delivery = self.operation("behavior-claim")["delivery"]
+        confirmation = self.root / "confirmation.json"
+        confirmation.write_text(json.dumps({"id": delivery["id"], "status": "unknown"}))
+        self.operation("behavior-result", result=confirmation)
+        self.assertEqual(self.turn(self.event("third-contact", 2), select)["behavior_status"], "blocked")
+        self.assertEqual(self.operation("behavior-claim"), {"delivery": None})
+        self.assertEqual(self.operation("behavior-deliveries")["deliveries"][0]["status"], "unknown")
+
+    def test_unavailable_behavior_cannot_apply_its_claimed_outcome(self):
+        before = 40
+        with loop.transaction(self.db) as conn:
+            config = loop.runtime_config(conn)
+            config["history"]["hunger"] = before
+            conn.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+        result = self.turn(self.event("cook", 0), lambda _: {
+            "behavior": {"choice": "select", "branch": "eat", "reason": "She wants soup."},
+            "outcome": "Ate soup.", "reply": "I finished the soup.",
+            "body_check": {**BODY_CHECK, "ate": True}, "experience": {"stimulus": {"food_intake": 30}},
+        })
+        self.assertEqual(result["behavior_status"], "unavailable")
+        self.assertNotIn("reply", result)
+        self.assertEqual(self.status()["hunger"], before)
+        retry = loop.wake_character(self.db, lambda _: self.fail("Expected a receipt"), event=self.event("cook", 0))
+        self.assertNotIn("reply", retry["events"][0])
+
+    def test_sustained_inactive_evaluations_remain_bounded(self):
+        self.configure(interval_seconds=900)
+        for slot in range(1, 97):
+            at = self.start + timedelta(seconds=900 * slot)
+            with loop.transaction(self.db) as conn:
+                config = loop.runtime_config(conn)
+                self.assertEqual(loop.advance(conn, config, at)["status"], "pending")
+                request = loop.pending_request(conn)
+                decision = self.resolve(request, behavior={"choice": "inactive"})
+                if request.get("pressing_needs"):
+                    decision["need_deferral"] = [{"need": item["need"], "reason": "Wait until ready."}
+                                                 for item in request["pressing_needs"]]
+                loop.resolve(conn, decision, request["tick"]["next_history"], at)
+                self.assertEqual(loop.advance(conn, loop.runtime_config(conn), at), {"status": "idle"})
+        metrics = self.operation("behavior-metrics")
+        self.assertEqual(metrics["timer_evaluations"], 96)
+        self.assertEqual(metrics["resolved_evaluations"], 96)
+        self.assertEqual(metrics["inactive_evaluations"], 96)
+        self.assertEqual(metrics["delivery_statuses"], {})

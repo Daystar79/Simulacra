@@ -18,7 +18,7 @@ import golem_voice  # noqa: E402
 from golem_logs import mirror_memories
 import goal_evolution  # noqa: E402
 import relationship_memory  # noqa: E402
-from golem_loop_modules import dreams, recall
+from golem_loop_modules import behavior, dreams, recall
 from golem_loop_modules.activities import active_activity, apply_activity_decision, recover_missed_activity_completion  # noqa: E402
 from golem_loop_modules.cache import (  # noqa: E402
     build_identity_anchor,
@@ -47,6 +47,7 @@ from golem_loop_modules.projection import (  # noqa: E402
     body_echo,
     compact_recent_events,
     is_tuck_in,
+    message_text,
     repeated_action_pattern,
     repeated_reply_pattern,
     resolve_relationship_target,
@@ -299,6 +300,10 @@ def require_consistent_reply(tick, reply, *, request=None, card=None):
 
 
 def enqueue(connection, event, history, now, *, actor_id=None):
+    if event.get("trigger") == "behavior_timer":
+        raise ValueError("The behavior timer is managed by the runtime")
+    if "request_id" in event:
+        behavior.identifier(event["request_id"], "External request")
     if "character_id" in event:
         config = runtime_config(connection)
         owner = config.get("character_id") or cached_identity(connection)
@@ -326,6 +331,18 @@ def enqueue(connection, event, history, now, *, actor_id=None):
     # An exact replay of a pre-migration event retains its original speaker routing.
     if saved != event and actor_id is not None and event["kind"] == "incoming" and not resolve_relationship_target(event):
         event = {**event, "relationship_target": relationship_memory.validate_target(actor_id)}
+    if "related_delivery_id" in event:
+        if event["kind"] != "incoming" or not isinstance(event["related_delivery_id"], str):
+            raise ValueError("Only an incoming response can reference a delivery")
+        delivery = connection.execute("SELECT recipient, status FROM behavior_delivery WHERE id=?",
+                                      (event["related_delivery_id"],)).fetchone()
+        if not delivery or delivery["recipient"] != resolve_relationship_target(event) or delivery["status"] not in ("sent", "unknown"):
+            raise ValueError("The response must come from the recipient of an attempted delivery")
+    if "interpersonal_response" in event and (
+        "related_delivery_id" not in event
+        or event["interpersonal_response"] not in ("accepted", "declined", "deferred", "withdrawn")
+    ):
+        raise ValueError("A structured interpersonal response requires a linked delivery and a valid response")
     if existing is not None:
         if saved != event:
             raise ValueError(f"Event ID already exists with different contents: {event_id}")
@@ -347,7 +364,8 @@ def enqueue(connection, event, history, now, *, actor_id=None):
 
 def recent_events(connection, limit=RECENT_LIMIT, since_timestamp=None):
     query = """SELECT input, due, decision, status, json_extract(request, '$.assessment') AS assessment,
-                  json_extract(request, '$.body_response') AS body_response FROM events
+                  json_extract(request, '$.body_response') AS body_response,
+                  json_extract(request, '$.behavior_resolution') AS behavior_resolution FROM events
            WHERE status IN ('resolved', 'failed')"""
     params: list[Any] = []
     if since_timestamp is not None:
@@ -362,6 +380,7 @@ def recent_events(connection, limit=RECENT_LIMIT, since_timestamp=None):
             "decision": json.loads(row["decision"]), "status": row["status"],
             **({"assessment": json.loads(row["assessment"])} if row["assessment"] else {}),
             **({"body_response": json.loads(row["body_response"])} if row["body_response"] else {}),
+            **({"behavior_resolution": json.loads(row["behavior_resolution"])} if row["behavior_resolution"] else {}),
         }
         for row in reversed(rows)
     ]
@@ -541,6 +560,8 @@ def resolve(connection, decision, history, now):
         raise ValueError("Decision requires an event id")
     if any(not isinstance(decision.get(key, ""), str) for key in ("action", "outcome")):
         raise ValueError("Decision action and outcome must be text")
+    if "reply" in decision and not isinstance(decision["reply"], str):
+        raise ValueError("Character reply must be text")
     plans = decision.get("plans", [])
     if not isinstance(plans, list) or any(not isinstance(plan, dict) for plan in plans):
         raise ValueError("Decision plans must be an array of event objects")
@@ -612,11 +633,39 @@ def resolve(connection, decision, history, now):
         paths = ", ".join(f"experience.stimulus.{key}" for key in sorted(misplaced))
         raise ValueError(f"Move misplaced stimulus fields to {paths}")
     request = json.loads(row["request"])
+    choice = behavior.validate_choice(decision, request)
+    resolution = None
+    if choice is not None:
+        resolution = behavior.record_choice(connection, config, request, choice,
+                                            resolve_relationship_target(request["event"]), now)
+        request["behavior_resolution"] = resolution
+    original_decision = decision
+    if resolution and resolution["status"] in ("blocked", "unavailable"):
+        # Keep the attempted choice in the ledger. Its claimed consequences
+        # cannot change the body or persist as accomplished work.
+        decision = {key: value for key, value in decision.items() if key not in (
+            "action", "outcome", "activity", "experience", "appraisal", "goal_events", "motivation_events",
+            "learning", "remember", "dream", "notebook", "reply",
+        )}
+        decision["body_check"] = {"ate": False, "slept": False, "sensation": "none"}
+        raw_experience = {}
+        remember_entries = []
+        learning = None
+    if request["event"].get("trigger") == "behavior_timer" and "reply" in decision:
+        raise ValueError("Use behavior contact to send an autonomous message")
+    draft_reply = decision.get("reply")
+    if resolution and resolution["status"] == "pending":
+        draft_reply = choice["message"]
+        contact_stimulus = raw_experience.get("stimulus", {}) if isinstance(raw_experience, dict) else None
+        if ({"action", "activity", "outcome"} & decision.keys() or not isinstance(raw_experience, dict)
+                or raw_experience.keys() - {"appraisal", "stimulus"} or not isinstance(contact_stimulus, dict)
+                or contact_stimulus.keys() - {"emotions"}):
+            raise ValueError("Resolve the contact outcome after the host reports delivery or a response")
     card = None
-    if "reply" in decision or "dialect" in decision:
+    if draft_reply is not None or "dialect" in decision:
         _, card, _ = load_cached_character(config, connection)
-    if "reply" in decision:
-        field = copied_card_field(card, decision["reply"])
+    if draft_reply is not None:
+        field = copied_card_field(card, draft_reply)
         if field:
             raise ValueError(f"Draft reply copies card field {field}. Render this beat in the character's own words.")
     result = {"id": event_id, "resolved": True}
@@ -731,11 +780,12 @@ def resolve(connection, decision, history, now):
         ):
             raise ValueError("Food intake must be an integer score from 0 to 100")
         appraisal = decision.get("appraisal", experience.get("appraisal", {}))
+        draft = {**decision, "reply": draft_reply} if draft_reply is not None else decision
         result["body_response"] = apply_appraisal(
-            connection, request, appraisal, experience, decision=decision,
+            connection, request, appraisal, experience, decision=draft,
         )
-    elif "reply" in decision:
-        require_consistent_reply(request["tick"], decision["reply"], request=request, card=card)
+    elif draft_reply is not None:
+        require_consistent_reply(request["tick"], draft_reply, request=request, card=card)
     if {"goal_events", "motivation_events", "dialect"} & decision.keys():
         config = runtime_config(connection)
         if "goal_events" in decision:
@@ -816,12 +866,21 @@ def resolve(connection, decision, history, now):
     voice_stats = record_voice_drift_stats(connection, request, decision)
     if voice_stats is not None:
         result["voice_drift_stats"] = voice_stats
+    if resolution:
+        if resolution["status"] == "selected":
+            op = (activity_transition or {}).get("op")
+            if op in ("start", "resume", "extend"):
+                resolution["status"] = "ongoing"
+            elif op == "complete" or decision.get("outcome"):
+                resolution["status"] = "completed"
+        result["behavior_status"] = resolution["status"]
+        connection.execute("UPDATE events SET request=? WHERE id=?", (json.dumps(request), event_id))
     if request["event"]["kind"] != "idle":
         ensure_episode_index(connection)
         index_episode(connection, request["event"], decision)
     connection.execute(
         "UPDATE events SET status = 'resolved', decision = ? WHERE id = ?",
-        (json.dumps(decision), event_id),
+        (json.dumps(original_decision), event_id),
     )
     return result
 
@@ -870,18 +929,26 @@ def maintain_scheduled_sleep(connection, config, now):
     return {"status": "woke"}
 
 
-def advance(connection, config, now, allow_idle=True):
+def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True):
 
     if connection.execute("SELECT 1 FROM events WHERE status = 'pending'").fetchone():
         return {"status": "waiting_for_host"}
     recover_missed_activity_completion(connection, config["history"])
     row = next_queued_event(connection, now)
-    if row:
+    deadline = config.get("behavior_due_at")
+    if deadline is not None and config["history"].get("last_event_at"):
+        deadline = max(deadline, golem.parse_event_time(config["history"]["last_event_at"]).timestamp())
+    autonomous = (allow_autonomous and deadline is not None and deadline <= now.timestamp()
+                  and (row is None or deadline <= row["due"]))
+    if row and not autonomous:
         event = json.loads(row["input"])
         at = datetime.fromtimestamp(row["due"], timezone.utc)
-    elif allow_idle and now.timestamp() >= config["idle_at"]:
-        at = now
+    elif autonomous or (allow_idle and deadline is None and now.timestamp() >= config["idle_at"]):
+        at = datetime.fromtimestamp(row["due"], timezone.utc) if row else now
         event = {"id": f"idle:{at.isoformat()}", "kind": "idle"}
+        if autonomous:
+            event["trigger"] = "behavior_timer"
+            config["behavior_due_at"] = now.timestamp() + config["behavior_settings"]["interval_seconds"]
         connection.execute(
             "INSERT INTO events (id, due, input) VALUES (?, ?, ?)",
             (event["id"], at.timestamp(), json.dumps(event)),
@@ -941,6 +1008,7 @@ def advance(connection, config, now, allow_idle=True):
                                 authored=state.get("memories") or {}, stamp=state.get("_memory_version", ""),
                                 at=at.isoformat()),
         *recall_past_episodes(connection, recall_event, at.timestamp() - ACTIVE_MEMORY_WINDOW_SECONDS,
+                             recent_after=(at - timedelta(days=recall.RECENT_MEMORY_DAYS)).timestamp(),
                              target=rel_target, limit=2 if reflecting else 4),
     ):
         mem_id = mem.get("id")
@@ -1006,6 +1074,13 @@ def advance(connection, config, now, allow_idle=True):
         request["activity"] = active_activity(connection)
     else:
         request["activity"] = active_activity(connection)
+    if "behavior_settings" in config:
+        request["behavior_context"] = behavior.context(
+            connection, config, event, tick["psychosomatic_snapshot"]["autonomic_state"],
+            request["activity"], rel_target, now,
+            " ".join([message_text(event), *(memory["summary"] for memory in merged_memories
+                                             if isinstance(memory.get("summary"), str))]),
+        )
     activity = request["activity"] or {}
     if (tick["next_history"]["activity"] == "sleeping" and activity.get("state") == "sleeping"
             and activity.get("status") == "due" and activity.get("due_event_id") == event["id"]):

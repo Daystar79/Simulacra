@@ -4,6 +4,8 @@
 
 For a general-purpose host's agent instructions, copy the [host AGENTS.md example](../Examples/HOST_AGENTS.md). It covers age verification, jurisdiction, and conservative defaults. The host verifies the receiving audience and selects a ceiling before preparing a turn. Golem checks the portrayed cast and can lower that ceiling.
 
+Configured autonomous hosts receive `behavior_context` and can return the optional `behavior` decision. See the [endogenous behavior contract](Endogenous_Behavior.md) for scheduling, host delivery, and private state.
+
 - **Golem** is deterministic Python physiology + time + loop state. It emits JSON on `stdout` (errors on `stderr`, non-zero exit).
 - **The LLM/SLM** is the cognitive decider and renderer. It reads Golem's packet, decides what the character thinks, says, or does, and returns a decision JSON object.
 - **Core rule:** Everything inside the packet is **off-page state**. Never repeat field names, scales, or clinical labels in spoken dialogue.
@@ -185,7 +187,7 @@ In `body`, **`activity` is always present**, and every other field is **omitted 
 | `at` | ISO-8601 UTC timestamp for this tick. |
 | `scene_time` | `elapsed_seconds` since last tick; optional `seconds_since_last_incoming` and `previous_contact`. |
 | `recent` | Active 2-hour event window. Older entries cap text fields at 120 chars; latest at 320 chars. |
-| `recalled_memories` | Only cue-matched durable memories and relevant older episodes surfaced for this turn. Private until the character chooses to disclose. |
+| `recalled_memories` | Cue-matched durable memories and relevant episodes. Within the last 14 scene days, equally relevant episodes for the same participant take priority and may include a brief resolved outcome. Older episodes can surface as a key point. Private until the character chooses to disclose. |
 | `activity` | Currently active or due timed activity (`id`, `kind`, `state`, `started_at`, `due_at`, `data`). |
 | `dream_opportunity` / `waking_dream` | Present during sustained sleep (`dream_opportunity`) or immediately on waking (`waking_dream`). |
 

@@ -234,12 +234,14 @@ across all 50 memories / 234 cues, the only cue that occurs in it is
 
 ## BUG-4: behavior_context on conversational turns frames the other person as an interruption — owner reports the characters "mean" within an hour of the behavior update going live
 
-**Status:** Open — reported 2026-12-13 ~17:13 PST by Robert in the
-Technical Room: "This update made them mean." (The update: PR #29,
-autonomous behavior, configured live for Talia and Psyche the same
-afternoon, ~16:24 PST.) Mechanism identified below; no fix applied —
-whether the edge is a defect or the intended autonomy is the owner's
-call, and the sample is one evening.
+**Status:** Accepted as-is — reported 2026-12-13 ~17:13 PST by Robert
+in the Technical Room: "This update made them mean." (The update:
+PR #29, autonomous behavior, configured live for Talia and Psyche the
+same afternoon, ~16:24 PST.) Mechanism identified below. Owner's
+decision the same evening (~17:16 PST): "No, it is fine. I will stay
+away for a week or so." — no fix, no rollback; the edge stands as the
+autonomy working, and the owner is giving it room rather than tuning
+it away. Reopen only at his word.
 **Severity:** Moderate if unwanted. Affects every conversational turn
 of every behavior-configured profile, not just autonomous ticks.
 

@@ -305,6 +305,25 @@ which is what the first hour shows.
   tuning question (how strongly "continue" competes) rather than a
   defect.
 
+### Update (2026-12-13 ~19:35 PST, owner's own commit `c40683b`)
+
+Robert addressed this himself the same evening, without removing
+`behavior_context` from conversational turns: the context now carries
+`relational_context` — the live relationship values for the speaker
+and every contact (`behavior.context(..., baselines=...)`, baselines
+seeded from the card's `relationships:` entries) — and the packet
+guidance now instructs the decider to weight irritation or warmth by
+that standing: "a close, safe bond tempers annoyance, a strained one
+can sharpen it." The annoyance-by-default failure mode above is the
+named target. Same commit also adds the co-resident firewall
+(`foreign_identity_leak` hard reject, `cross_talk_signal` drift flag),
+affect-congruence enforcement in `golem_voice.py`, authored half-lives
+for named complex emotions, subjective time in `scene_time`, and
+behavior-on-by-default for character-ID profiles. Full suite passes
+(verified at the desk, 2026-12-13 evening). BUG-4 stays as the record
+of the first-hour observation; the relational weighting is the live
+mitigation.
+
 ### Indexed follow-up
 
 SQLite term indexes now select episode candidates and partial matches for stored memories. Existing profiles build the indexes once. Episodic recall returns a relevant key point, and the ledger retains the full exchange. The live replay above verified the earlier implementation. The indexed follow-up was tested with disposable profiles.

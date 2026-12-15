@@ -35,7 +35,7 @@ else:
     import relationship_memory
 
 from golem_logs import mirror_memories  # legacy YAML mirror (one-shot CLI)
-from golem_loop_modules import behavior, host_notes, recall
+from golem_loop_modules import behavior, host_notes, reading, recall
 from golem_loop_modules.activities import (  # noqa: E402, F401
     active_activity,
     apply_activity_decision,
@@ -232,7 +232,7 @@ def execute(db, args):
     if args.command == "maintenance":
         return maintain_character(db, character_id=getattr(args, "character_id", None))
     with transaction(db, mirror=args.command not in {
-        "context-notes", "configure-behavior", "behavior-claim", "behavior-result", "behavior-deliveries", "behavior-metrics",
+        "context-notes", "configure-behavior", "configure-reading", "behavior-claim", "behavior-result", "behavior-deliveries", "behavior-metrics",
     }) as connection:
         now = datetime.now(timezone.utc)
         if args.command == "init":
@@ -249,6 +249,10 @@ def execute(db, args):
         verify_host_context(config, getattr(args, "context_file", None))
         if args.command == "configure-behavior":
             return {**tag, **behavior.configure(connection, config, read_object(args.settings), now)}
+        if args.command == "configure-reading":
+            return {**tag, **reading.configure(connection, config, read_object(args.settings), now)}
+        if args.command == "reading":
+            return {**tag, "shelf": reading.shelf_payload(config)}
         if args.command == "behavior-claim":
             return {"delivery": behavior.claim(connection, config, now)}
         if args.command == "behavior-result":
@@ -717,6 +721,9 @@ def main(argv):
     commands.add_parser("maintenance", help="Finish an already scheduled sleep without preparing a character turn")
     commands.add_parser("configure-behavior", help="Configure the timer and host-authorized behavior capabilities").add_argument(
         "settings", type=Path, help="Host settings JSON, or - for stdin")
+    commands.add_parser("configure-reading", help="Register the books on this character's reading shelf").add_argument(
+        "settings", type=Path, help="Host settings JSON, or - for stdin")
+    commands.add_parser("reading", help="Show the reading shelf and this character's place in each book")
     commands.add_parser("behavior-claim", help="Claim one authorized outbound message for the host to deliver")
     commands.add_parser("behavior-result", help="Record the actual result of an outbound delivery").add_argument(
         "result", type=Path, help="Delivery result JSON, or - for stdin")

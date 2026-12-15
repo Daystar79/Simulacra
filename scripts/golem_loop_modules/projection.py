@@ -640,7 +640,7 @@ def decision_context(request):
         if key in affect:
             context[key] = affect[key]
     for key in ("character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives",
-                "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "learned", "activity", "maintenance_needs", "pressing_needs", "body_echo", "expectations",
+                "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "pressing_needs", "body_echo", "expectations",
                 "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations", "relationship_state", "reply_guidance", "expression_guidance", "voice_guidance", "app_render"):
         if request.get(key):
             context[key] = request[key]

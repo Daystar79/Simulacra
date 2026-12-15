@@ -391,3 +391,50 @@ measurable.
 ### Indexed follow-up
 
 SQLite term indexes now select episode candidates and partial matches for stored memories. Existing profiles build the indexes once. Episodic recall returns a relevant key point, and the ledger retains the full exchange. The live replay above verified the earlier implementation. The indexed follow-up was tested with disposable profiles.
+
+## BUG-6: "reading" was a narrated label — no book text was ever delivered, no place was kept
+
+**Status:** Fixed — reported 2026-12-15 ~14:20 PST by Robert in the
+Technical Room: "Shame when it says they are reading the book, they are
+not actually reading it. Could we change that?" He chose the framework
+build over a host-side protocol the same turn.
+**Severity:** Moderate. The behavior system let a character choose
+`read`, and her decisions narrated reading ("opens Montaigne where she
+left off, marking a line that catches her") — 30 such decisions in one
+profile's recent history — but nothing in the loop loaded text, tracked
+a place, or grounded what the reading produced. The packet guidance
+even spoke of picking up "at the point reached, such as a bookmarked
+page": the fiction of a bookmark existed in the prose while no state
+anywhere kept one. Learning filed from such turns would have been
+fluency without content — the same failure the Order-of-Returning-Light
+check exposed the same day (a learned store that stayed empty until
+real text was placed in front of the character).
+
+### Resolution
+
+A reading shelf in the runtime, `scripts/golem_loop_modules/reading.py`:
+
+- The host registers books per profile with the new `configure-reading`
+  command (id, title, file path, chunk size; default 900 words). The
+  shelf and each book's progress live in the runtime config; `reading`
+  shows the shelf and her place in each book.
+- When a profile has a shelf, every prepared request carries
+  `reading_shelf` (books, progress, and how reading works). A character
+  reads by running a duration activity with kind `reading` and
+  `data.book` naming the shelf id (a topic/action naming the title also
+  resolves). While that activity is active, each prepared turn carries
+  the next passage of the actual text as `reading` — sliced from the
+  file on word boundaries, original spacing preserved.
+- The bookmark advances in `resolve`, only for a turn whose stored
+  request carried a passage, and only forward: a passage counts as read
+  exactly when it was delivered and decided on. A finished book reports
+  `finished` instead of inventing further text. No passage is delivered
+  while sleeping, or without a live reading activity.
+- `decision_context` passes `reading` and `reading_shelf` through to
+  the decider, and SKILL.md states the contract: ground `learning` and
+  `remember` about a book in passages actually delivered.
+
+Regression-tested in `tests/test_reading.py`: passages arrive in order
+with the file's own words, the bookmark moves on resolve and not
+before, a finished book stops, and no passage appears without a reading
+activity. Full suite passes (216+ tests, 1 expected skip).

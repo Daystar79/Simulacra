@@ -58,6 +58,8 @@ Use `identity_anchor.pleasure_sources` as private context when judging what the 
 
 Pass the complete Simulacra decision to Golem. Use the exact `character_id` and event ID from the prepared request. Forward any `experience.stimulus` with the reply, including a localized observation such as `{"somatic_map":{"palm":{"warmth":45}}}`. Include a brief `action` and any substantive `learning`, `remember`, `appraisal`, or `activity` change when it occurs. The runtime persists the tick.
 
+Reading is real, not narrated. When the request carries `reading_shelf`, those books are actually available: to read one, start (or continue) a duration activity with kind `reading` and `data.book` set to the book's id. While that activity runs, each prepared request includes the next passage of the actual text as `reading`; the character's place is kept and advances only when a turn carrying a passage resolves. Ground `learning` and `remember` entries about a book in passages actually delivered — never in the activity label alone.
+
 ```bash
 python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS_DIR" --character-id "$CHARACTER_ID" --context-file "$CONTEXT_FILE" resolve --receipt - <<'JSON'
 {"character_id":"rowan","id":"transport-id","reply":"What happened?"}

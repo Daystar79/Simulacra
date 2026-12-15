@@ -18,7 +18,7 @@ import golem_time  # noqa: E402
 import golem_voice  # noqa: E402
 import goal_evolution  # noqa: E402
 import relationship_memory  # noqa: E402
-from golem_loop_modules import behavior, db as db_mod, dreams, recall
+from golem_loop_modules import behavior, db as db_mod, dreams, reading, recall
 from golem_loop_modules.activities import active_activity, apply_activity_decision, recover_missed_activity_completion  # noqa: E402
 from golem_loop_modules.cache import (  # noqa: E402
     build_identity_anchor,
@@ -818,6 +818,8 @@ def resolve(connection, decision, history, now):
             "INSERT INTO observations VALUES (?, ?, ?)",
             (event_id, topic_key(learning["topic"]), json.dumps(learning)),
         )
+    if isinstance(request.get("reading"), dict) and "chunk_index" in request["reading"]:
+        reading.advance_progress(connection, runtime_config(connection), request, now)
     if "notebook" in decision:
         page = recall.use_notebook(connection, decision["notebook"], event_id, request["at"])
         if page is not None:
@@ -1188,6 +1190,14 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True):
     learned = relevant_learned_observations(connection, event, RECENT_LIMIT)
     if "topic" in event or learned:
         request["learned"] = learned
+    shelf = reading.shelf_payload(config)
+    if shelf:
+        request["reading_shelf"] = shelf
+    passage = reading.chunk_for(
+        config, request["activity"],
+        sleeping=tick["next_history"]["activity"] == "sleeping")
+    if passage:
+        request["reading"] = passage
     config["history"] = tick["next_history"]
     config["idle_at"] = (now + timedelta(seconds=config["idle_seconds"])).timestamp()
     # Periodic database compression: archive resolved requests at most once per

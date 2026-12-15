@@ -117,6 +117,7 @@ def finalize_tick(t):
             "release_state": t.release,
             "cortisol": t.cortisol,
             "hormones": {name: getattr(t, name) for name in HORMONE_NAMES},
+            "hormone_targets": t.hormone_targets,
             "felt_emotions": t.felt,
             "last_fatigue": t.fatigue_level,
             "sleep_debt": t.sleep_debt_level,

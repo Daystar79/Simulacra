@@ -40,7 +40,7 @@
           "description": "Tonic sex steroid indices plus the regulatory hormone load that steers behavior.",
           "required": ["estradiol", "testosterone", "cortisol", "adrenaline", "dopamine", "serotonin", "oxytocin", "vasopressin", "endorphins", "melatonin"],
           "properties": {
-            "estradiol": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "estradiol": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Estrogen index, represented by the character's estradiol baseline." },
             "testosterone": { "type": "integer", "minimum": 0, "maximum": 100 },
             "cortisol": { "type": "integer", "minimum": 0, "maximum": 100 },
             "adrenaline": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Phasic surge hormone; high levels push the reactive bypass and autonomic surge." },

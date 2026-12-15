@@ -15,7 +15,7 @@ if _scripts_dir not in sys.path:
     sys.path.insert(0, _scripts_dir)
 
 
-from golem_physiology import ACTIVATION_RECOVERY_MINUTES, clamp, relax_hormone, relax_toward
+from golem_physiology import ACTIVATION_RECOVERY_MINUTES, HORMONE_RESTING_LEVELS, advance_hormone, clamp
 
 
 
@@ -49,25 +49,24 @@ def stage_autonomic(t):
     # feed activation and stress. Resting targets are the neutral points, so
     # an unstimulated tick leaves every gate at its authored threshold.
     adrenaline_target = clamp(8 + t.adrenergic_gain * 0.7 * max(0.0, t.phasic_load - 20))
-    previous_adrenaline = t.history.get("hormones", {}).get("adrenaline", adrenaline_target)
-    adrenaline_half_life = (t.calibration["adrenaline_rise_half_life_minutes"]
-                            if adrenaline_target > previous_adrenaline
-                            else t.calibration["adrenaline_decay_half_life_minutes"]) * t.recovery_scale
-    t.adrenaline = relax_toward(previous_adrenaline, adrenaline_target,
-                               t.elapsed_minutes, adrenaline_half_life)
-    t.oxytocin = relax_hormone(t.history, "oxytocin",
+    t.adrenaline = advance_hormone(t, "adrenaline", adrenaline_target, "adrenaline_decay_half_life_minutes",
+                                  rise_key="adrenaline_rise_half_life_minutes")
+    if t.clock_state:
+        previous_target = t.history.get("hormone_targets", {}).get(
+            "adrenaline", HORMONE_RESTING_LEVELS["adrenaline"])
+        # An acute increase in load starts a response now, even during a
+        # same-timestamp appraisal. Sustained load follows the rise curve.
+        t.adrenaline = min(100.0, t.adrenaline + 0.5 * max(0, adrenaline_target - previous_target))
+    t.oxytocin = advance_hormone(t, "oxytocin",
                                clamp(15 + 0.7 * t.social_comfort + 0.2 * max(0.0, t.interest - 40)),
-                               t.elapsed_minutes, t.calibration["oxytocin_half_life_minutes"],
-                               t.recovery_scale)
-    t.serotonin = relax_hormone(t.history, "serotonin",
+                               "oxytocin_half_life_minutes")
+    t.serotonin = advance_hormone(t, "serotonin",
                                clamp(50 + 0.3 * t.social_comfort - 0.4 * max(0.0, t.distress_load - 30)
                                      - 0.3 * max(0.0, t.threat - 40)),
-                               t.elapsed_minutes, t.calibration["serotonin_half_life_minutes"],
-                               t.recovery_scale)
-    t.vasopressin = relax_hormone(t.history, "vasopressin",
+                               "serotonin_half_life_minutes")
+    t.vasopressin = advance_hormone(t, "vasopressin",
                                  clamp(0.45 * t.threat + 0.3 * t.latent_hit_bonus),
-                                 t.elapsed_minutes, t.calibration["vasopressin_half_life_minutes"],
-                                 t.recovery_scale)
+                                 "vasopressin_half_life_minutes")
     t.activation_target = clamp(t.resting_activation + t.adrenergic_gain * t.phasic_load)
     t.prior_activation = t.history.get("arousal", t.activation_target)
     t.activation = t.activation_target + max(0, t.prior_activation - t.activation_target) * 2 ** (
@@ -92,13 +91,10 @@ def stage_autonomic(t):
         t.rules.append("ACUTE_PHYSICAL_PAIN_OVERLOAD")
     # Integrate sustained load separately from the immediate autonomic surge.
     # Fractional history survives short ticks. Same-instant appraisals cost no time.
-    t.cortisol_target = clamp(15 + t.adrenergic_gain * 0.75 * t.stress)
-    t.previous_cortisol = t.history.get("cortisol", 15.0)
     # Plasma cortisol peaks tens of minutes after a stressor and clears over
     # roughly an hour, so sustained stress outlasts the immediate surge.
-    t.half_life = (t.calibration["cortisol_rise_half_life_minutes"] if t.cortisol_target > t.previous_cortisol
-                 else t.calibration["cortisol_decay_half_life_minutes"]) * t.recovery_scale
-    t.cortisol = t.cortisol_target + (t.previous_cortisol - t.cortisol_target) * 2 ** (-t.elapsed_minutes / t.half_life)
+    t.cortisol = advance_hormone(t, "cortisol", clamp(15 + t.adrenergic_gain * 0.75 * t.stress),
+                                "cortisol_decay_half_life_minutes", rise_key="cortisol_rise_half_life_minutes")
     t.autonomic_surge = t.stress >= 75 or t.threat >= 80 or t.adrenaline >= 70
 
     t.involuntary_response = "none"

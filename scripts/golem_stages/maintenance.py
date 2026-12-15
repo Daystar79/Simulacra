@@ -17,7 +17,7 @@ if _scripts_dir not in sys.path:
 
 import math
 
-from golem_physiology import DEFAULT_PHYSIOLOGY_CALIBRATION, EXPOSURE_RESPONSES, PLEASURE_HALF_LIFE_MINUTES, PLEASURE_SUBCHANNELS, SOMATIC_BASELINES, THERMAL_BASELINE, THERMAL_HALF_LIFE_MINUTES, canon_adult, clamp, felt_pleasure, relax_hormone
+from golem_physiology import DEFAULT_PHYSIOLOGY_CALIBRATION, EXPOSURE_RESPONSES, PLEASURE_HALF_LIFE_MINUTES, PLEASURE_SUBCHANNELS, SOMATIC_BASELINES, THERMAL_BASELINE, THERMAL_HALF_LIFE_MINUTES, advance_hormone, canon_adult, clamp, felt_pleasure
 from golem_time import parse_event_time
 
 
@@ -156,11 +156,9 @@ def stage_maintenance(t):
     # the resting level of 15 they dull physical load in stage_autonomic.
     endorphin_target = clamp(15 + 0.35 * t.physical_pleasure + 0.25 * t.exertion
                               + 0.2 * t.physical_pain_level)
-    t.endorphins = relax_hormone(t.history, "endorphins", endorphin_target, t.elapsed_minutes,
-                                 t.calibration["endorphin_half_life_minutes"], t.recovery_scale)
+    t.endorphins = advance_hormone(t, "endorphins", endorphin_target, "endorphin_half_life_minutes")
     # Melatonin tracks sleep pressure: accumulated sleep debt plus time awake.
     wake_hours = t.wake_clock.get("hours_since_wake", 0.0)
     melatonin_target = clamp(0.75 * t.sleep_debt_level + 0.25 * clamp(wake_hours / 16 * 100))
-    t.melatonin = relax_hormone(t.history, "melatonin", melatonin_target, t.elapsed_minutes,
-                                t.calibration["melatonin_half_life_minutes"], t.recovery_scale)
+    t.melatonin = advance_hormone(t, "melatonin", melatonin_target, "melatonin_half_life_minutes")
     t.recent_cues: list[str] = list(t.history.get("recent_cues", []))

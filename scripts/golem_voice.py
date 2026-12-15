@@ -40,6 +40,10 @@ GOLEM_TELEMETRY_BLEED: tuple[str, ...] = (
     "postural bracing",
     "register shift",
     "cognitive regime",
+    "constrained deliberative",
+    "constrained_deliberative",
+    "pressure band",
+    "pressure_band",
     "arousal level",
     "sleep debt",
     "energy expenditure",
@@ -536,6 +540,26 @@ def _scan_register_hits(
     return {"high": high_hits, "borderline": borderline_hits}
 
 
+def constrained_word_cap(max_words_reactive: int | None) -> int:
+    """Spoken-word ceiling for the constrained band: tighter than open deliberation, looser than the reactive cliff."""
+    reactive_cap = max_words_reactive if isinstance(max_words_reactive, int) and max_words_reactive >= 1 else 120
+    return max(reactive_cap + 20, min(180, int(reactive_cap * 1.5)))
+
+
+def pressure_is_constrained(body: dict[str, Any] | None) -> bool:
+    """True in the intermediate band, including ticks that predate pressure_band."""
+    body = body or {}
+    if body.get("cognitive_regime") == "reactive" or body.get("involuntary_response") == "freeze":
+        return False
+    if body.get("autonomic_surge"):
+        return False
+    if body.get("pressure_band") == "constrained" or body.get("cognitive_regime") == "constrained_deliberative":
+        return True
+    if body.get("pressure_band") in ("open", "reactive"):
+        return False
+    return (body.get("stress") or 0) >= 40 or (body.get("arousal") or 0) >= 40
+
+
 def spoken_word_list(spoken: str) -> list[str]:
     return re.findall(r"[A-Za-z]+(?:'[A-Za-z]+)?", spoken)
 
@@ -698,6 +722,23 @@ def voice_consistency_violation(
                 "message": (
                     f"Draft reply is too long/composed for a reactive or freeze state "
                     f"({len(words)} words, cap {word_cap}). Keep the vocal reflex sharp, clipped, or brief."
+                ),
+                "matches": [f"{len(words)}_words"],
+            }
+
+    # Constrained deliberation: concession is already blocked at stress/arousal >= 40.
+    # Speech may be longer than a reactive snap, but not an open essay, and optional
+    # marked lines are tighter than the open three-line ceiling.
+    if pressure_is_constrained(body):
+        words = spoken_word_list(spoken) if spoken else []
+        word_cap = constrained_word_cap(profile["max_words_reactive"])
+        if len(words) > word_cap or len(beats) > 2:
+            return {
+                "code": "constrained_speech_overflow",
+                "message": (
+                    f"Draft reply is too long or too optional for constrained deliberation "
+                    f"({len(words)} words, cap {word_cap}; {len(beats)} marked lines, max 2). "
+                    "Keep the reply shorter and use at most two optional marked lines."
                 ),
                 "matches": [f"{len(words)}_words"],
             }
@@ -1121,6 +1162,15 @@ def build_voice_guidance(
         )
         if profile["verbal_defense"]:
             stance_cue += f" Under strain this character defaults to: {profile['verbal_defense']}."
+    elif pressure_is_constrained(body) or regime == "constrained_deliberative":
+        active_mode = "constrained"
+        stance_cue = (
+            "Constrained deliberation: stay in character and keep choosing, but do not concede, "
+            "keep the spoken reply short, and use at most two optional marked lines. "
+            "Secondary goals remain visible and weigh less than the winning drive."
+        )
+        if profile["verbal_defense"]:
+            stance_cue += f" Under strain this character defaults to: {profile['verbal_defense']}."
     elif bias_state == "DEFENSIVE_ACTIVE" or mask_fracture or mask_strain >= 55:
         active_mode = "defensive"
         stance_cue = profile["verbal_defense"] or "Defensive pressure: guard the voice, deflect, or shorten replies."
@@ -1171,6 +1221,12 @@ def build_voice_guidance(
     if active_mode == "reactive":
         cap = profile["max_words_reactive"] if profile["max_words_reactive"] is not None else 120
         register_notes.append(f"Keep spoken words brief (under {cap} words; no multi-paragraph speeches or calm concession).")
+    elif active_mode == "constrained":
+        cap = constrained_word_cap(profile["max_words_reactive"])
+        register_notes.append(
+            f"Constrained band: concession stays blocked, spoken words stay under {cap}, "
+            "and at most two optional marked lines."
+        )
     guidance["register_rule"] = " ".join(register_notes)
 
     # Somatic-to-speech delivery cues (including expanded Golem strain & thermal state)

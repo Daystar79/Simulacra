@@ -135,6 +135,7 @@ def stage_presentation(t):
             ),
             "polyvagal_mode": t.polyvagal_mode,
             "cognitive_regime": t.cognitive_regime,
+            "pressure_band": t.pressure_band,
             "arousal": t.arousal,
             "sexual_drive": clamp(t.drive_level),
             "sexual_excitation": clamp(t.excitation),
@@ -193,7 +194,7 @@ def stage_presentation(t):
             "facade_type": t.state["social_facade"],
             "mask_strain": t.mask_strain,
             "mask_fracture": t.mask_fracture,
-            "fracture_tell": t.cue_text if t.mask_strain >= 30 and t.cue_text else "none",
+            "fracture_tell": t.cue_text if t.mask_strain >= (22 if t.pressure_band == "constrained" else 30) and t.cue_text else "none",
         },
         "relational_vectors": {
             t.target: {

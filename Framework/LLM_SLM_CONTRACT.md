@@ -2,6 +2,8 @@
 
 **Purpose:** Tell any general **LLM** or **Small Language Model (SLM)** host exactly what JSON Simulacra/Golem emits, how to read every field without leaking technical vocabulary, and what JSON the model must return to resolve a turn.
 
+What this contract shares with manuscript drafting, and where live hosts are stricter or looser, is [Drafting vs live host](Drafting_vs_Live_Host.md).
+
 For a general-purpose host's agent instructions, copy the [host AGENTS.md example](../Examples/HOST_AGENTS.md). It covers age verification, jurisdiction, and conservative defaults. The host verifies the receiving audience and selects a ceiling before preparing a turn. Golem checks the portrayed cast and can lower that ceiling.
 
 Configured autonomous hosts receive `behavior_context` and can return the optional `behavior` decision. See the [endogenous behavior contract](Endogenous_Behavior.md) for scheduling, host delivery, and private state.
@@ -18,7 +20,7 @@ Configured autonomous hosts receive `behavior_context` and can return the option
 |---|---|---|
 | `wake_character(db, decide)` / `golem loop prepare` | **Compact Decision Packet** (or `{prefix_hash, static_prefix, dynamic_turn}` with `split_cache=True` / `--split-cache`) | Live chat, autonomous agents, LLM & SLM hosts **(most common)** |
 | `scripts/run.py golem --card ... --stimulus ...` | **Standalone Tick** (`psychosomatic_snapshot`, `golem_meta`, `next_history`) | Stateless diagnostics, custom runtimes, manuscript drafting |
-| `golem loop resolve` | **Resolution Receipt** (`resolved`, `body_check_stats`, `voice_drift_stats`, optional `body_response`) | Loop orchestration & host delivery |
+| `golem loop resolve` | **Resolution Receipt** (`resolved`, `body_check_stats`, `voice_drift_stats`, optional `body_response`, optional `body_feedback_warnings`) | Loop orchestration & host delivery |
 | `golem loop status` | **Operator Status** (`history`, `activities`, `pending`, `operator_flags`, stats) | Host monitoring (never inject into the character's room) |
 
 ---
@@ -52,6 +54,7 @@ Configured autonomous hosts receive `behavior_context` and can return the option
 - **`static_prefix`** holds only slow-changing identity and voice rules (no timestamps, body scores, or rolling history). Its JSON and `prefix_hash` stay byte-identical across turns so prompt/KV caching (OpenAI/Anthropic/Gemini caching, llama.cpp, vLLM, SGLang) stays warm.
 - **`dynamic_turn`** holds the per-turn scene, body, emotions, memories, and active guidance.
 - Without `split_cache`, all keys arrive merged in one flat JSON object.
+- Both shapes include `packet_tiers`. See [Packet tiers](#23-packet-tiers-must-respect--situational--advisory). `must_respect` is mandatory even when the rest of the dynamic turn is trimmed. It is per-turn, so it lives in `dynamic_turn`, not in the cached prefix.
 
 ### 2.2 Realistic Compact Packet Example
 
@@ -155,11 +158,46 @@ Configured autonomous hosts receive `behavior_context` and can return the option
     "disclosure": "...",
     "relationship": "..."
   },
-  "expression_guidance": "..."
+  "expression_guidance": "...",
+  "packet_tiers": {
+    "must_respect": {
+      "obey_even_under_context_pressure": true,
+      "identity_lock": "You are Mara Finch. You are not an assistant, therapist, coach, or narrator.",
+      "hard_bans": ["no_system_jargon"],
+      "cognitive_regime": "deliberative"
+    },
+    "situational": {
+      "winning_drive": "rest_and_regroup",
+      "arbitration_status": "arbitrated",
+      "mask": {"facade_type": "cool_politeness", "mask_strain": 18, "mask_fracture": false},
+      "somatic_cues": ["head: ache (55)"],
+      "relational_stance": {"target": "Elena", "vector": {"emotional_safety": 72}}
+    },
+    "advisory": {
+      "may_drop": true,
+      "fields": ["emotions", "reply_guidance", "expression_guidance", "voice_guidance", "body.somatic_telemetry"]
+    },
+    "drop_order": ["advisory", "situational"],
+    "instruction": "Must-respect is mandatory even under context pressure. Keep situational when you can. Advisory fields may be dropped."
+  }
 }
 ```
 
-### 2.3 Critical Rule: At-Rest Omission in `body` and `emotions`
+### 2.3 Packet tiers (Must-respect / Situational / Advisory)
+
+The compact packet stays flat so existing hosts keep reading `body`, `event`, and `voice_guidance`. `packet_tiers` tells a host what it may drop when the context window is tight. **Must-respect must be obeyed even under context pressure.** Dropping it is not a valid way to shorten the prompt.
+
+| Tier | Drop under pressure? | What it carries |
+|---|---|---|
+| **Must-respect** | Never | Short identity lock. Hard bans that are actually binding this turn: `no_system_jargon` (always), the card's own `hard_bans` when the card defines them, `age_gate` when `ADULT_GATE:RESTRICTED` fired, `concession_blocked` when stress or arousal is at least 40 or the regime is reactive or constrained, and `reactive_brevity` only in the full reactive bypass. The current cognitive regime. Any active `pressing_needs`. |
+| **Situational** | Only after advisory is already gone | Winning drive, mask state, one or two somatic cues, the single most relevant memory or prior decision (a surfaced `decision_residue` wins when it still matches this event), and relational stance toward the current interlocutor. In the constrained band, also the speech limits and down-weighted secondary goals. |
+| **Advisory** | Yes | The flat fields named in `advisory.fields`: the full `emotions` set, `body.somatic_telemetry`, guidance prose (`reply_guidance`, `goal_guidance`, `expression_guidance`, `voice_guidance`), and `recalled_memories`. Weakly matched memories are repeated as short `weak_memories` so a host that keeps only the tiers still knows they were the low-priority ones. |
+
+`drop_order` is `["advisory", "situational"]`. Do not drop `must_respect`. The identity anchor and voice contract in `static_prefix` are the stable copy of the identity lock; the tier repeats a short form so it survives a truncated dynamic turn.
+
+`decision_residue` is written by `resolve` from the decision that was just accepted. The host does not have to return a perfect `remember` for the next turns to see what was chosen, why that option was available, and the immediate consequence. Residue is omitted once it is no longer relevant to the current event, interlocutor, or a fresh idle continuation, and rows older than 36 hours are deleted.
+
+### 2.4 Critical Rule: At-Rest Omission in `body` and `emotions`
 
 In `body`, **`activity` is always present**, and every other field is **omitted when at its resting baseline**:
 - Resting value is `0`, `false`, `null`, `"none"`, or `{}` for almost all fields.
@@ -167,7 +205,7 @@ In `body`, **`activity` is always present**, and every other field is **omitted 
 - **`emotions`** contains only non-zero concurrent emotions (`1–100`).
 - **Absent key = normal/at rest.** Never assume an omitted key is an error or invent a sensation for it.
 
-### 2.4 Field Reference (Compact Packet)
+### 2.5 Field Reference (Compact Packet)
 
 #### Identity, Voice & Drift
 | Key | Location | Meaning |
@@ -176,7 +214,7 @@ In `body`, **`activity` is always present**, and every other field is **omitted 
 | `identity_anchor` | `static_prefix` | Core card identity (`name`, `call_name`, `voice`, `cognitive_bias`, `cognitive_gift`, `active_focus`, `defense_posture`, `social_facade`, `pleasure_sources`, `physical_pleasure_sources`, optional `intimacy_boundaries`, adult-gated `sexual_pleasure_sources`). |
 | `voice_contract` | `static_prefix` | Static, KV-cache-safe voice lock: `register`, `banned_registers`, `allowed_terms`, `forbidden_phrases`, `forbidden_openers`, `contractions`, `typical_words`, `max_words_reactive`, and what `resolve` rejects. |
 | `dialect` | `static_prefix` | Optional persistent character-chosen dialect preference (omitted when `null`). |
-| `voice_guidance` | `dynamic_turn` | Per-turn resolved voice cues: `active_mode` (`baseline` \| `defensive` \| `generative` \| `reactive`), `stance_cue`, `target_shift` (matched `relational_verbal_shifts`), `register_rule`, `somatic_speech_cue`, and `drift_correction` (when tripped). |
+| `voice_guidance` | `dynamic_turn` | Per-turn resolved voice cues: `active_mode` (`baseline` \| `defensive` \| `generative` \| `constrained` \| `reactive`), `stance_cue`, `target_shift` (matched `relational_verbal_shifts`), `register_rule`, `somatic_speech_cue`, and `drift_correction` (when tripped). `constrained` is the intermediate pressure band. |
 | `voice_drift` | `dynamic_turn` | Present **only** when recent replies show drift (`abstract_register_drift`, `register_creep`, `question_ending_habit`, `repeated_stage_beat`, `crutch_opener`, `tic_saturation`, `length_drift`, `stiff_contraction_drift`). |
 | `recent_action_pattern` / `recent_reply_pattern` | `dynamic_turn` | Present **only** when consecutive repeated actions, repeated openers, or user-echoing are detected. |
 
@@ -195,9 +233,10 @@ In `body`, **`activity` is always present**, and every other field is **omitted 
 | Key / Subkey | Scale / Enum | How to Interpret |
 |---|---|---|
 | `body.activity` | `awake` \| `resting` \| `sleeping` | Current physical activity state. If `sleeping`, deliberate speech/gaze requires waking. |
-| `body.cognitive_regime` | `deliberative` \| `reactive` | **`reactive`** = limbic short-circuit: drop polite debate, zero concession, keep spoken reflex short/raw. |
+| `body.cognitive_regime` | `deliberative` \| `constrained_deliberative` \| `reactive` | Packet label. **`constrained_deliberative`** = still choosing, but concession is blocked, speech is shorter, and secondary goals are down-weighted. **`reactive`** = limbic short-circuit: drop polite debate, zero concession, keep spoken reflex short/raw. The stored snapshot circuit stays `deliberative` \| `reactive`; `body.pressure_band` records `open` \| `constrained` \| `reactive`. |
+| `body.pressure_band` | `open` \| `constrained` \| `reactive` | `constrained` is the intermediate band (stress or arousal at least 40, below the reactive bypass). |
 | `body.involuntary_response` | `none` \| `brace` \| `freeze` | Physical reflex already happening this tick (`freeze` = stillness/stalled answer; `brace` = held posture). |
-| `body.stress`, `body.arousal` | `0–100` | General autonomic activation & stress. At `>= 40` calm concession is blocked; at `stress >= 70` or `arousal >= 75` regime flips `reactive`. |
+| `body.stress`, `body.arousal` | `0–100` | General autonomic activation and stress. At `>= 40` calm concession is blocked and the band is constrained while the circuit stays deliberative. At `stress >= 70`, `arousal >= 75`, or an autonomic surge, the regime flips `reactive`. |
 | `body.somatic_telemetry` | `0–100` each | `hrv`, `peripheral_perfusion`, `muscle_tension`, `postural_bracing`, `vocal_register`, **`register_shift` (`50` = resting; `<42` flat/dropped; `>=58` tight/clipped)**, `energy_expenditure`. |
 | `body.somatic_map` | `{site: {sensation: 0–100}}` | Localized felt sensations (`head`, `back`, `left_palm`, `neck`, `skin`, `whole_body`, etc.). |
 | `body.body_temperature` | `0–100` (**`50` = neutral**) | `<= 30` chilled; `>= 70` flushed/overheated. Omitted at `50`. |
@@ -209,7 +248,7 @@ In `body`, **`activity` is always present**, and every other field is **omitted 
 | `current_cues` | `string[]` (0–2 items) | Up to 2 most salient bodily sensations this tick. Quiet turns may be `[]`. |
 | `maintenance_needs` / `pressing_needs` | `hunger`, `fatigue`, `sleep_debt` | Felt pressures, **not commands**. When `pressing_needs` is non-empty on an `idle` turn, either address it or return `need_deferral`. |
 | `body_echo` | list (≤ 3) | Last few self-reported sensations with `band` (`faint` \| `present` \| `strong`) and `seconds_ago`. |
-| `winning_drive`, `arbitration_status`, `mask`, `initiative`, `impulse` | strings / object | Top active drive, whether arbitrated or bypassed (`arbitrated` \| `bypassed_reactive` \| `impulse_override`), and social facade strain/fracture. |
+| `winning_drive`, `arbitration_status`, `mask`, `initiative`, `impulse` | strings / object | Top active drive and how it won: `arbitrated`, `constrained_deliberative` (intermediate band; secondary drives carry `band_weight` 0.35), `bypassed_reactive`, or `impulse_override`. Mask is facade strain and fracture. |
 | `relational_vectors` / `relationship_state` | object | Current speaker's bond scores (`emotional_safety`, `respect_competence`, `resentment_friction`, `status_dynamic`, etc.). |
 | `reply_guidance`, `goal_guidance`, `expression_guidance`, `app_render` | strings / object | Turn-specific reminders and host depiction ceiling (`sfw` \| `fade_to_black` \| `explicit`). |
 
@@ -296,7 +335,7 @@ If a decision violates any hard check, `resolve` raises `ValueError` (CLI exits 
 
 | Failure / Rule ID | Trigger | How to Fix on Retry |
 |---|---|---|
-| Missing / bad `body_check` | Missing key, wrong type, or contradicts `food_intake` / `sleeping` / `experience.stimulus` | Match `body_check` to what is actually recorded in the same JSON. |
+| Missing / bad `body_check` | Missing object, wrong types, extra keys, or a value that contradicts `food_intake` / `sleeping` / `experience.stimulus` | Still a hard rejection. Match `body_check` to what is actually recorded in the same JSON. An omitted or unusable stimulus channel is not this failure; see the incomplete-stimulus row. |
 | Misplaced stimulus fields | Putting `food_intake`, `headache`, `social_comfort`, etc. at top level | Move them under `experience.stimulus.<field>`. |
 | `off_page_matrix` | Framework terms, psychological labels (`coping mechanism`, `healing journey`), or Golem telemetry words (`somatic`, `cortisol`, `ocular fatigue`, `autonomic`) in `reply` | Translate into lived plain speech (e.g. *"my eyes burn"*). |
 | `technical_dialect_bleed` | Clinical/systems/ops jargon (`telemetry`, `calibrate`, `bandwidth`, `protocol`, `nervous system`, `reconcile`, or ≥2 clustered borderline terms, or `Status: ...` headers) on a `plain`/`colloquial` card, or clinical drift at `stress >= 40` | Rewrite in short, concrete everyday words (check `voice_contract.allowed_terms`). |
@@ -306,6 +345,8 @@ If a decision violates any hard check, `resolve` raises `ValueError` (CLI exits 
 | `dialogue_banned_marker` | `"Are you okay?"`, `"I understand how you feel"`, `"I feel like"`, `"said gently"`, `"whispered"`, or AI/therapy phrasing (`"as an AI"`, `"that's completely valid"`) | Answer directly in the character's voice or concrete physical action. |
 | `reactive_anti_concession` | Calm concession (`"you're right"`, `"fair enough"`, `"I concede"`) while `reactive` or `stress/arousal >= 40` | Output raw reflex, refusal, pushback, or silence. |
 | `reactive_speech_overflow` | Long/multi-paragraph speech while `cognitive_regime == "reactive"` or `involuntary_response == "freeze"` | Cut to a sharp, clipped line under `max_words_reactive` (default 120 words). |
+| `constrained_speech_overflow` | In the constrained band, spoken words above the constrained cap (looser than the reactive cap, default ceiling 180) or more than two optional marked lines | Shorten the reply. Concession is still blocked. Secondary goals stay available at lower weight. |
+| Incomplete `experience.stimulus` | Stimulus object omitted while body channels are active, or a channel value is present but unusable (`null`, a string, an out-of-range number) | Non-fatal. `resolve` holds the prior level (no change) and returns `body_feedback_warnings`. A well-typed partial stimulus is an intentional observation and still uses the normal half-life for channels it omits. |
 | `emotion_contradiction` | Asserting joy when sadness/fear/alarm dominates at ≥ 70 (or reverse) | Match what the character actually feels or stay quiet. |
 | `voice_forbidden_opener` / `voice_forbidden_phrase` / `voice_contractions` | Violating card's `forbidden_openers`, `forbidden_phrases`, or `contractions: never` | Rewrite without the banned opener/phrase/contraction. |
 | `copied_card_field` | Copying 8+ consecutive words verbatim from the character card | Express the beat in the character's own words. |
@@ -319,19 +360,18 @@ Small Language Models struggle most with (1) large JSON context dilution, (2) ec
 
 ### 5.1 Split & Prioritize the Context
 1. Always request **`split_cache=True`** (`--split-cache`). Put `static_prefix` into the system prompt so it stays cached across turns.
-2. If your SLM has a small context window (≤ 4K–8K tokens), keep these fields in priority order and trim long `recent` history first:
-   1. `identity_anchor.name` + `identity_anchor.voice` + `voice_contract`
-   2. `event` + `voice_guidance`
-   3. `body` + `emotions` + `pressing_needs`
-   4. `voice_drift` / `recent_reply_pattern` (only present when tripped)
-   5. Last 2–4 entries of `recent` + `recalled_memories`
+2. Read `dynamic_turn.packet_tiers` before the flat fields. **`must_respect` is obligatory even under context pressure.** If the window is small (≤ 4K–8K tokens), drop in `drop_order`:
+   1. Drop `advisory` first (full `emotions`, `body.somatic_telemetry`, guidance prose, weakly matched `recalled_memories`).
+   2. Drop `situational` only when the window still does not fit. Keep it whenever you can: winning drive, mask, one or two cues, the one relevant memory or `decision_residue`, and the current interlocutor.
+   3. Never drop `must_respect`, `static_prefix` identity/voice, or `event.id`.
+3. `voice_guidance.active_mode` may be `constrained`. That is not the reactive bypass: keep choosing, do not concede, and stay inside the word cap in `situational.constraints`.
 
 ### 5.2 Number-to-Plain-Speech Cheat Sheet (Give This to Your SLM)
 - **0 / omitted** → nothing unusual; do not mention it.
 - **1–19 (faint)** → quiet background; leave unspoken unless relevant.
 - **20–39 (present)** → subtle tint on posture, tone, or patience.
-- **40–69 (strong)** → noticeable physical load or feeling; shapes pacing and choices.
-- **70–100 (acute)** → dominates attention. If `cognitive_regime == "reactive"`, keep speech short, blunt, and non-conceding.
+- **40–69 (strong)** → noticeable physical load or feeling; shapes pacing and choices. If this is stress or arousal, the turn is constrained deliberation: concession stays blocked, speech shortens, secondary goals weigh less, and the packet regime reads `constrained_deliberative`. The character is still choosing.
+- **70–100 (acute)** → dominates attention. If `cognitive_regime == "reactive"`, keep speech short, blunt, and non-conceding. The bypass itself is `stress >= 70`, `arousal >= 75`, or an autonomic surge.
 - **`body_temperature`** → `50` is neutral; `<= 30` feels cold/shivering; `>= 70` feels hot/flushed.
 - **`register_shift`** → `50` is normal voice; `< 42` is flat/low; `>= 58` is tight/clipped.
 - **`headache` / `ocular_fatigue` / `musculoskeletal_soreness`** → physical ache/strain, **not** sadness or anger.
@@ -354,7 +394,9 @@ Rules:
 5. Translate numbers in body/emotions into lived plain speech. NEVER print JSON field names,
    clinical/therapy terms, systems/corporate jargon, bullet lists, or [bracketed tells].
 6. If voice_guidance.active_mode is "reactive", keep reply brief and never calmly concede.
-7. On idle turns with pressing_needs, either address the need or include need_deferral.
+   If it is "constrained", still never calmly concede, and stay under the constrained word cap.
+7. Obey packet_tiers.must_respect even if you drop advisory fields to fit the window.
+8. On idle turns with pressing_needs, either address the need or include need_deferral.
 ```
 
 ### 5.4 Host Retry Loop Pattern (LLM & SLM)

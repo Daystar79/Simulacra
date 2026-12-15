@@ -4,6 +4,7 @@
   "autonomic_state": {
     "polyvagal_mode": "sympathetic_mobilized",
     "cognitive_regime": "deliberative",
+    "pressure_band": "constrained",
     "arousal": 35,
     "stress": 65,
     "fatigue": 20,
@@ -70,7 +71,7 @@
   "priority_arbitration": {
     "winning_drive": "maintain_boundary",
     "salience_score": 78,
-    "arbitration_status": "arbitrated",
+    "arbitration_status": "constrained_deliberative",
     "internal_friction": 55,
     "competing_drives": [
       { "drive_name": "maintain_boundary", "salience": 78 },

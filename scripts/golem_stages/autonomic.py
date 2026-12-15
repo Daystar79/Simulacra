@@ -104,6 +104,7 @@ def stage_autonomic(t):
             or t.adrenaline >= 75
             or (t.time_pressure == "split_second" and t.stress >= 55)):
         t.cognitive_regime = "reactive"
+        t.pressure_band = "reactive"
         t.polyvagal_mode = "dorsal_freeze" if t.fatigue_load >= 75 else "sympathetic_mobilized"
         t.involuntary_response = "freeze" if t.polyvagal_mode == "dorsal_freeze" else "brace"
         t.rules.append("DUAL_CIRCUIT_REACTIVE_BYPASS")
@@ -111,5 +112,12 @@ def stage_autonomic(t):
             t.rules.append("SPLIT_SECOND_REACTIVE_TIP")
     else:
         t.cognitive_regime = "deliberative"
+        # Intermediate band: still the deliberative circuit, but constrained.
+        # The full bypass above is unchanged (stress >= 70, arousal >= 75, surge).
+        if t.stress >= 40 or t.arousal >= 40:
+            t.pressure_band = "constrained"
+            t.rules.append("PRESSURE_BAND:CONSTRAINED")
+        else:
+            t.pressure_band = "open"
         t.polyvagal_mode = "ventral_grounded"
         t.rules.append("DUAL_CIRCUIT_DELIBERATIVE")

@@ -50,6 +50,7 @@ FRAMEWORK_FILES = [
     "Framework/Main.md",
     "Framework/CognitivePipeline.md",
     "Framework/LLM_SLM_CONTRACT.md",
+    "Framework/Drafting_vs_Live_Host.md",
     "Framework/Endogenous_Behavior.md",
     "Framework/rules_index.yaml",
     "Framework/Psychology/realm_data.yaml",

@@ -18,7 +18,7 @@ import golem_time  # noqa: E402
 import golem_voice  # noqa: E402
 import goal_evolution  # noqa: E402
 import relationship_memory  # noqa: E402
-from golem_loop_modules import behavior, db as db_mod, dreams, reading, recall
+from golem_loop_modules import behavior, db as db_mod, dreams, reading, recall, residue
 from golem_loop_modules.activities import active_activity, apply_activity_decision, recover_missed_activity_completion  # noqa: E402
 from golem_loop_modules.cache import (  # noqa: E402
     build_identity_anchor,
@@ -59,7 +59,8 @@ ACTIVE_MEMORY_WINDOW_SECONDS = 2 * 60 * 60
 SYSTEM_TERMS = (
     "polyvagal", "ventral_grounded", "sympathetic_mobilized", "dorsal_freeze", "dissociated_tunnel",
     "defensive_active", "generative_active", "bypassed_reactive", "arbitrated", "mask_fracture",
-    "mask_strain", "cognitive_regime", "autonomic_surge", "internal_friction", "salience",
+    "mask_strain", "cognitive_regime", "constrained_deliberative", "pressure_band",
+    "autonomic_surge", "internal_friction", "salience",
     "somatic_map", "priority_arbitration", "subconscious_visceral_truth", "conscious_rationalization",
     "sensory_tunneling", "defense_posture", "relational_momentum", "psychosomatic",
 )
@@ -182,6 +183,99 @@ def validated_body_check(decision):
     if body_check["sensation"] not in ("none", "felt"):
         raise ValueError('body_check sensation must be "none" or "felt"')
     return body_check
+
+
+# Channels a missing or unusable experience.stimulus must not silently zero.
+_CARRIED_BODY_CHANNELS = (
+    "physical_pleasure", "sexual_pleasure", "social_comfort", "playful_stimulation",
+    "visceral_comfort", "tactile_contact", "physical_pain", "emotional_distress",
+    "musculoskeletal_soreness", "ocular_fatigue", "headache", "exertion", "sexual_arousal",
+)
+
+
+def _active_body_carry(request) -> dict[str, Any]:
+    """Positive body levels already on the pending tick. Explicit zeroes are not carried."""
+    snapshot = (request.get("tick") or {}).get("psychosomatic_snapshot") or {}
+    body = snapshot.get("autonomic_state") or {}
+    carried: dict[str, Any] = {}
+    for key in _CARRIED_BODY_CHANNELS:
+        value = body.get(key)
+        if type(value) is int and value > 0:
+            carried[key] = value
+    emotions = (snapshot.get("affective_state") or {}).get("emotions") or {}
+    kept = {name: intensity for name, intensity in emotions.items()
+            if isinstance(name, str) and type(intensity) is int and intensity > 0}
+    if kept:
+        carried["emotions"] = kept
+    return carried
+
+
+def stabilize_incomplete_stimulus(request, experience):
+    """Hold active drives when experience.stimulus is missing or a channel value is unusable.
+
+    A well-typed partial report is an intentional observation: omitted channels keep
+    the existing half-life. A missing stimulus, or a channel whose value cannot be
+    read, does not clear the drive. Truly invalid shapes still fail later.
+    Returns (experience, warnings). The host's original decision object is not mutated
+    when this is given a shallow copy.
+    """
+    if not isinstance(experience, dict):
+        return experience, []
+    carried = _active_body_carry(request)
+    if "stimulus" not in experience:
+        if not carried:
+            return experience, []
+        names = ", ".join(sorted(key for key in carried if key != "emotions"))
+        if "emotions" in carried:
+            names = ", ".join(part for part in (names, "emotions") if part)
+        return {**experience, "stimulus": carried}, [(
+            "experience.stimulus was omitted while body channels were active; "
+            f"held them with no change ({names}). body_check was not given a new sensation to apply."
+        )]
+    stimulus = experience.get("stimulus")
+    if not isinstance(stimulus, dict):
+        return experience, []
+    stimulus = dict(stimulus)
+    notes = []
+    for key in _CARRIED_BODY_CHANNELS:
+        if key not in stimulus:
+            continue
+        value = stimulus[key]
+        if type(value) is int and 0 <= value <= 100:
+            continue
+        prior = carried.get(key)
+        if type(prior) is int:
+            stimulus[key] = prior
+            notes.append(f"{key} held at {prior} (unusable value {value!r})")
+        else:
+            stimulus.pop(key, None)
+            notes.append(f"{key} ignored (unusable value {value!r}; nothing active to hold)")
+    if "emotions" in stimulus and not isinstance(stimulus["emotions"], dict):
+        if carried.get("emotions"):
+            stimulus["emotions"] = carried["emotions"]
+            notes.append("emotions held at the pending feelings (stimulus.emotions was not an object)")
+        else:
+            stimulus.pop("emotions", None)
+            notes.append("emotions ignored (not an object and nothing active to hold)")
+    elif isinstance(stimulus.get("emotions"), dict):
+        prior = carried.get("emotions") or {}
+        cleaned = {}
+        for name, intensity in stimulus["emotions"].items():
+            if isinstance(name, str) and name.strip() and name == name.strip() and type(intensity) is int and 0 <= intensity <= 100:
+                cleaned[name] = intensity
+            elif name in prior:
+                cleaned[name] = prior[name]
+                notes.append(f"emotions.{name} held at {prior[name]} (unusable value {intensity!r})")
+            else:
+                notes.append(f"emotions.{name} ignored (unusable value {intensity!r})")
+        if cleaned != stimulus["emotions"]:
+            stimulus["emotions"] = cleaned
+    if not notes:
+        return experience, []
+    return {**experience, "stimulus": stimulus}, [(
+        "Incomplete experience.stimulus used a conservative body default (no change where a prior level existed): "
+        + "; ".join(notes)
+    )]
 
 
 def record_body_check_stats(connection, body_check):
@@ -755,6 +849,9 @@ def resolve(connection, decision, history, now):
         if not isinstance(raw_experience, dict):
             raise ValueError("Experience must be an object")
         experience = dict(raw_experience)
+        experience, feedback_warnings = stabilize_incomplete_stimulus(request, experience)
+        if feedback_warnings:
+            result["body_feedback_warnings"] = feedback_warnings
         stimulus_effects = experience.get("stimulus", {})
         if not isinstance(stimulus_effects, dict):
             raise ValueError("Experience stimulus must be an object")
@@ -883,6 +980,10 @@ def resolve(connection, decision, history, now):
     connection.execute(
         "UPDATE events SET status = 'resolved', decision = ? WHERE id = ?",
         (json.dumps(original_decision), event_id),
+    )
+    residue.record_decision(
+        connection, request, original_decision,
+        blocked=bool(resolution and resolution["status"] in ("blocked", "unavailable")),
     )
     return result
 
@@ -1198,6 +1299,11 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True):
         sleeping=tick["next_history"]["activity"] == "sleeping")
     if passage:
         request["reading"] = passage
+    surfaced = residue.relevant_for_event(
+        connection, event, request.get("current_goals") or {}, request["at"],
+    )
+    if surfaced:
+        request["decision_residue"] = surfaced
     config["history"] = tick["next_history"]
     config["idle_at"] = (now + timedelta(seconds=config["idle_seconds"])).timestamp()
     # Periodic database compression: archive resolved requests at most once per

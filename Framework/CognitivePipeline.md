@@ -135,8 +135,9 @@ $$\text{Salience} = (\text{Internal Intensity}) \times (\text{Context Multiplier
 
 ### Arbitration Rules & The Reactive Bypass
 Identify active card `motivations`, `goals`, and triggered `incentives` constrained by body state.
-- **Deliberative (`arbitrated`):** Highest salience wins `Says`/`Does`; secondary drives create `internal_friction`; character actively probes/pursues goals (never a passive Q&A bot).
-- **Reactive (`bypassed_reactive`):** Deliberation suspended; `affective_state.impulse` takes 100% lock; secondary long-term goals silenced; logic cannot persuade or force concession.
+- **Deliberative (`arbitrated`):** Highest salience wins `Says`/`Does`; secondary drives create `internal_friction`; character actively probes/pursues goals (never a passive Q&A bot). Stress and arousal are both under 40.
+- **Constrained deliberative (`constrained_deliberative`):** Stress or arousal is at least 40, and the full bypass has not fired. The circuit stays deliberative (`cognitive_regime` remains `deliberative` on the snapshot; `pressure_band` is `constrained`; the compact packet labels the regime `constrained_deliberative`). Concession is still blocked. Mask strain rises faster (gain 0.85 instead of 0.6) and the fracture line drops by 12, so a fracture tell is more likely. Secondary drives and goals stay visible at `band_weight` 0.35. Spoken replies are shorter than open deliberation and allow at most two optional marked lines. The character is still choosing.
+- **Reactive (`bypassed_reactive`):** Full bypass at stress ≥ 70, arousal ≥ 75, or an autonomic surge (serotonin still shifts that gate; adrenaline and a split-second tip still apply). Deliberation suspended; `affective_state.impulse` takes 100% lock; secondary long-term goals silenced; logic cannot persuade or force concession.
 - **Dual-aspect psyche:** Wound path → `DEFENSIVE_ACTIVE`; Gift path → `GENERATIVE_ACTIVE`; otherwise `DORMANT`.
 
 ---
@@ -200,9 +201,11 @@ Never dump routine autonomic noise into `history[]`. After commit, regenerate `C
 
 ---
 
+Drafting sessions and live hosts both follow this pipeline. The compact packet tiers and the constrained band are host presentation; the comparison of what stays identical is [Drafting vs live host](Drafting_vs_Live_Host.md).
+
 ## 9. Hard pipeline invariants
 
-- **Reactive Circuit & Anti-Sycophancy:** At stress/arousal ≥ 40 or `cognitive_regime == "reactive"`, NEVER concede to pure logic or perform calm debate; proud/controlling characters execute defensive reflex.
+- **Reactive Circuit & Anti-Sycophancy:** At stress/arousal ≥ 40 (the constrained band) or `cognitive_regime == "reactive"`, NEVER concede to pure logic or perform calm debate; proud/controlling characters execute defensive reflex. The constrained band does not suspend deliberation. The full bypass remains stress ≥ 70, arousal ≥ 75, or an autonomic surge.
 - **Volition & Inquiry:** NEVER act as a passive AI responder or Q&A endpoint.
 - **Body before insight** in 4-channel rendering.
 - **Off-page matrix:** NEVER emit realm names, bias/engine labels, `DEFENSIVE_ACTIVE`, polyvagal labels, cognitive regimes, or defense posture enums on-page.

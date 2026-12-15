@@ -37,9 +37,9 @@ class TickContext:
         "appraisal_activation", "resting_activation", "social_load", "phasic_load",
         "activation_target", "prior_activation", "activation", "arousal",
         "baseline_stress", "exhaustion_load", "appraisal_stress", "stress",
-        "cortisol_target", "previous_cortisol", "cortisol", "half_life",
+        "cortisol",
         "adrenaline", "dopamine", "serotonin", "oxytocin", "vasopressin",
-        "endorphins", "melatonin", "hormones",
+        "endorphins", "melatonin", "hormone_targets",
         "autonomic_surge", "involuntary_response", "cognitive_regime", "polyvagal_mode",
         "active_realm_key", "tier", "pressure_tier", "commit_eligible",
         "emotional_intensity", "primary_emotion", "secondary_emotion", "impulse",
@@ -51,7 +51,7 @@ class TickContext:
         "drive_level", "sexual_response", "excitation", "inhibition", "sexual_arousal",
         "lingering_arousal", "baseline_drive", "previous_drive", "bodily_load",
         "target_drive", "new_attraction", "cue_excitation", "prior_excitation",
-        "recovery", "residual", "remaining", "sleep_pulse", "shock", "excitation_ceiling",
+        "half_life", "recovery", "residual", "remaining", "sleep_pulse", "shock", "excitation_ceiling",
         "tactile_excitation", "positive_appraisal", "transfer_excitation", "threshold",
         "bond", "phys_attr", "emot_attr", "status_dynamic", "momentum",
         "mapped_body", "somatic_cues", "zones", "cue_text", "zone_text", "feels",
@@ -63,3 +63,4 @@ class TickContext:
         self.state = state
         self.stimulus = stimulus
         self.history = history
+        self.hormone_targets = {}

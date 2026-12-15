@@ -74,6 +74,10 @@ DEFAULT_PHYSIOLOGY_CALIBRATION = {
 # the resting target, so default cards see no behavior change.
 HORMONE_NAMES = ("adrenaline", "dopamine", "serotonin", "oxytocin",
                  "vasopressin", "endorphins", "melatonin")
+HORMONE_RESTING_LEVELS = {
+    "adrenaline": 8, "dopamine": 25, "serotonin": 50, "oxytocin": 15,
+    "vasopressin": 5, "endorphins": 15, "melatonin": 0, "cortisol": 15,
+}
 # Half-lives are in seconds. Sensory loads can rise immediately.
 EXPOSURE_RESPONSES = {
     "cold": ("Cold discomfort", 300, 0.25, False),
@@ -326,10 +330,21 @@ def relax_toward(previous: float, target: float, elapsed_minutes: float, half_li
     return target + (previous - target) * 2 ** (-elapsed_minutes / half_life_minutes)
 
 
-def relax_hormone(history: dict, name: str, target: float, elapsed_minutes: float,
-                  half_life_minutes: float, recovery_scale: float = 1.0) -> float:
-    """Advance one regulatory hormone from history["hormones"], defaulting to
-    its current target so a fresh history starts at the resting level."""
-    previous = history.get("hormones", {}).get(name, target)
-    return relax_toward(previous, target, elapsed_minutes, half_life_minutes * recovery_scale)
+def advance_hormone(t, name, target, decay_key, *, rise_key=None):
+    """Integrate the interval before recording the new event's target."""
+    resting = HORMONE_RESTING_LEVELS[name]
+    previous_targets = t.history.get("hormone_targets", {})
+    t.hormone_targets[name] = target
+    if t.clock_state:
+        interval_target = previous_targets.get(name, resting)
+        starting_level = resting
+    else:
+        # An explicit elapsed_ms describes time spent under this tick's load.
+        interval_target = target
+        starting_level = resting if name == "cortisol" else target
+    previous = (t.history.get(name, starting_level) if name == "cortisol"
+                else t.history.get("hormones", {}).get(name, starting_level))
+    half_life_key = rise_key if rise_key and interval_target > previous else decay_key
+    return relax_toward(previous, interval_target, t.elapsed_minutes,
+                        t.calibration[half_life_key] * t.recovery_scale)
 

@@ -225,6 +225,47 @@ class TestHormoneRegulation(unittest.TestCase):
                               elapsed_ms=60 * 60_000)
         self.assertLess(calm["hormones"]["adrenaline"], 20)
 
+    def test_timestamped_threat_starts_at_arrival_and_cortisol_follows_sustained_load(self):
+        def tick(at, history=None, **stimulus):
+            return golem.run_golem(self.state, {"event_at": at, **stimulus},
+                                   self.realms, history)["next_history"]
+
+        baseline = tick("2026-12-14T10:00:00+00:00")
+        shock = {"threat_level": 100, "social_pressure": 100, "exertion": 100}
+        immediate = tick("2026-12-14T10:00:00+00:00", baseline, **shock)
+        after_gap = tick("2026-12-14T12:00:00+00:00", baseline, **shock)
+        quiet = tick("2026-12-14T12:00:00+00:00", baseline)
+        self.assertEqual(after_gap["cortisol"], quiet["cortisol"])
+        self.assertAlmostEqual(after_gap["hormones"]["adrenaline"], immediate["hormones"]["adrenaline"])
+        self.assertGreater(after_gap["hormones"]["adrenaline"], quiet["hormones"]["adrenaline"])
+
+        repeated = tick("2026-12-14T12:00:00+00:00", after_gap, **shock)
+        self.assertEqual(repeated["hormones"]["adrenaline"], after_gap["hormones"]["adrenaline"])
+        sustained = tick("2026-12-14T12:15:00+00:00", repeated, **shock)
+        self.assertGreater(sustained["cortisol"], repeated["cortisol"])
+        resolved = tick("2026-12-14T12:15:00+00:00", sustained, exertion=0)
+        recovered = tick("2026-12-14T13:00:00+00:00", resolved, exertion=0)
+        self.assertLess(recovered["cortisol"], sustained["cortisol"])
+        self.assertLess(recovered["hormones"]["adrenaline"], sustained["hormones"]["adrenaline"])
+
+    def test_timestamped_comfort_and_exertion_only_change_slow_targets_at_arrival(self):
+        start = "2026-12-14T10:00:00+00:00"
+        at = "2026-12-14T10:45:00+00:00"
+        # Older profiles already have a timestamp and hormone levels, but no targets.
+        legacy = {**self.tick()[0], "last_event_at": start}
+        def tick(value, history, **stimulus):
+            return golem.run_golem(self.state, {"event_at": value, **stimulus},
+                                   self.realms, history)["next_history"]
+
+        quiet = tick(at, legacy)
+        change = {"social_comfort": 90, "exertion": 80}
+        active = tick(at, legacy, **change)
+        continued = tick("2026-12-14T11:00:00+00:00", active, **change)
+        for name in ("oxytocin", "endorphins", "serotonin"):
+            self.assertEqual(active["hormones"][name], quiet["hormones"][name])
+            self.assertGreater(active["hormone_targets"][name], quiet["hormone_targets"][name])
+            self.assertGreater(continued["hormones"][name], active["hormones"][name])
+
     def test_oxytocin_rises_with_social_comfort_and_calms_stress(self):
         _, plain = self.tick(emotional_distress=60)
         _, comforted = self.tick({"hormones": {"oxytocin": 75.0}}, emotional_distress=60)
@@ -248,6 +289,41 @@ class TestHormoneRegulation(unittest.TestCase):
         self.assertGreater(boosted["hormones"]["dopamine"], base["hormones"]["dopamine"])
         self.assertGreater(boosted_snap["affective_state"]["initiative"],
                            base_snap["affective_state"]["initiative"])
+
+    def test_new_orgasm_pulses_dopamine_and_recovery_does_not_repeat_it(self):
+        baseline, _ = self.tick()
+        peak, snapshot = self.tick(baseline, sexual_pleasure=100)
+        self.assertTrue(snapshot["autonomic_state"]["orgasm"])
+        self.assertGreater(peak["hormones"]["dopamine"], baseline["hormones"]["dopamine"])
+        repeated, snapshot = self.tick(peak, sexual_pleasure=100)
+        self.assertFalse(snapshot["autonomic_state"]["orgasm"])
+        self.assertEqual(repeated["hormones"]["dopamine"], peak["hormones"]["dopamine"])
+        recovered, _ = self.tick(repeated, elapsed_ms=15 * 60_000)
+        self.assertAlmostEqual(recovered["hormones"]["dopamine"],
+                               (baseline["hormones"]["dopamine"] + peak["hormones"]["dopamine"]) / 2)
+
+        self.state, _ = golem.overlay_log({"age": 17, "canon_adult": False}, None)
+        gated, snapshot = self.tick(baseline, sexual_pleasure=100)
+        self.assertFalse(snapshot["autonomic_state"]["orgasm"])
+        self.assertEqual(gated["hormones"]["dopamine"], baseline["hormones"]["dopamine"])
+
+    def test_completed_meal_triggers_dopamine_with_optional_fresh_enjoyment(self):
+        baseline, _ = self.tick()
+        full = {**baseline, "hunger": 0}
+        hungry = {**baseline, "hunger": 50}
+        meal = {"food_intake": 30, "visceral_comfort": 60}
+        rested, _ = self.tick(full, food_intake=30)
+        fed, _ = self.tick(hungry, food_intake=30)
+        enjoyed, _ = self.tick(hungry, **meal)
+        after_gap, _ = self.tick(hungry, elapsed_ms=2 * 60 * 60_000, **meal)
+        self.assertEqual(after_gap["hormones"]["dopamine"], enjoyed["hormones"]["dopamine"])
+        comfort_only, _ = self.tick(hungry, visceral_comfort=80)
+        carried_comfort, _ = self.tick({**hungry, "visceral_comfort": 80}, food_intake=30)
+        self.assertEqual(comfort_only["hormones"]["dopamine"], baseline["hormones"]["dopamine"])
+        self.assertEqual(carried_comfort["hormones"]["dopamine"], fed["hormones"]["dopamine"])
+        self.assertGreater(rested["hormones"]["dopamine"], baseline["hormones"]["dopamine"])
+        self.assertGreater(fed["hormones"]["dopamine"], rested["hormones"]["dopamine"])
+        self.assertGreater(enjoyed["hormones"]["dopamine"], fed["hormones"]["dopamine"])
 
     def test_vasopressin_amplifies_defensive_drive(self):
         stimulus = {"threat_level": 60}

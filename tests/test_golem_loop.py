@@ -119,13 +119,17 @@ class TestGolemLoop(unittest.TestCase):
                 return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "peak", "experience": {"stimulus": {"sexual_pleasure": 90}}}
 
             result = golem_loop.wake_character(db, observe, event=event)
-            after = result["events"][0]["body_response"]["after"]
+            body_response = result["events"][0]["body_response"]
+            after = body_response["after"]
             self.assertTrue(after["orgasm"])
             self.assertEqual(after["orgasm_recovery"], 100)
+            dopamine = after["endocrine_state"]["dopamine"]
+            self.assertGreater(dopamine, body_response["before"]["endocrine_state"]["dopamine"])
             golem_loop.wake_character(db, self.fail, event=event)
             with golem_loop.transaction(db) as connection:
                 history = golem_loop.runtime_config(connection)["history"]
                 self.assertEqual(history["last_fatigue"], after["fatigue"])
+                self.assertEqual(history["hormones"]["dopamine"], dopamine)
 
             def later(request):
                 self.assertFalse(request["body"].get("orgasm", False))
@@ -809,20 +813,25 @@ class TestGolemLoop(unittest.TestCase):
                     request["tick"]["next_history"], start)
                 stored = json.loads(connection.execute("SELECT data FROM runtime").fetchone()["data"])
                 self.assertEqual(stored["history"]["hunger"], 50)
+                resting_dopamine = stored["history"]["hormones"]["dopamine"]
                 due = start + timedelta(minutes=30)
                 config = stored
                 event = golem_loop.advance(connection, config, due)
                 request = golem_loop.pending_request(connection)
                 decision = {"id": event["id"], "body_check": {"ate": True, "slept": False, "sensation": "none"},
-                             "activity": {"op": "complete", "id": "meal-1"}}
+                            "activity": {"op": "complete", "id": "meal-1"}}
+                self.assertEqual(request["tick"]["next_history"]["hormones"]["dopamine"], resting_dopamine)
                 self.assertIn("applies the stored food intake", golem_loop.decision_context(request)["goal_guidance"])
                 golem_loop.resolve(connection, decision, request["tick"]["next_history"], due)
                 after = json.loads(connection.execute("SELECT data FROM runtime").fetchone()["data"])
                 value = after["history"]["hunger"]
                 self.assertAlmostEqual(value, 50 + 4 * 0.5 - 30)
+                dopamine = after["history"]["hormones"]["dopamine"]
+                self.assertGreater(dopamine, request["tick"]["next_history"]["hormones"]["dopamine"])
                 golem_loop.resolve(connection, decision, request["tick"]["next_history"], due)
                 repeated = json.loads(connection.execute("SELECT data FROM runtime").fetchone()["data"])
                 self.assertEqual(repeated["history"]["hunger"], value)
+                self.assertEqual(repeated["history"]["hormones"]["dopamine"], dopamine)
 
             # An old runtime can acquire the activity table without resetting state.
             with golem_loop.transaction(db) as connection:

@@ -15,9 +15,10 @@ if _scripts_dir not in sys.path:
     sys.path.insert(0, _scripts_dir)
 
 
-from golem_physiology import APPRAISAL_HALF_LIFE_SECONDS, clamp, relax_hormone
+from golem_physiology import APPRAISAL_HALF_LIFE_SECONDS, advance_hormone, clamp
 
-
+DOPAMINE_ORGASM_PULSE = 35.0
+DOPAMINE_MEAL_PULSE_MAX = 30.0
 
 
 def stage_affect(t):
@@ -73,10 +74,17 @@ def stage_affect(t):
             raise ValueError(f"{key} must be an integer from 0 to 100")
     # Dopamine tracks reward and interest; above its resting level of 25 it
     # lifts the willingness to pursue beyond what the scene alone supplies.
-    t.dopamine = relax_hormone(t.history, "dopamine",
-                              clamp(25 + 0.5 * t.release["reward"] + 0.25 * t.interest),
-                              t.elapsed_minutes, t.calibration["dopamine_half_life_minutes"],
-                              t.recovery_scale)
+    t.dopamine = advance_hormone(t, "dopamine", clamp(25 + 0.5 * t.release["reward"] + 0.25 * t.interest),
+                               "dopamine_half_life_minutes")
+    # Eating supplies an immediate reward, scaled by intake and hunger relief.
+    # Fresh meal enjoyment adds to it. Carried comfort does not retrigger it.
+    hunger_relief = t.accumulated_hunger - t.hunger_level
+    meal_pulse = 0.05 * t.food_intake + 0.15 * hunger_relief
+    if t.food_intake > 0:
+        meal_pulse = min(DOPAMINE_MEAL_PULSE_MAX,
+                         meal_pulse + 0.3 * t.stimulus.get("visceral_comfort", 0))
+    orgasm_pulse = DOPAMINE_ORGASM_PULSE if t.orgasm else 0
+    t.dopamine = min(100.0, t.dopamine + meal_pulse + orgasm_pulse)
     t.pursuit = t.stimulus.get("willingness_to_pursue", max(
         t.interest, t.release["reward"], t.hunger * 0.5, 0.5 * max(0.0, t.dopamine - 25)))
     t.urge = t.stimulus.get("urge")

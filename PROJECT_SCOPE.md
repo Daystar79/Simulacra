@@ -78,8 +78,9 @@ State is managed across two persistence tiers:
 
 ### 3.7 Dual-Circuit Cognition & Limbic Short-Circuit
 The runtime executes across two distinct neurobiological operational circuits:
-- **Deliberative Regime (`deliberative`):** Cortical/regulated loop. Evaluates context, weighs competing drives via priority arbitration, maintains social masks, and generates reasoned rationalization in monologue and speech.
-- **Reactive Regime (`reactive`):** Limbic short-circuit triggered by acute autonomic surge (stress/arousal ≥ 70) or threats to core autonomy/wounds. Prefrontal deliberation is bypassed; input is felt purely as autonomic impact rather than debate logic. Social masks collapse, arbitration is bypassed (`bypassed_reactive`), and the raw affective impulse discharges directly into reflexive motor action (`Does`) and vocal snaps/outbursts (`Says`). Synthetic capitulation and debate concession are strictly prohibited under activation.
+- **Deliberative Regime (`deliberative`):** Cortical/regulated loop. Evaluates context, weighs competing drives via priority arbitration, maintains social masks, and generates reasoned rationalization in monologue and speech. Below stress/arousal 40 this is open arbitration (`arbitrated`).
+- **Constrained deliberation (`constrained_deliberative`):** The same deliberative circuit once stress or arousal reaches 40 and the reactive bypass has not fired. Concession is blocked, the mask strains faster, secondary goals stay visible at lower weight, and speech is shorter. The snapshot keeps `cognitive_regime: deliberative` and sets `pressure_band: constrained`.
+- **Reactive Regime (`reactive`):** Limbic short-circuit at stress ≥ 70, arousal ≥ 75, or an autonomic surge, including threats to core autonomy/wounds. Prefrontal deliberation is bypassed; input is felt purely as autonomic impact rather than debate logic. Social masks collapse, arbitration is bypassed (`bypassed_reactive`), and the raw affective impulse discharges directly into reflexive motor action (`Does`) and vocal snaps/outbursts (`Says`). Synthetic capitulation and debate concession are strictly prohibited under activation, including in the constrained band.
 
 ---
 
@@ -130,12 +131,17 @@ If the goal is to emulate a human, **character behavior must not require switche
 
 ---
 
-## 7. System Components & File Map
+## 7. Drafting and live hosts
+
+The invariants in §3 are the same for manuscript drafting and for an autonomous host. Strictness and presentation are not. Drafting (`Framework/Main.md`) loads the full pipeline and is stricter about prose craft. A live host reads the tiered compact packet, must keep Must-respect under context pressure, and is stricter about decision JSON. The short comparison is [Framework/Drafting_vs_Live_Host.md](Framework/Drafting_vs_Live_Host.md).
+
+## 8. System Components & File Map
 
 | Path | Purpose | Downstream Impact |
 |---|---|---|
 | [Framework/CognitivePipeline.md](Framework/CognitivePipeline.md) | Core psych/physical simulation engine specification. | Required execution spec for all mind-body ticks. |
 | [Framework/Main.md](Framework/Main.md) | Manuscript drafting engine specification & style lock rules. | Defines drafting session boot, ledger checks, anti-synthesis rules. |
+| [Framework/Drafting_vs_Live_Host.md](Framework/Drafting_vs_Live_Host.md) | Which invariants match between drafting and a live host, and which differ in strictness or presentation. | Hosts and drafting sessions both follow it. |
 | [Framework/modules.yaml](Framework/modules.yaml) | Extension registry & loop hook specification. | Downstream module registration and core supremacy rules. |
 | [Framework/rules_index.yaml](Framework/rules_index.yaml) | Hard bans catalog and off-page matrix rules. | Enforced by AI agents and linter on all rendered text. |
 | [Framework/Psychology/realm_data.yaml](Framework/Psychology/realm_data.yaml) | 10-realm somatic body catalog (micro, moderate, macro, release, vocal). | Optional character habits and rendering examples. Golem supplies live regional sensations in its snapshot. |
@@ -146,9 +152,9 @@ If the goal is to emulate a human, **character behavior must not require switche
 
 ---
 
-## 8. Downstream Projects & Integration Contract
+## 9. Downstream Projects & Integration Contract
 
-### 8.1 Context Load Budget
+### 9.1 Context Load Budget
 AI agents operating in downstream projects must follow the context loading protocol:
 
 ```
@@ -163,7 +169,7 @@ Mandatory Session Boot Stack (~2,760 - 3,500 words):
 8. Framework/Continuity_Ledger.md
 ```
 
-### 8.2 Hard Downstream Invariants for AI Agents
+### 9.2 Hard Downstream Invariants for AI Agents
 
 1. **Zero System Leaks (Off-Page Contract):** Agents MUST NEVER write framework terminology into draft prose or RP responses.
 2. **Durable vs Live State Isolation:** Card is immutable build identity; Log is durable evolution; Live snapshot is per-tick ephemeral state.
@@ -172,7 +178,7 @@ Mandatory Session Boot Stack (~2,760 - 3,500 words):
 5. **Module Subordination:** Core invariants always supersede module rules.
 6. **Automated Audit Requirement:** Downstream prose must pass [Framework/linter.py](Framework/linter.py) with 0 critical leaks.
 
-### 8.3 Implementation Language Boundary (Do Not Forget)
+### 9.3 Implementation Language Boundary (Do Not Forget)
 
 **Simulacra is intentionally left alone as a language-agnostic product.** It is a file-native cognitive layer (markdown specs, YAML data, JSON schema) plus thin Python utilities (deploy, lint, validate). It is **not** a multi-language runtime monorepo.
 

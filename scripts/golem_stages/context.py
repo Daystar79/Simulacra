@@ -40,7 +40,7 @@ class TickContext:
         "cortisol",
         "adrenaline", "dopamine", "serotonin", "oxytocin", "vasopressin",
         "endorphins", "melatonin", "hormone_targets",
-        "autonomic_surge", "involuntary_response", "cognitive_regime", "polyvagal_mode",
+        "autonomic_surge", "involuntary_response", "cognitive_regime", "pressure_band", "polyvagal_mode",
         "active_realm_key", "tier", "pressure_tier", "commit_eligible",
         "emotional_intensity", "primary_emotion", "secondary_emotion", "impulse",
         "release", "prior_release", "alarm_half_life", "alarm_remaining",

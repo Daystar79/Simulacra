@@ -128,6 +128,9 @@ def ensure_activity_schema(connection):
     host_notes.initialize(connection)
     behavior.ensure_schema(connection)
     ensure_durable_schema(connection)
+    # Additive only: a new table for decision residue. Existing tables stay as they are.
+    from golem_loop_modules import residue
+    residue.ensure_schema(connection)
     if connection.execute("SELECT 1 FROM sqlite_master WHERE name='events' AND type='table'").fetchone():
         ensure_contact_indexes(connection)
     if db_file and stamp is not None:

@@ -84,7 +84,12 @@
             "deliberative",
             "reactive"
           ],
-          "description": "Operational cognitive circuit: 'deliberative' (cortical/regulated loop with arbitration, masking, and reasoned speech) vs 'reactive' (limbic short-circuit where acute emotional pressure or adrenaline bypasses arbitration into direct visceral reaction)"
+          "description": "Operational cognitive circuit. 'deliberative' is the cortical loop (arbitration, masking, reasoned speech), including the constrained pressure band. 'reactive' is the limbic short-circuit, where acute pressure or adrenaline bypasses arbitration. The compact host packet relabels the constrained band as cognitive_regime 'constrained_deliberative'; this snapshot field stays 'deliberative' and records the band in pressure_band."
+        },
+        "pressure_band": {
+          "type": "string",
+          "enum": ["open", "constrained", "reactive"],
+          "description": "Graded pressure. 'open' is ordinary deliberation. 'constrained' is the intermediate band (stress or arousal at least 40, while the reactive bypass at stress >= 70, arousal >= 75, or an autonomic surge has not fired): concession stays blocked, the mask strains faster, secondary drives stay visible at reduced weight, and speech is shorter. 'reactive' is the full bypass."
         },
         "arousal": { "type": "integer", "minimum": 0, "maximum": 100, "description": "General autonomic activation." },
         "sexual_drive": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Background sexual drive for an eligible adult character." },
@@ -320,8 +325,8 @@
         "salience_score": { "type": "integer", "minimum": 0, "maximum": 100 },
         "arbitration_status": {
           "type": "string",
-          "enum": ["arbitrated", "bypassed_reactive", "impulse_override"],
-          "description": "Whether drives were deliberated across weights ('arbitrated') or preempted by limbic emergency lock ('bypassed_reactive')"
+          "enum": ["arbitrated", "constrained_deliberative", "bypassed_reactive", "impulse_override"],
+          "description": "How the winning drive was chosen: open deliberation ('arbitrated'), deliberation under the intermediate pressure band ('constrained_deliberative'), a limbic bypass ('bypassed_reactive'), or an urge that outranked the leading drive ('impulse_override')."
         },
         "internal_friction": {
           "type": "integer",

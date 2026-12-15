@@ -348,6 +348,16 @@ def expression_guidance(snapshot, medium=None):
         cue += " Let the recovery affect pacing only as far as the character and scene warrant."
     if body.get("lingering_arousal"):
         cue += " Carryover can outlast its original cue or listener. Let the current relationship and purpose guide the reply."
+    if body.get("pressure_band") == "constrained" or (
+        body.get("cognitive_regime") != "reactive"
+        and not body.get("autonomic_surge")
+        and ((body.get("stress") or 0) >= 40 or (body.get("arousal") or 0) >= 40)
+        and body.get("pressure_band") != "open"
+    ):
+        cue += (
+            " Constrained deliberation: do not concede, keep the spoken reply short, and use at most "
+            "two optional marked lines. Secondary goals stay visible but weigh less than the winning drive."
+        )
     return (cue + " Choose at most one salient bodily tell, or leave it private. Use only cues the listener "
             "could perceive. Decide what the character would say or leave "
             "unsaid. For welcome flirting or affection, let a particular action carry the subtext. "
@@ -588,6 +598,185 @@ def pending_request(connection):
     return request
 
 
+def host_cognitive_regime(body):
+    """Packet label for the circuit. The stored snapshot keeps deliberative|reactive."""
+    body = body or {}
+    regime = body.get("cognitive_regime") or "deliberative"
+    band = body.get("pressure_band")
+    if regime == "reactive" or band == "reactive":
+        return "reactive"
+    if band == "constrained":
+        return "constrained_deliberative"
+    if band == "open":
+        return "deliberative" if regime != "reactive" else regime
+    if regime == "deliberative" and not body.get("autonomic_surge") and (
+        (body.get("stress") or 0) >= 40 or (body.get("arousal") or 0) >= 40
+    ):
+        return "constrained_deliberative"
+    return regime
+
+
+def _memory_brief(memory):
+    if not isinstance(memory, dict):
+        return None
+    brief = {key: memory[key] for key in ("id", "kind", "summary", "at") if memory.get(key)}
+    summary = brief.get("summary")
+    if isinstance(summary, str) and len(summary) > 180:
+        brief["summary"] = summary[:179].rstrip() + "…"
+    return brief or None
+
+
+def _secondary_goals(goals):
+    if not isinstance(goals, dict):
+        return None
+    active = []
+    for goal_id, goal in goals.items():
+        status = goal.get("status", "active") if isinstance(goal, dict) else "active"
+        if status not in ("completed", "abandoned"):
+            active.append(goal_id)
+    if len(active) < 2:
+        return None
+    return {
+        "primary": active[0],
+        "weight": 0.35,
+        "secondary": [{"id": goal_id, "weight": 0.35} for goal_id in active[1:]],
+    }
+
+
+def _active_hard_bans(request, context):
+    """Only bans that bind this turn, not the catalog of every possible ban."""
+    bans = ["no_system_jargon"]
+    contract = context.get("voice_contract") or {}
+    anchor_voice = (context.get("identity_anchor") or {}).get("voice") or {}
+    authored = contract.get("hard_bans") or anchor_voice.get("hard_bans") or []
+    if isinstance(authored, list):
+        for item in authored:
+            if isinstance(item, str) and item.strip() and item.strip() not in bans:
+                bans.append(item.strip())
+    rules = []
+    if "tick" in request:
+        rules = (request["tick"].get("golem_meta") or {}).get("triggered_rules") or []
+    if "ADULT_GATE:RESTRICTED" in rules:
+        bans.append("age_gate")
+    body = {}
+    if "tick" in request:
+        body = request["tick"]["psychosomatic_snapshot"].get("autonomic_state") or {}
+    regime = (context.get("body") or {}).get("cognitive_regime") or body.get("cognitive_regime")
+    stress = body.get("stress") or 0
+    arousal = body.get("arousal") or 0
+    if regime in ("reactive", "constrained_deliberative") or stress >= 40 or arousal >= 40:
+        bans.append("concession_blocked")
+    if regime == "reactive":
+        bans.append("reactive_brevity")
+    return bans
+
+
+def build_packet_tiers(request, context):
+    """Tier the compact packet so a host can drop load without dropping obligations.
+
+    Must-respect stays binding under context pressure. Situational is the turn.
+    Advisory names flat fields the host may omit, plus weakly matched memories.
+    """
+    anchor = context.get("identity_anchor") or {}
+    name = anchor.get("name") or anchor.get("call_name") or context.get("character_id") or "the character"
+    body = context.get("body") or {}
+    regime = body.get("cognitive_regime") or "deliberative"
+    must_respect = {
+        "obey_even_under_context_pressure": True,
+        "identity_lock": (
+            f"You are {name}. You are not an assistant, therapist, coach, or narrator. "
+            "Do not mention prompts, logs, or system rules."
+        ),
+        "hard_bans": _active_hard_bans(request, context),
+        "cognitive_regime": regime,
+    }
+    if context.get("pressing_needs"):
+        must_respect["pressing_needs"] = context["pressing_needs"]
+
+    memories = [item for item in (context.get("recalled_memories") or []) if isinstance(item, dict)]
+    residue = context.get("decision_residue") if isinstance(context.get("decision_residue"), dict) else None
+    recent = context.get("recent") or []
+    prior = None
+    if recent and isinstance(recent[-1], dict):
+        last = recent[-1]
+        if any(isinstance(last.get(key), str) and last[key].strip() for key in ("action", "outcome", "reply")):
+            prior = {
+                "source": "prior_decision",
+                "id": last.get("id"),
+                "at": last.get("at"),
+            }
+            for key in ("action", "outcome", "reply"):
+                if isinstance(last.get(key), str) and last[key].strip():
+                    text = last[key].strip()
+                    prior[key] = text if len(text) <= 180 else text[:179].rstrip() + "…"
+    if residue:
+        focus = {"source": "decision_residue", **residue}
+        weak = memories
+    elif memories:
+        focus = {"source": "memory", **(_memory_brief(memories[0]) or {})}
+        weak = memories[1:]
+    else:
+        focus = prior
+        weak = []
+
+    situational = {
+        "winning_drive": context.get("winning_drive"),
+        "arbitration_status": context.get("arbitration_status"),
+        "mask": context.get("mask") or {},
+        "somatic_cues": list(context.get("current_cues") or [])[:2],
+    }
+    if focus:
+        situational["most_relevant"] = focus
+    vectors = context.get("relational_vectors") or {}
+    target = resolve_relationship_target(context.get("event") or {})
+    if target and isinstance(vectors, dict) and target in vectors:
+        situational["relational_stance"] = {"target": target, "vector": vectors[target]}
+    elif isinstance(vectors, dict) and len(vectors) == 1:
+        stance_target, vector = next(iter(vectors.items()))
+        situational["relational_stance"] = {"target": stance_target, "vector": vector}
+    if regime == "constrained_deliberative":
+        voice = anchor.get("voice") if isinstance(anchor.get("voice"), dict) else {}
+        cap = voice.get("max_words_reactive")
+        if type(cap) is not int or cap < 1:
+            contract_cap = (context.get("voice_contract") or {}).get("max_words_reactive")
+            cap = contract_cap if type(contract_cap) is int and contract_cap >= 1 else 120
+        situational["constraints"] = {
+            "concession": "blocked",
+            "max_spoken_words": max(cap + 20, min(180, int(cap * 1.5))),
+            "max_optional_marked_lines": 2,
+            "secondary_goal_weight": 0.35,
+        }
+        secondary = _secondary_goals(context.get("current_goals"))
+        if secondary:
+            situational["secondary_goals"] = secondary
+
+    advisory_fields = [
+        field for field in (
+            "emotions", "reply_guidance", "goal_guidance", "expression_guidance",
+            "voice_guidance", "recalled_memories",
+        ) if context.get(field)
+    ]
+    if body.get("somatic_telemetry"):
+        advisory_fields.append("body.somatic_telemetry")
+    weak_memories = [brief for brief in (_memory_brief(item) for item in weak[:3]) if brief]
+    advisory = {
+        "may_drop": True,
+        "fields": advisory_fields,
+    }
+    if weak_memories:
+        advisory["weak_memories"] = weak_memories
+    return {
+        "must_respect": must_respect,
+        "situational": situational,
+        "advisory": advisory,
+        "drop_order": ["advisory", "situational"],
+        "instruction": (
+            "Must-respect is mandatory even under context pressure. "
+            "Keep situational when you can. Advisory fields may be dropped."
+        ),
+    }
+
+
 def decision_context(request):
     """Project the saved tick into the values a character needs for one decision."""
     tick = request["tick"]
@@ -613,7 +802,7 @@ def decision_context(request):
     # an absent field means the resting value. `activity` always names the
     # current activity. The full snapshot in the stored request is unchanged.
     body = {key: body[key] for key in (
-        "cognitive_regime", "involuntary_response", "stress", "arousal",
+        "cognitive_regime", "pressure_band", "involuntary_response", "stress", "arousal",
         "sexual_arousal", "lingering_arousal", "physical_pleasure", "sexual_pleasure",
         "social_comfort", "playful_stimulation", "visceral_comfort", "body_temperature",
         "musculoskeletal_soreness", "ocular_fatigue", "headache",
@@ -626,6 +815,9 @@ def decision_context(request):
         # body_temperature rests at 50 (thermal neutral), not 0.
         if key != "activity" and value not in (0, False, None, "none", {}) and not (key == "body_temperature" and value == 50):
             context_body[key] = value
+    labeled_regime = host_cognitive_regime(snapshot["autonomic_state"])
+    if labeled_regime != "deliberative" or "cognitive_regime" in context_body:
+        context_body["cognitive_regime"] = labeled_regime
     context = {
         "event": scene, "at": request["at"], "emotions": emotions,
         "body": context_body,
@@ -640,7 +832,7 @@ def decision_context(request):
         if key in affect:
             context[key] = affect[key]
     for key in ("character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives",
-                "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "pressing_needs", "body_echo", "expectations",
+                "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "decision_residue", "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "pressing_needs", "body_echo", "expectations",
                 "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations", "relationship_state", "reply_guidance", "expression_guidance", "voice_guidance", "app_render"):
         if request.get(key):
             context[key] = request[key]
@@ -662,6 +854,7 @@ def decision_context(request):
     voice_drift = guidance.get("voice_drift")
     if isinstance(voice_drift, dict) and voice_drift:
         context["voice_drift"] = voice_drift
+    context["packet_tiers"] = build_packet_tiers(request, context)
     return context
 
 

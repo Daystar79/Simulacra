@@ -5,7 +5,7 @@
 
 ## Architecture
 
-The **Book Writing Layer** consumes the Cognitive Pipeline’s 4-channel vector (`Feels`, `Thinks`, `Says`, `Does`) and renders clean manuscript prose. Psychology and body runtime live in the pipeline — not here.
+The **Book Writing Layer** consumes the Cognitive Pipeline’s 4-channel vector (`Feels`, `Thinks`, `Says`, `Does`) and renders clean manuscript prose. Psychology and body runtime live in the pipeline — not here. Drafting and a live host share those invariants; what differs in strictness and presentation is [Drafting_vs_Live_Host.md](Drafting_vs_Live_Host.md).
 
 Standalone drafting uses the full Cognitive Pipeline to infer body state and response from the scene, character cards, and continuity. Golem is optional. When a project enables it, use the feedback procedure in [CognitivePipeline.md](CognitivePipeline.md#feedback-when-golem-is-enabled) to get body state and apply the consequences of the character's actions.
 

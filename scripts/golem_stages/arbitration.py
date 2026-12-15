@@ -44,10 +44,16 @@ def stage_arbitration(t):
         t.rules.append("BIAS_DORMANT")
 
     # 4. Social Masking & Strain
-    t.mask_strain = clamp(int(0.6 * t.stress) + int(0.25 * t.latent_hit_bonus) - int(0.1 * t.state["flexibility"]))
+    # Constrained deliberation strains the mask faster than open deliberation
+    # and lowers the fracture line, so a tell is more likely before the bypass.
+    strain_gain = 0.85 if t.pressure_band == "constrained" else 0.6
+    t.mask_strain = clamp(int(strain_gain * t.stress) + int(0.25 * t.latent_hit_bonus) - int(0.1 * t.state["flexibility"]))
     # Serotonin steadies the mask: above its resting level of 50 the fracture
     # threshold rises; below it, the facade cracks sooner.
-    t.mask_fracture = t.mask_strain >= 75 + 0.1 * (t.serotonin - 50) or t.cognitive_regime == "reactive"
+    fracture_line = 75 + 0.1 * (t.serotonin - 50)
+    if t.pressure_band == "constrained":
+        fracture_line -= 12
+    t.mask_fracture = t.mask_strain >= fracture_line or t.cognitive_regime == "reactive"
     if t.mask_fracture:
         t.rules.append("MASK_FRACTURE_TRUE")
 
@@ -89,10 +95,20 @@ def stage_arbitration(t):
     t.salience_score = t.drives[0]["salience"]
     t.internal_friction = clamp(abs(t.drives[0]["salience"] - t.drives[1]["salience"]) if len(t.drives) > 1 else 0)
     t.internal_friction = clamp(100 - t.internal_friction) if len(t.drives) > 1 and t.drives[1]["salience"] >= 60 else clamp(int(0.4 * t.stress) + int(0.3 * t.latent_hit_bonus))
-    t.arbitration_status = "bypassed_reactive" if t.cognitive_regime == "reactive" else "arbitrated"
+    if t.cognitive_regime == "reactive":
+        t.arbitration_status = "bypassed_reactive"
+    elif t.pressure_band == "constrained":
+        t.arbitration_status = "constrained_deliberative"
+    else:
+        t.arbitration_status = "arbitrated"
     # Low serotonin lowers the bar for an impulse to override arbitration.
+    # An urge can still preempt the winning drive inside the constrained band.
     if (t.urge and t.cognitive_regime != "reactive" and t.urge["strength"] >= 75 + 0.2 * (50 - t.serotonin)
             and t.urge["strength"] > t.salience_score and t.time_pressure != "deliberate"):
         t.arbitration_status = "impulse_override"
         t.winning_drive, t.salience_score = t.impulse, t.urge["strength"]
+    if t.pressure_band == "constrained":
+        for drive in t.drives:
+            drive["band_weight"] = 1.0 if drive["drive_name"] == t.winning_drive else 0.35
+        t.rules.append("SECONDARY_DRIVES_DOWNWEIGHTED")
     t.rules.append(f"ARBITRATION:{t.arbitration_status}:{t.winning_drive}")

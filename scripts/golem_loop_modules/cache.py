@@ -23,6 +23,9 @@ from golem_loop_modules.db import (  # noqa: E402
     clear_activity_and_archive,
     ensure_activity_schema,
     ensure_contact_indexes,
+    ensure_durable_schema,
+    import_log_yaml,
+    load_durable,
     read_object,
 )
 from golem_loop_modules.projection import memory_cue_text  # noqa: E402
@@ -97,7 +100,28 @@ def load_cached_character(config, connection=None):
     log_path = Path(config["log"]) if config.get("log") else None
     card_mtime = card_path.stat().st_mtime_ns
     log_mtime = log_path.stat().st_mtime_ns if log_path and log_path.exists() else None
-    key = _character_cache_key(config, card_mtime, log_mtime)
+    # The database durable row is authoritative. A legacy YAML log is
+    # imported once into the database and then only read as a fallback when
+    # the database has no durable state yet.
+    durable = None
+    if connection is not None:
+        ensure_durable_schema(connection)
+        durable = load_durable(connection)
+        if durable is None and log_path is not None:
+            durable = import_log_yaml(connection, log_path)
+    # Durable commits (memories, goal updates) change the row without touching
+    # any file mtime, so the durable revision/timestamp joins the cache key. Read
+    # just those two fields instead of parsing the whole durable blob per call.
+    durable_stamp = None
+    if connection is not None:
+        try:
+            row = connection.execute(
+                "SELECT json_extract(data, '$.revision'), json_extract(data, '$.updated_at') "
+                "FROM durable_state WHERE id=1").fetchone()
+        except sqlite3.OperationalError:
+            row = None
+        durable_stamp = (row[0], row[1]) if row else None
+    key = _character_cache_key(config, card_mtime, log_mtime) + (durable_stamp,)
     entry = _RESIDENT_CHARACTERS.get(key)
     if entry is not None:
         return entry["state"], entry["card"], entry["durable"]
@@ -106,7 +130,10 @@ def load_cached_character(config, connection=None):
         if entry is not None:
             return entry["state"], entry["card"], entry["durable"]
     card = golem.load_character(card_path, config.get("slug"))
-    state, durable = golem.overlay_log(card, log_path, goal_changes=config.get("goal_changes") or {})
+    if durable is not None:
+        state = golem.overlay_durable(card, durable, goal_changes=config.get("goal_changes") or {})
+    else:
+        state, durable = golem.overlay_log(card, log_path, goal_changes=config.get("goal_changes") or {})
     check_character_files(config, card, durable)
     if config.get("character_id"):
         state["character_id"] = config["character_id"]
@@ -231,20 +258,24 @@ def runtime_config(connection, character_id=None):
     elif "relationship_store_version" not in config:
         relationship_memory.initialize(connection, config)
         connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
-    if behavior.ensure_default(config, datetime.now(timezone.utc)):
+    if behavior.ensure_default(config, datetime.now(timezone.utc)) or behavior.ensure_default_capabilities(config):
         connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     return config
 
 
 def setup(connection, args, now):
     ensure_activity_schema(connection)
+    ensure_durable_schema(connection)
     card = args.card.resolve(strict=True)
     log = args.log.resolve(strict=True) if args.log else None
+    if log is not None:
+        # Seed the database durable state from a legacy YAML log on first init.
+        import_log_yaml(connection, log)
     owner = getattr(args, "character_id", None)
     slug = args.slug
+    data = yaml.safe_load(card.read_text(encoding="utf-8"))
     if owner and not slug:
         # Select by route for a shared pack. Single-card files retain their own identity.
-        data = yaml.safe_load(card.read_text(encoding="utf-8"))
         if isinstance(data, dict) and isinstance(data.get("characters"), dict):
             slug = owner
     history = read_object(args.import_history) if args.import_history else {}

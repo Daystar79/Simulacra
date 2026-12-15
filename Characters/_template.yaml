@@ -26,6 +26,15 @@ physiology_calibration:
   sexual_arousal_half_life_minutes: 12.0
   orgasm_threshold: 85
   orgasm_recovery_minutes: 10.0  # Reference interval before endocrine profile adjustment
+  # Regulatory hormone half-lives (minutes); resting levels are the neutral points
+  adrenaline_rise_half_life_minutes: 2.0
+  adrenaline_decay_half_life_minutes: 8.0
+  dopamine_half_life_minutes: 15.0
+  serotonin_half_life_minutes: 240.0
+  oxytocin_half_life_minutes: 20.0
+  vasopressin_half_life_minutes: 30.0
+  endorphin_half_life_minutes: 30.0
+  melatonin_half_life_minutes: 120.0
 excluded_cues: []
 name: "[Full Name]"
 call_name: null
@@ -61,6 +70,14 @@ voice:
   register: plain  # plain | colloquial | literary | formal | technical
   banned_registers: [clinical, systems_tech, corporate_ops]  # lexicons blocked in spoken speech
   allowed_terms: []  # domain carve-outs this character naturally uses (e.g. ["torque", "gauge"])
+  lexicon: {}  # optional per-person lexicon (BUG-5): vocabulary is personal, thresholds stay global
+  # lexicon:
+  #   register_remove: [corporate_ops]        # whole banned registers this person does not ban
+  #   register_add: {systems_tech: ["uptime"]} # extra terms banned in a register for this person only
+  #   signature_terms: ["vizier"]               # her own words — never flagged as drift (positive fingerprint)
+  #   comfort_terms: ["there you are"]         # comfort phrasing that is native to her, not host-voice
+  #   knowledge_domains:                        # domains she demonstrably knows; their vocabulary is native
+  #     systems analysis: ["schema", "pipeline"]
   syntactical_engine: "[concrete sentence structures and patterns — e.g. 'Fragmented clauses; breathy upward inflection; heavy oh/well/you know; short 3-5 word bursts']"
   conversational_stance: "[dominant | yielding | evasive | counter-querying | directive | buffering]"
   verbal_defense: "[verbal action under pressure — e.g. 'insulates with technical jargon', 'deflects with questions', 'over-explains', 'silences self', 'smothers with care']"

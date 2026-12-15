@@ -137,6 +137,21 @@ def migrate_character_card(card_path: Path, slug: str | None = None) -> dict[str
 def overlay_log(
     card: dict[str, Any], log_path: Path | None, *, goal_changes: dict | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Hydrate from a legacy YAML log file (one-shot CLI and migration)."""
+    if not log_path or not log_path.is_file():
+        return overlay_durable(card, None, goal_changes=goal_changes), None
+    log_data = yaml.safe_load(log_path.read_text(encoding="utf-8")) or {}
+    if card.get("character_id") and log_data.get("character_id") not in (None, card["character_id"]):
+        raise ValueError("Character ID mismatch between card and durable log")
+    return overlay_durable(card, log_data, goal_changes=goal_changes), log_data
+
+
+def overlay_durable(
+    card: dict[str, Any], durable: dict[str, Any] | None, *, goal_changes: dict | None = None,
+) -> dict[str, Any]:
+    """Overlay the durable character state (database row or YAML log) onto the
+    hydrated card. Produces the read-only state consumed by a Golem tick."""
+    log_data = durable or {}
     weights = card.get("transformation_weights") or {}
     voice = card.get("voice") or {}
     state = {
@@ -166,13 +181,6 @@ def overlay_log(
         "somatic_profile": somatic_profile(card),
         "arousal_regions": arousal_regions(card),
     }
-    if not log_path or not log_path.is_file():
-        state["current_goals"] = current_goals(card.get("goals"), None, goal_changes)
-        return state, None
-
-    log_data = yaml.safe_load(log_path.read_text(encoding="utf-8")) or {}
-    if card.get("character_id") and log_data.get("character_id") not in (None, card["character_id"]):
-        raise ValueError("Character ID mismatch between card and durable log")
     snap = log_data.get("snapshot") or {}
     if snap.get("active_focus"):
         state["active_focus"] = snap["active_focus"]
@@ -196,5 +204,5 @@ def overlay_log(
     state["memories"] = log_data.get("memories") or {}
     state["relational_baselines"] = log_data.get("relational_baselines") or {}
     state["current_goals"] = current_goals(card.get("goals"), log_data.get("goal_updates"), goal_changes)
-    return state, log_data
+    return state
 

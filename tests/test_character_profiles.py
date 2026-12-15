@@ -252,7 +252,9 @@ class TestCharacterProfiles(unittest.TestCase):
         self.assertTrue(self.cli("talia", "remember", "-", payload=memory)["memory_saved"])
         self.assertNotIn("refrain", (self.profiles / "selene/character_log.yaml").read_text())
         self.assertNotIn("refrain", (self.root / "talia.yaml").read_text())
-        self.assertIn("refrain", (self.profiles / "talia/character_log.yaml").read_text())
+        with loop.transaction(self.profiles / "talia" / "runtime.sqlite3") as conn:
+            durable = loop.load_durable(conn)
+        self.assertIn("refrain", json.dumps(durable["memories"]))
 
     def test_relative_db_paths_follow_each_hosts_directory(self):
         # Same checkout and same relative filenames in two independent host processes.

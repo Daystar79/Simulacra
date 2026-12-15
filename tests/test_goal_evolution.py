@@ -71,7 +71,8 @@ class TestGoalEvolution(unittest.TestCase):
         self.assertEqual(request["current_goals"]["teach"]["status"], "completed")
         self.assertEqual(request["current_goals"]["teach"]["motivation"], "music")
         self.assertEqual(self.card.read_bytes(), original)
-        self.assertEqual(yaml.safe_load(self.log.read_text())["revision"], 2)
+        with loop.transaction(self.db) as connection:
+            self.assertEqual(loop.load_durable(connection)["revision"], 2)
 
     def test_idle_host_can_pursue_a_goal_without_an_incoming_message(self):
         with loop.transaction(self.db) as connection:
@@ -181,7 +182,8 @@ class TestGoalEvolution(unittest.TestCase):
 
         result = loop.wake_character(db, reflect, max_events=1, split_cache=True)
         self.assertNotIn("reply", result["events"][0])
-        memories = yaml.safe_load(log.read_text(encoding="utf-8"))["memories"]["detailed"]
+        with loop.transaction(db) as connection:
+            memories = loop.load_durable(connection)["memories"]["detailed"]
         self.assertEqual(memories[0], old)
         self.assertEqual(memories[1]["id"], "rehearsal-reconsidered")
         with loop.transaction(db) as connection:

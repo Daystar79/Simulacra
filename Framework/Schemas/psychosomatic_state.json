@@ -37,12 +37,19 @@
       "properties": {
         "endocrine_state": {
           "type": "object",
-          "description": "Tonic sex steroid indices and current stress hormone load.",
-          "required": ["estradiol", "testosterone", "cortisol"],
+          "description": "Tonic sex steroid indices plus the regulatory hormone load that steers behavior.",
+          "required": ["estradiol", "testosterone", "cortisol", "adrenaline", "dopamine", "serotonin", "oxytocin", "vasopressin", "endorphins", "melatonin"],
           "properties": {
             "estradiol": { "type": "integer", "minimum": 0, "maximum": 100 },
             "testosterone": { "type": "integer", "minimum": 0, "maximum": 100 },
-            "cortisol": { "type": "integer", "minimum": 0, "maximum": 100 }
+            "cortisol": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "adrenaline": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Phasic surge hormone; high levels push the reactive bypass and autonomic surge." },
+            "dopamine": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Reward/motivation signal; lifts pursuit willingness above its resting level." },
+            "serotonin": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Tonic impulse-control signal; high levels raise the reactive-bypass and mask-fracture thresholds, low levels lower the impulse-override bar." },
+            "oxytocin": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Affiliative signal from social comfort; above its resting level it calms stress and favors ventral grounding." },
+            "vasopressin": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Defensive pair-bond signal; raises the salience of defensive drives under threat." },
+            "endorphins": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Endogenous analgesic signal from pleasure, exertion, or pain; raises effective physical pain tolerance." },
+            "melatonin": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Sleep-pressure signal from sleep debt and time awake; adds to exhaustion load." }
           },
           "additionalProperties": false
         },

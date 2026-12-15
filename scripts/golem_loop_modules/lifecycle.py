@@ -16,10 +16,9 @@ if _scripts_dir not in sys.path:
 import golem  # noqa: E402
 import golem_time  # noqa: E402
 import golem_voice  # noqa: E402
-from golem_logs import mirror_memories
 import goal_evolution  # noqa: E402
 import relationship_memory  # noqa: E402
-from golem_loop_modules import behavior, dreams, recall
+from golem_loop_modules import behavior, db as db_mod, dreams, recall
 from golem_loop_modules.activities import active_activity, apply_activity_decision, recover_missed_activity_completion  # noqa: E402
 from golem_loop_modules.cache import (  # noqa: E402
     build_identity_anchor,
@@ -854,9 +853,9 @@ def resolve(connection, decision, history, now):
             entry["at"] = created_at
             recall.index_entry(connection, entry, "stored", datetime.fromisoformat(created_at).timestamp())
             new_entries.append(entry)
-        if new_entries and config.get("log") and Path(config["log"]).is_file():
-            mirror_memories(Path(config["log"]), pending_log_entries(connection) + new_entries,
-                            config.get("character_id"), validate_only=True)
+        if new_entries:
+            # Committed memories are queued and published into the database
+            # durable state by flush_memory_log after the transaction.
             connection.executemany(
                 "INSERT OR IGNORE INTO memory_log_queue (id, entry) VALUES (?, ?)",
                 [(entry["id"], json.dumps(entry)) for entry in new_entries],
@@ -1191,6 +1190,9 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True):
         request["learned"] = learned
     config["history"] = tick["next_history"]
     config["idle_at"] = (now + timedelta(seconds=config["idle_seconds"])).timestamp()
+    # Periodic database compression: archive resolved requests at most once per
+    # compaction interval (default 48h) and checkpoint the WAL.
+    db_mod.maybe_compact_database(connection, config, at)
     connection.execute("UPDATE runtime SET data = ? WHERE id = 1", (json.dumps(config),))
     connection.execute(
         "UPDATE events SET status = 'pending', request = ? WHERE id = ?",

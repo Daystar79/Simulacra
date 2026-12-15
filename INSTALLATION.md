@@ -6,7 +6,7 @@ This is the human-facing installation and host integration guide. For autonomous
 
 - Python 3.12 (the version used for the repository's documented Linux checks).
 - PyYAML 6.0.3.
-- Persistent writable storage for each character's SQLite database and, when used, YAML log.
+- Persistent writable storage for each character's SQLite database (which also holds the durable character state); a legacy YAML log is only needed once, to seed that state.
 - An LLM host that can call Python, supply a decision callback, and schedule incoming and idle events.
 - A character YAML card. The public scaffold is `Characters/_template.yaml`.
 
@@ -57,7 +57,7 @@ Equivalent manual initialization from the repository root:
 python3 scripts/run.py golem loop --db /srv/characters/talia/character.sqlite3 init --card /srv/characters/talia/talia.yaml --log /srv/characters/talia/talia_log.yaml --idle-seconds 3600
 ```
 
-Omit `--log` if the character has no durable log.
+Omit `--log` if the character has no legacy YAML log. When given, it is imported once into the database `durable_state` row; afterwards the database is authoritative and the YAML file is not read or written.
 
 ## Connect the host loop — mandatory
 
@@ -99,7 +99,7 @@ Schedule the **host's** heartbeat handler (not a raw Golem snapshot invocation).
 
 The heartbeat handler must import the configured host decision callback and call `wake_character` for each character database. Set `idle_seconds` to match the desired quiet cadence. Plans run on the first wake after their due time; a continuously running daemon is not required, but a scheduler is required for autonomous activity when no messages arrive.
 
-The loop serializes work per database, carries history and plans in SQLite, and resumes pending requests after a restart. Recent turns within the active 2-hour window appear in `recent`; older resolved events in SQLite are automatically searched and recalled on demand in `recalled_memories` (`kind: "episode"`) when cues or topics match, keeping context size bounded across days. Decisions can also promote durable memories in-turn via `decision["remember"]` (persisted to SQLite `memories` and mirrored to the configured YAML log), or via the CLI `remember` command documented in [scripts/README.md](scripts/README.md).
+The loop serializes work per database, carries history and plans in SQLite, and resumes pending requests after a restart. Recent turns within the active 2-hour window appear in `recent`; older resolved events in SQLite are automatically searched and recalled on demand in `recalled_memories` (`kind: "episode"`) when cues or topics match, keeping context size bounded across days. Decisions can also promote durable memories in-turn via `decision["remember"]` (persisted to SQLite `memories` and to the `durable_state` durable row), or via the CLI `remember` command documented in [scripts/README.md](scripts/README.md).
 
 ## Manual diagnostics
 

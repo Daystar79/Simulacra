@@ -529,5 +529,99 @@ class TestCardAwareLinter(unittest.TestCase):
             self.assertEqual(audit_file(str(clean_prose), card={"voice": {"register": "plain"}}), [])
 
 
+class TestPerPersonLexicon(unittest.TestCase):
+    """BUG-5: vocabulary is personal; only thresholds and check structure stay global."""
+
+    def req(self, text_event="How are you holding up?"):
+        return {"tick": _make_tick(), "event": {"kind": "incoming", "text": text_event}}
+
+    def angry_req(self):
+        tick = _make_tick()
+        tick["psychosomatic_snapshot"]["affective_state"] = {
+            "primary_emotion": "anger", "emotional_intensity": 85,
+            "emotions": {"anger": 85, "interest": 20},
+        }
+        return {"tick": tick, "event": {"kind": "incoming", "text": "I had a bad day."}}
+
+    def test_register_remove_unbans_a_register_for_this_person_only(self):
+        card = {"voice": {"register": "plain",
+                          "lexicon": {"register_remove": ["systems_tech"]}}}
+        # systems_tech high-precision jargon is no longer flagged for her
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(self.req(), "The telemetry readout looks off.", card))
+        # clinical stays banned
+        issue = golem_voice.voice_consistency_violation(self.req(), "That reads as hypervigilance to me.", card)
+        self.assertEqual(issue["code"], "technical_dialect_bleed")
+        # another character without the removal is still flagged
+        other = {"voice": {"register": "plain"}}
+        issue = golem_voice.voice_consistency_violation(self.req(), "The telemetry readout looks off.", other)
+        self.assertEqual(issue["code"], "technical_dialect_bleed")
+
+    def test_knowledge_domain_terms_are_native_not_drift(self):
+        card = {"voice": {"register": "plain", "lexicon": {
+            "knowledge_domains": {"systems analysis": ["schema", "telemetry"]}}}}
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(self.req(), "The schema has a bad field.", card))
+        # Without the domain, the same word is drift for a plain-register card.
+        plain = {"voice": {"register": "plain"}}
+        issue = golem_voice.voice_consistency_violation(self.req(), "The schema has a bad field.", plain)
+        self.assertEqual(issue["code"], "technical_dialect_bleed")
+
+    def test_signature_terms_never_flagged(self):
+        card = {"voice": {"register": "plain",
+                          "lexicon": {"signature_terms": ["telemetry"]}}}
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(self.req(), "Telemetry says the boiler is fine.", card))
+        profile = golem_voice.resolve_voice_profile(card)
+        self.assertIn("telemetry", profile["signature_terms"])
+        self.assertIn("telemetry", profile["allowed_terms"])
+
+    def test_register_add_bans_extra_term_for_this_person_only(self):
+        card = {"voice": {"register": "plain",
+                          "lexicon": {"register_add": {"systems_tech": ["uptime"]}}}}
+        issue = golem_voice.voice_consistency_violation(self.req(), "Uptime was fine all night.", card)
+        self.assertEqual(issue["code"], "technical_dialect_bleed")
+        self.assertIn("uptime", issue["matches"])
+        other = {"voice": {"register": "plain"}}
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(self.req(), "Uptime was fine all night.", other))
+
+    def test_comfort_terms_are_native_under_hostile_emotion(self):
+        card = {"voice": {"register": "plain",
+                          "lexicon": {"comfort_terms": ["that sounds really hard"]}}}
+        self.assertIsNone(
+            golem_voice.voice_consistency_violation(self.angry_req(), "That sounds really hard.", card))
+        # A different comfort phrase is still host-voice under anger.
+        issue = golem_voice.voice_consistency_violation(self.angry_req(), "I'm here for you.", card)
+        self.assertEqual(issue["code"], "affect_incongruent_support")
+
+    def test_drift_analysis_respects_native_vocabulary(self):
+        card = {"voice": {"register": "plain", "lexicon": {
+            "knowledge_domains": {"systems analysis": ["schema", "telemetry"]}}}}
+        events = [{"decision": {"reply": f"The schema field {i} read the telemetry fine."},
+                   "event": {"kind": "incoming", "text": "tell me about the boiler"}} for i in range(3)]
+        flags = golem_voice.analyze_voice_drift(events, card)
+        self.assertNotIn("register_creep", flags)
+        plain = {"voice": {"register": "plain"}}
+        flags = golem_voice.analyze_voice_drift(events, plain)
+        self.assertIn("register_creep", flags)
+
+    def test_default_profile_has_empty_lexicon_and_global_defaults(self):
+        profile = golem_voice.resolve_voice_profile({"voice": {"register": "plain"}})
+        self.assertEqual(profile["banned_registers"], ["clinical", "systems_tech", "corporate_ops"])
+        self.assertEqual(profile["lexicon_register_add"], {})
+        self.assertEqual(profile["lexicon_register_remove"], [])
+        self.assertEqual(profile["signature_terms"], [])
+        self.assertEqual(profile["knowledge_domains"], {})
+        self.assertEqual(profile["knowledge_terms"], [])
+        # Contract surfaces the lexicon for the decider.
+        contract = golem_voice.build_voice_contract(
+            {"voice": {"register": "plain",
+                      "lexicon": {"signature_terms": ["vizier"],
+                                  "knowledge_domains": {"court intrigue": ["vizier"]}}}})
+        self.assertEqual(contract["signature_terms"], ["vizier"])
+        self.assertEqual(contract["knowledge_domains"], {"court intrigue": ["vizier"]})
+
+
 if __name__ == "__main__":
     unittest.main()

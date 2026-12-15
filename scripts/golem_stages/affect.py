@@ -15,7 +15,7 @@ if _scripts_dir not in sys.path:
     sys.path.insert(0, _scripts_dir)
 
 
-from golem_physiology import APPRAISAL_HALF_LIFE_SECONDS, clamp
+from golem_physiology import APPRAISAL_HALF_LIFE_SECONDS, clamp, relax_hormone
 
 
 
@@ -71,7 +71,14 @@ def stage_affect(t):
     for key in ("willingness_to_pursue", "willingness_to_be_seen"):
         if key in t.stimulus and (type(t.stimulus[key]) is not int or not 0 <= t.stimulus[key] <= 100):
             raise ValueError(f"{key} must be an integer from 0 to 100")
-    t.pursuit = t.stimulus.get("willingness_to_pursue", max(t.interest, t.release["reward"], t.hunger * 0.5))
+    # Dopamine tracks reward and interest; above its resting level of 25 it
+    # lifts the willingness to pursue beyond what the scene alone supplies.
+    t.dopamine = relax_hormone(t.history, "dopamine",
+                              clamp(25 + 0.5 * t.release["reward"] + 0.25 * t.interest),
+                              t.elapsed_minutes, t.calibration["dopamine_half_life_minutes"],
+                              t.recovery_scale)
+    t.pursuit = t.stimulus.get("willingness_to_pursue", max(
+        t.interest, t.release["reward"], t.hunger * 0.5, 0.5 * max(0.0, t.dopamine - 25)))
     t.urge = t.stimulus.get("urge")
     if t.urge is not None:
         if (not isinstance(t.urge, dict) or not isinstance(t.urge.get("action"), str)

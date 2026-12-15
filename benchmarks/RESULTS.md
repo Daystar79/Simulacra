@@ -100,3 +100,24 @@ prefix/KV caching; that remains a host-side, backend-specific option.
 ```bash
 python3 benchmarks/bench_runtime.py --events 25 --json results.json
 ```
+
+## Current `main` after hormones + durable-state + lexicon (same 25-event script)
+
+Measured with `benchmarks/bench_runtime.py` (benchmark itself repaired for the
+mandatory `body_check` and `experience.stimulus` decision shape):
+
+| Metric | Value |
+|---|---|
+| cold_init_ms_median | 1.368 |
+| cli_prepare_ms_median | 2.246 |
+| cli_resolve_ms_median | 0.433 |
+| resident_wake_ms_median | 12.431 (was 14.055 before the perf pass) |
+| resident_tracemalloc_peak_kb | 530.5 (was 582.5) |
+| request_bytes_median / compact | 18,233 / 10,784 |
+| runtime_row_bytes | 1,721 |
+
+Perf pass: `_term_pattern`/`_opener_pattern` regex compilation is now
+`lru_cache`d (was ~1,000 `re.compile` calls per wake; profiled 25-wake loop
+0.166s -> 0.097s), and the character-cache durable stamp reads
+`json_extract(revision, updated_at)` instead of parsing the whole durable blob
+per tick.

@@ -32,10 +32,10 @@ from scripts import golem, golem_loop  # noqa: E402
 
 EVENT_SCRIPT = [
     ("incoming", "Morning. Did you sleep alright?", {"emotions": {"pleasure": 30}}),
-    ("incoming", "I made coffee, if you want some.", {"stimulus": {"food_intake": 20}}),
+    ("incoming", "I made coffee, if you want some.", {"food_intake": 20}),
     ("incoming", "We should talk about the trip.", {"emotions": {"unease": 30}}),
     ("incoming", "You've been quiet today.", {}),
-    ("incoming", "I found the letter you hid.", {"stimulus": {"threat_level": 40}}),
+    ("incoming", "I found the letter you hid.", {"threat_level": 40}),
 ]
 
 
@@ -107,7 +107,9 @@ def run_resident(db: Path, count: int, base: datetime):
                 return {"id": request["event"]["id"], "action": "responds quietly",
                         "outcome": "the exchange continues",
                         "reply": "That's a way to see it.",
-                        **({"experience": experience} if experience else {})}
+                        "body_check": {"ate": bool(experience.get("food_intake")),
+                                       "slept": False, "sensation": "none"},
+                        **({"experience": {"stimulus": experience}} if experience else {})}
 
             _, elapsed = timed(golem_loop.wake_character, db, decide, event=event)
             times.append(elapsed * 1000)
@@ -170,7 +172,8 @@ def main() -> int:
             compact_bytes.append(len(json.dumps(golem_loop.decision_context(request),
                                                 separators=(",", ":"))))
             decision = {"id": event["id"], "action": "answers briefly", "outcome": "moves on",
-                        "reply": "I slept fine. Coffee sounds good."}
+                        "reply": "I slept fine. Coffee sounds good.",
+                        "body_check": {"ate": False, "slept": False, "sensation": "none"}}
             with golem_loop.transaction(db) as connection:
                 config = golem_loop.runtime_config(connection)
                 _, rtime = timed(golem_loop.resolve, connection, decision, config["history"], at)

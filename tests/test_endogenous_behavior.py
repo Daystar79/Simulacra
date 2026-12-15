@@ -55,7 +55,9 @@ class TestEndogenousBehavior(unittest.TestCase):
         with loop.transaction(fresh) as conn:
             config = loop.runtime_config(conn)
         self.assertEqual(config["behavior_settings"],
-                         {"interval_seconds": 3600, "capabilities": [], "contacts": {}})
+                         {"interval_seconds": 3600,
+                          "capabilities": sorted(set(behavior.BASE) - {"contact"}),
+                          "contacts": {}})
         self.assertGreater(config["behavior_due_at"], self.start.timestamp())
 
         seen = []

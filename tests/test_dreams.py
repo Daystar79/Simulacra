@@ -78,7 +78,9 @@ class TestDreams(unittest.TestCase):
         self.assertEqual(waking[0]["emotions"]["wonder"], 34)
         self.assertNotIn(dream["scene"], json.dumps(waking[0]))
         self.assertEqual(self.memories(), [("dream", "Dream fragment: A paper orchard.")])
-        self.assertEqual(yaml.safe_load(self.log.read_text())["memories"]["dream"][0]["id"], "dream:night")
+        with loop.transaction(self.db) as connection:
+            durable = loop.load_durable(connection)
+        self.assertEqual(durable["memories"]["dream"][0]["id"], "dream:night")
         retry, _ = self.turn("awake", 85, stimulus={"activity": "awake"})
         self.assertFalse(retry)
         revisit, _ = self.turn("tomorrow", 1500, kind="incoming", text="Do you have any paper?")

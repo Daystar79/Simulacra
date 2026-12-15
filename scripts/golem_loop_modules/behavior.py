@@ -71,9 +71,30 @@ def ensure_default(config, now):
     """
     if (config.get("character_id") and "behavior_settings" not in config
             and not config.get("behavior_opt_out")):
+        # Default to every simulated activity except contact (which needs an
+        # authorized contact entry); an empty capability list would let the
+        # timer fire but only offer internal/inactive choices.
         config["behavior_settings"] = {"interval_seconds": DEFAULT_INTERVAL_SECONDS,
-                                       "capabilities": [], "contacts": {}}
+                                       "capabilities": sorted(set(BASE) - {"contact"}), "contacts": {}}
         config["behavior_due_at"] = now.timestamp() + DEFAULT_INTERVAL_SECONDS
+        return True
+    return False
+
+
+def ensure_default_capabilities(config):
+    """Backfill the pre-fix empty capability list on existing behavior configs.
+
+    Runtimes seeded before the default changed carry capabilities: [] with no
+    contacts; that is the old default, not a deliberate internal-only setup,
+    so deployment fills in every non-contact activity. A config that set
+    contacts (or a nonempty capability list) is left alone. Returns True when
+    it changed config.
+    """
+    settings = config.get("behavior_settings")
+    if not isinstance(settings, dict):
+        return False
+    if settings.get("capabilities") == [] and settings.get("contacts") == {}:
+        settings["capabilities"] = sorted(set(BASE) - {"contact"})
         return True
     return False
 

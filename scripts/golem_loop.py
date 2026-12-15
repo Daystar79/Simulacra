@@ -34,7 +34,7 @@ else:
     import goal_evolution
     import relationship_memory
 
-from golem_logs import mirror_memories
+from golem_logs import mirror_memories  # legacy YAML mirror (one-shot CLI)
 from golem_loop_modules import behavior, host_notes, recall
 from golem_loop_modules.activities import (  # noqa: E402, F401
     active_activity,
@@ -64,8 +64,12 @@ from golem_loop_modules.db import (  # noqa: E402, F401
     completed_event,
     ensure_activity_schema,
     file_lock,
+    load_durable,
+    merge_goal_updates_durable,
+    mirror_memories_durable,
     pending_log_entries,
     read_object,
+    save_durable,
 )
 from golem_loop_modules.learning import (  # noqa: E402, F401
     RECENT_LIMIT,
@@ -125,7 +129,8 @@ def _runtime_connection(db: Path):
 
 
 def flush_memory_log(connection):
-    """Publish only committed memories. Retry interrupted mirrors idempotently."""
+    """Publish only committed memories into the database durable state.
+    Retry interrupted mirrors idempotently."""
     try:
         pending = connection.execute("SELECT 1 FROM memory_log_queue LIMIT 1").fetchone()
     except sqlite3.OperationalError as exc:
@@ -139,7 +144,7 @@ def flush_memory_log(connection):
             if entries:
                 config = runtime_config(connection)
                 if config.get("lifecycle") not in ("deleting", "deleted"):
-                    mirror_memories(Path(config["log"]), entries, config.get("character_id"))
+                    mirror_memories_durable(connection, entries, config.get("character_id"))
                 connection.execute("DELETE FROM memory_log_queue")
 
 
@@ -268,12 +273,14 @@ def execute(db, args):
             return compact_event_requests(connection, apply=args.apply)
         if args.command == "migrate":
             seeded = behavior.ensure_default(config, now)
-            if seeded:
+            backfilled = behavior.ensure_default_capabilities(config)
+            if seeded or backfilled:
                 connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
             ensure_episode_index(connection)
             recall.ensure_memory_terms(connection)
             return {**tag, "migrate": {
                 "behavior_defaulted": seeded,
+                "behavior_capabilities_backfilled": backfilled,
                 "behavior_settings": config.get("behavior_settings"),
                 "episode_terms": connection.execute("SELECT count(*) FROM episode_terms").fetchone()[0],
                 "memory_terms": connection.execute("SELECT count(*) FROM memory_terms").fetchone()[0],
@@ -324,10 +331,17 @@ def execute(db, args):
         if args.command == "learned":
             return learned_observations(connection, args.topic)
         if args.command == "remember":
-            if not config.get("log"):
-                raise ValueError("No durable YAML log is configured")
-            _, saved = golem.update_log(Path(config["log"]), memory=read_object(args.memory),
-                                        character_id=config.get("character_id"))
+            from golem_memory import add_memory
+
+            memory = read_object(args.memory)
+            durable = load_durable(connection)
+            if durable is None:
+                durable = {"schema_version": 2, "revision": 0, "character_id": config.get("character_id"), "memories": {}}
+            if config.get("character_id") and durable.get("character_id") not in (None, config["character_id"]):
+                raise ValueError("Cannot save a memory to a different character's durable state")
+            saved = add_memory(durable, memory)
+            if saved:
+                save_durable(connection, durable)
             return {**tag, "memory_saved": saved}
         activities = [dict(row) | {"data": json.loads(row["data"])} for row in connection.execute(
             "SELECT * FROM activities ORDER BY started_at")]
@@ -341,7 +355,8 @@ def execute(db, args):
 
 
 def commit_goal_updates(db, *, character_id=None):
-    """Merge the host-approved batch of pending goal amendments into the configured YAML log."""
+    """Merge the host-approved batch of pending goal amendments into the
+    database durable state."""
     with transaction(Path(db).resolve(strict=True)) as connection:
         config = runtime_config(connection, character_id)
         if config.get("lifecycle"):
@@ -349,27 +364,7 @@ def commit_goal_updates(db, *, character_id=None):
         changes = config.get("goal_changes", {})
         if not changes:
             return False
-        if not config.get("log"):
-            raise ValueError("No durable YAML log is configured")
-        path = Path(config["log"])
-        if path.samefile(config["card"]):
-            raise ValueError("The durable log must be a separate file from the character card")
-        with golem.locked_log(path) as log:
-            if config.get("character_id") and log.get("character_id") != config["character_id"]:
-                raise ValueError("Cannot write goal updates to a different character's log")
-            updates = log.setdefault("goal_updates", {})
-            changed = False
-            for goal_id, fields in changes.items():
-                existing = updates.setdefault(goal_id, {})
-                if isinstance(existing, str):
-                    existing = updates[goal_id] = {"objective": existing}
-                if any(existing.get(key) != value for key, value in fields.items()):
-                    existing.update(fields)
-                    changed = True
-            if changed:
-                log["revision"] = log.get("revision", 0) + 1
-                log["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-                golem.replace_text(path, yaml.safe_dump(log, sort_keys=False))
+        changed = merge_goal_updates_durable(connection, changes, config.get("character_id"))
         del config["goal_changes"]
         connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
         return changed

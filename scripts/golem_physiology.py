@@ -57,9 +57,23 @@ DEFAULT_PHYSIOLOGY_CALIBRATION = {
     # and a full day without sleep is already exhausting.
     "cortisol_rise_half_life_minutes": 15.0,
     "cortisol_decay_half_life_minutes": 45.0,
+    # Regulatory hormone kinetics. Adrenaline is phasic (fast rise, fast
+    # clear); the others relax toward their targets on a single half-life.
+    "adrenaline_rise_half_life_minutes": 2.0,
+    "adrenaline_decay_half_life_minutes": 8.0,
+    "dopamine_half_life_minutes": 15.0,
+    "serotonin_half_life_minutes": 240.0,
+    "oxytocin_half_life_minutes": 20.0,
+    "vasopressin_half_life_minutes": 30.0,
+    "endorphin_half_life_minutes": 30.0,
+    "melatonin_half_life_minutes": 120.0,
     "shock_ceiling_multiplier": 1.5,
     "exhaustion_onset_load": 45.0,
 }
+# Regulatory hormones carried in history["hormones"]. Each neutral point is
+# the resting target, so default cards see no behavior change.
+HORMONE_NAMES = ("adrenaline", "dopamine", "serotonin", "oxytocin",
+                 "vasopressin", "endorphins", "melatonin")
 # Half-lives are in seconds. Sensory loads can rise immediately.
 EXPOSURE_RESPONSES = {
     "cold": ("Cold discomfort", 300, 0.25, False),
@@ -262,7 +276,11 @@ def physiology_calibration(card: dict[str, Any]) -> dict[str, float]:
             raise ValueError(f"physiology_calibration.{key} must be a finite nonnegative number")
     for key in ("max_elapsed_hours_per_tick", "sexual_arousal_half_life_minutes", "orgasm_recovery_minutes",
                 "resolution_half_life_divisor", "cortisol_rise_half_life_minutes",
-                "cortisol_decay_half_life_minutes"):
+                "cortisol_decay_half_life_minutes", "adrenaline_rise_half_life_minutes",
+                "adrenaline_decay_half_life_minutes", "dopamine_half_life_minutes",
+                "serotonin_half_life_minutes", "oxytocin_half_life_minutes",
+                "vasopressin_half_life_minutes", "endorphin_half_life_minutes",
+                "melatonin_half_life_minutes"):
         if values[key] <= 0:
             raise ValueError(f"physiology_calibration.{key} must be positive")
     if values["resolution_half_life_divisor"] < 1:
@@ -270,6 +288,9 @@ def physiology_calibration(card: dict[str, Any]) -> dict[str, float]:
     if values["cortisol_decay_half_life_minutes"] < values["cortisol_rise_half_life_minutes"]:
         raise ValueError("physiology_calibration.cortisol_decay_half_life_minutes must be at "
                          "least cortisol_rise_half_life_minutes")
+    if values["adrenaline_decay_half_life_minutes"] < values["adrenaline_rise_half_life_minutes"]:
+        raise ValueError("physiology_calibration.adrenaline_decay_half_life_minutes must be at "
+                         "least adrenaline_rise_half_life_minutes")
     if values["shock_ceiling_multiplier"] <= 0 or values["shock_ceiling_multiplier"] > 10:
         raise ValueError("physiology_calibration.shock_ceiling_multiplier must be between 0 and 10")
     if not 0 <= values["exhaustion_onset_load"] <= 100:
@@ -298,4 +319,17 @@ def recover_distress(
     remaining = 2 ** (-elapsed_minutes / half_life_minutes)
     residual = baseline + (previous - baseline) * remaining
     return max(baseline, residual, current_stimulus)
+
+
+def relax_toward(previous: float, target: float, elapsed_minutes: float, half_life_minutes: float) -> float:
+    """Exponential relaxation of a carried hormone level toward its target."""
+    return target + (previous - target) * 2 ** (-elapsed_minutes / half_life_minutes)
+
+
+def relax_hormone(history: dict, name: str, target: float, elapsed_minutes: float,
+                  half_life_minutes: float, recovery_scale: float = 1.0) -> float:
+    """Advance one regulatory hormone from history["hormones"], defaulting to
+    its current target so a fresh history starts at the resting level."""
+    previous = history.get("hormones", {}).get(name, target)
+    return relax_toward(previous, target, elapsed_minutes, half_life_minutes * recovery_scale)
 

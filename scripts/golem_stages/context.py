@@ -38,6 +38,8 @@ class TickContext:
         "activation_target", "prior_activation", "activation", "arousal",
         "baseline_stress", "exhaustion_load", "appraisal_stress", "stress",
         "cortisol_target", "previous_cortisol", "cortisol", "half_life",
+        "adrenaline", "dopamine", "serotonin", "oxytocin", "vasopressin",
+        "endorphins", "melatonin", "hormones",
         "autonomic_surge", "involuntary_response", "cognitive_regime", "polyvagal_mode",
         "active_realm_key", "tier", "pressure_tier", "commit_eligible",
         "emotional_intensity", "primary_emotion", "secondary_emotion", "impulse",

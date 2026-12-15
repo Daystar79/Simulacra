@@ -29,7 +29,7 @@ from golem_physiology import (  # noqa: E402
     ACTIVATION_RECOVERY_MINUTES, ADULT_SEX_PROFILES, APPRAISAL_HALF_LIFE_SECONDS,
     APPRAISAL_SIGNALS, DEFAULT_AROUSAL_REGIONS, DEFAULT_PHYSIOLOGY_CALIBRATION,
     EMOTIONAL_DISTRESS_HALF_LIFE_MINUTES, EXPOSURE_RESPONSES,
-    GENITAL_RESPONSE_SITES, PLEASURE_HALF_LIFE_MINUTES,
+    GENITAL_RESPONSE_SITES, HORMONE_NAMES, PLEASURE_HALF_LIFE_MINUTES,
     PHYSICAL_PAIN_HALF_LIFE_MINUTES, SLEEP_PULSE_HALF_LIFE_MINUTES,
     SOMATIC_BASELINES, arousal_regions, biological_sex, canon_adult, card_age,
     clamp, combine_levels, felt_pleasure, physiology_calibration, recover_distress,
@@ -37,7 +37,7 @@ from golem_physiology import (  # noqa: E402
 )
 from golem_cards import (  # noqa: E402
     CARD_DEFAULTS, insert_card_defaults, load_character, migrate_character_card,
-    missing_card_fields, overlay_log, selected_card,
+    missing_card_fields, overlay_durable, overlay_log, selected_card,
 )
 from golem_memory import (  # noqa: E402
     add_memory, conversation_intent, cue_keys, recall_memories,
@@ -116,6 +116,7 @@ def finalize_tick(t):
             **t.wake_clock,
             "release_state": t.release,
             "cortisol": t.cortisol,
+            "hormones": {name: getattr(t, name) for name in HORMONE_NAMES},
             "felt_emotions": t.felt,
             "last_fatigue": t.fatigue_level,
             "sleep_debt": t.sleep_debt_level,

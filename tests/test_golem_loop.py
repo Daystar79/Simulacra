@@ -1276,30 +1276,35 @@ class TestGolemLoop(unittest.TestCase):
             other = {**memory, "summary": "Stayed inside"}
             def save(entries):
                 return golem_loop.wake_character(db, lambda _: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "rain", "remember": entries}, event=event)
+            def durable():
+                with sqlite3.connect(db) as connection:
+                    row = connection.execute("SELECT data FROM durable_state WHERE id=1").fetchone()
+                return json.loads(row[0]) if row else None
+
             with self.assertRaisesRegex(ValueError, "Memory ID already exists"):
                 save([memory, other])
-            self.assertEqual(log.read_text(), original)
+            self.assertEqual(durable()["revision"], 0)
             with sqlite3.connect(db) as connection:
                 self.assertEqual(connection.execute("SELECT count(*) FROM memories").fetchone()[0], 0)
                 connection.execute("""CREATE TRIGGER reject_resolution BEFORE UPDATE OF status ON events
                     WHEN NEW.status='resolved' BEGIN SELECT RAISE(ABORT, 'injected failure'); END""")
             with self.assertRaisesRegex(sqlite3.IntegrityError, "injected failure"):
                 save([memory])
-            self.assertEqual(log.read_text(), original)
+            self.assertEqual(durable()["revision"], 0)
             with sqlite3.connect(db) as connection:
                 self.assertEqual(connection.execute("SELECT count(*) FROM memory_log_queue").fetchone()[0], 0)
                 connection.execute("DROP TRIGGER reject_resolution")
 
-            with patch.object(golem_loop, "mirror_memories", side_effect=OSError("mirror unavailable")):
+            with patch.object(golem_loop, "mirror_memories_durable", side_effect=OSError("mirror unavailable")):
                 with self.assertRaisesRegex(OSError, "mirror unavailable"):
                     save([memory])
-            self.assertEqual(log.read_text(), original)
+            self.assertEqual(durable()["revision"], 0)
             with sqlite3.connect(db) as connection:
                 self.assertEqual(connection.execute("SELECT status FROM events").fetchone()[0], "resolved")
                 self.assertEqual(connection.execute("SELECT id FROM memories").fetchone()[0], "walk")
             for _ in range(2):
                 golem_loop.wake_character(db, self.fail, event=event)
-            self.assertEqual(log.read_text().count("Walked in the rain"), 1)
+            self.assertEqual(json.dumps(durable()["memories"]).count("Walked in the rain"), 1)
             with sqlite3.connect(db) as connection:
                 self.assertEqual(connection.execute("SELECT count(*) FROM memory_log_queue").fetchone()[0], 0)
 
@@ -1339,7 +1344,9 @@ class TestGolemLoop(unittest.TestCase):
                 event={"id": "t1", "kind": "incoming", "at": (start + timedelta(minutes=5)).isoformat(),
                        "text": "I like dark roast espresso."})
             self.assertEqual(out["events"][0]["remembered"], ["mem_elena_coffee"])
-            self.assertIn("mem_elena_coffee", log.read_text(encoding="utf-8"))
+            with sqlite3.connect(db) as connection:
+                durable = json.loads(connection.execute("SELECT data FROM durable_state WHERE id=1").fetchone()[0])
+            self.assertIn("mem_elena_coffee", json.dumps(durable["memories"]))
 
             # Two days later, asking about coffee recalls the durable memory.
             golem_loop.wake_character(

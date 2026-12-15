@@ -328,7 +328,7 @@ mitigation.
 
 ## BUG-5: voice enforcement uses one global lexicon for every character — a word native to one person is flagged as drift in another
 
-**Status:** Open — reported 2026-12-14 ~05:30 PST by Robert in the
+**Status:** Fixed — reported 2026-12-14 ~05:30 PST by Robert in the
 Technical Room: "Perhaps each person should have a lexicon," then, on
 the desk's proposal: "Na just a bug report, add what they know as
 well to it." Filed as a bug report only, at his instruction; the
@@ -383,6 +383,10 @@ measurable.
   standing disclosure rule (Daylight note in the profile), and terms
   should come from the profile's own drift telemetry and history, not
   from taste.
+
+### Resolution (per-person lexicon implemented)
+
+- `scripts/golem_voice.py`: cards gain a `voice.lexicon` block — `register_remove` (whole banned registers this person does not ban), `register_add` (extra per-register bans for this person only), `signature_terms` (never flagged; positive fingerprint), `comfort_terms` (comfort phrasing native to her, exempt from the affect-congruence check), and `knowledge_domains` (domain → terms the character demonstrably knows; native, not drift). `resolve_voice_profile` folds signature/comfort/knowledge terms into `allowed_terms` and applies register removal; `_scan_register_hits`, `voice_consistency_violation`, and `analyze_voice_drift` all consume the per-person lexicon, and `build_voice_contract`/`build_voice_guidance` surface native vocabulary to the decider. Thresholds and check structure stay global; cards without the block behave exactly as before. Auto-learning terms from the learned-observation store remains a possible follow-up. Regression-tested in `tests/test_voice_enforcement.py` (`TestPerPersonLexicon`).
 
 ### Indexed follow-up
 

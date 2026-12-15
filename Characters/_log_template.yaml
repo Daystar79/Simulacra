@@ -1,6 +1,9 @@
-# Character durable runtime log — copy to Characters/[slug]_log.yaml
-# Simulacra: one character runtime, two layers:
-#   Durable = this file (across movements/sessions)
+# Legacy character durable log — Simulacra has moved durable state into the
+# runtime database (durable_state table). This template is kept only as a
+# one-time import source: pass it once via `init --log`, and the database
+# becomes authoritative. The loop never reads or writes this file afterwards.
+#
+#   Durable = SQLite durable_state (across movements/sessions)
 #   Live    = psychosomatic snapshot (Schemas/psychosomatic_state.json) per tick
 #
 # Seed snapshot from the card's transformation_weights / default_somatic_alignment

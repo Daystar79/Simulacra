@@ -8,6 +8,7 @@ the same dialogue, plain-speech, and anti-leak rules from Framework/rules_index.
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +48,14 @@ GOLEM_TELEMETRY_BLEED: tuple[str, ...] = (
     "playful stimulation",
     "social comfort",
     "psychosomatic",
+    "adrenaline",
+    "dopamine",
+    "serotonin",
+    "oxytocin",
+    "vasopressin",
+    "endorphins",
+    "melatonin",
+    "endocrine",
 )
 
 # Register-specific lexicons split into:
@@ -258,6 +267,7 @@ def load_rules_index(path: Path = RULES_INDEX_PATH) -> dict[str, Any]:
     return parsed
 
 
+@lru_cache(maxsize=4096)
 def _term_pattern(term: str) -> re.Pattern[str]:
     clean = term.strip()
     if clean.endswith("?"):
@@ -267,6 +277,7 @@ def _term_pattern(term: str) -> re.Pattern[str]:
     return re.compile(r"(?<!\w)" + re.escape(clean) + r"(?!\w)", re.IGNORECASE)
 
 
+@lru_cache(maxsize=1024)
 def _opener_pattern(opener: str) -> re.Pattern[str]:
     clean = opener.strip()
     body = re.escape(clean[:-1]) + r"[.,!?]?" if clean and clean[-1] in ".!?,:" else re.escape(clean) + r"(?!\w)"
@@ -372,10 +383,46 @@ def resolve_voice_profile(card: dict[str, Any] | None) -> dict[str, Any]:
         if isinstance(shifts_raw, dict) else {}
     )
 
+    # Per-person lexicon (BUG-5): vocabulary is personal, only thresholds and
+    # check structure stay global. register_remove drops whole banned registers
+    # for this person; register_add bans extra terms per register; signature,
+    # comfort, and knowledge-domain terms are native and never flagged.
+    lex = voice.get("lexicon") if isinstance(voice.get("lexicon"), dict) else {}
+    lex_register_add = {
+        reg: _clean_str_list(terms)
+        for reg, terms in (lex.get("register_add") or {}).items()
+        if isinstance(reg, str) and reg.strip().lower() in REGISTER_LEXICONS and isinstance(terms, list)
+    }
+    lex_register_add = {reg.strip().lower(): terms for reg, terms in lex_register_add.items() if terms}
+    lex_register_remove = [r.strip().lower() for r in _clean_str_list(lex.get("register_remove"))
+                           if r.strip().lower() in REGISTER_LEXICONS]
+    # Per-person register removal wins over the register-based default bans.
+    banned_registers = [r for r in banned_registers if r not in lex_register_remove]
+    banned_registers = [r for r in banned_registers if r not in lex_register_remove]
+    signature_terms = {t.casefold() for t in _clean_str_list(lex.get("signature_terms"))}
+    comfort_terms = {t.casefold() for t in _clean_str_list(lex.get("comfort_terms"))}
+    knowledge_domains: dict[str, list[str]] = {}
+    knowledge_raw = lex.get("knowledge_domains")
+    if isinstance(knowledge_raw, dict):
+        for domain, terms in knowledge_raw.items():
+            if isinstance(domain, str) and domain.strip() and isinstance(terms, list):
+                cleaned = _clean_str_list(terms)
+                if cleaned:
+                    knowledge_domains[domain.strip()] = cleaned
+    knowledge_terms = {t.casefold() for terms in knowledge_domains.values() for t in terms}
+    native_terms = signature_terms | comfort_terms | knowledge_terms
+    allowed_terms = {t.casefold() for t in _clean_str_list(voice.get("allowed_terms"))} | native_terms
+
     return {
         "register": register,
         "banned_registers": banned_registers,
-        "allowed_terms": {t.casefold() for t in _clean_str_list(voice.get("allowed_terms"))},
+        "lexicon_register_add": lex_register_add,
+        "lexicon_register_remove": lex_register_remove,
+        "signature_terms": sorted(signature_terms),
+        "comfort_terms": sorted(comfort_terms),
+        "knowledge_domains": knowledge_domains,
+        "knowledge_terms": sorted(knowledge_terms),
+        "allowed_terms": allowed_terms,
         "forbidden_phrases": _clean_str_list(voice.get("forbidden_phrases")),
         "forbidden_openers": _clean_str_list(voice.get("forbidden_openers")),
         "contractions": contractions,
@@ -447,8 +494,13 @@ def _scan_register_hits(
     allowed_terms: set[str],
     user_text_lower: str = "",
     user_tokens: set[str] | None = None,
+    register_extra: dict[str, list[str]] | None = None,
 ) -> dict[str, list[str]]:
-    """Find high-precision and borderline banned-register terms in spoken text."""
+    """Find high-precision and borderline banned-register terms in spoken text.
+
+    register_extra adds per-person banned terms to a register (voice.lexicon
+    register_add); native terms are already folded into allowed_terms.
+    """
     if not spoken or not registers:
         return {"high": [], "borderline": []}
     tokens = user_tokens if user_tokens is not None else set()
@@ -461,7 +513,8 @@ def _scan_register_hits(
         lex = REGISTER_LEXICONS.get(reg)
         if not lex:
             continue
-        for term in lex["high"]:
+        extra_terms = (register_extra or {}).get(reg, [])
+        for term in (*lex["high"], *extra_terms):
             low = term.casefold()
             if low in seen_high or low in allowed_terms:
                 continue
@@ -740,7 +793,8 @@ def voice_consistency_violation(
                     "matches": [spec_match.group(0).strip()],
                 }
 
-        hits = _scan_register_hits(spoken, active_banned, profile["allowed_terms"], user_text_lower, user_tokens)
+        hits = _scan_register_hits(spoken, active_banned, profile["allowed_terms"], user_text_lower, user_tokens,
+                                   profile["lexicon_register_add"])
         if hits["high"]:
             found = ", ".join(hits["high"][:4])
             return {
@@ -873,7 +927,8 @@ def analyze_voice_drift(
             u_lower = " ".join(
                 v for v in (ev.get("text"), ev.get("message")) if isinstance(v, str) and v.strip()
             ).casefold()
-            hits = _scan_register_hits(sp, scan_regs, profile["allowed_terms"], u_lower, u_tokens)
+            hits = _scan_register_hits(sp, scan_regs, profile["allowed_terms"], u_lower, u_tokens,
+                                       profile["lexicon_register_add"])
             combined = hits["high"] + hits["borderline"]
             if combined:
                 turns_with_hits += 1
@@ -1013,6 +1068,16 @@ def build_voice_contract(card: dict[str, Any] | None) -> dict[str, Any]:
         contract["banned_registers"] = profile["banned_registers"]
     if profile["allowed_terms"]:
         contract["allowed_terms"] = sorted(profile["allowed_terms"])
+    if profile["signature_terms"]:
+        contract["signature_terms"] = profile["signature_terms"]
+    if profile["knowledge_domains"]:
+        contract["knowledge_domains"] = profile["knowledge_domains"]
+    if profile["comfort_terms"]:
+        contract["comfort_terms"] = profile["comfort_terms"]
+    if profile["lexicon_register_add"]:
+        contract["lexicon_register_add"] = profile["lexicon_register_add"]
+    if profile["lexicon_register_remove"]:
+        contract["lexicon_register_remove"] = profile["lexicon_register_remove"]
     if profile["forbidden_phrases"]:
         contract["forbidden_phrases"] = profile["forbidden_phrases"]
     if profile["forbidden_openers"]:
@@ -1089,6 +1154,11 @@ def build_voice_guidance(
     else:
         register_notes.append(
             "Translate body/telemetry cues into plain lived speech; avoid clinical, corporate, or system terminology."
+        )
+    native_vocab = sorted(set(profile["signature_terms"]) | set(profile["knowledge_terms"]))
+    if native_vocab:
+        register_notes.append(
+            f"These terms are native to this character's own voice and knowledge, not drift: {', '.join(native_vocab[:12])}."
         )
     if profile["forbidden_openers"]:
         register_notes.append(f"Never open with: {', '.join(profile['forbidden_openers'])}.")

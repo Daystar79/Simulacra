@@ -13,14 +13,14 @@ Treat a recalled episode as a gist. Use what the character remembers and leave u
 
 ## Supported execution modes
 
-Run commands from any working directory; resolve paths from this installed directory (the directory containing this file). Keep each character's SQLite database and YAML log in persistent host storage.
+Run commands from any working directory; resolve paths from this installed directory (the directory containing this file). Keep each character's SQLite database in persistent host storage (it also holds the durable character state; a legacy YAML log is only imported once via `--log`).
 
 ### Native Python
 
 When Python 3 and PyYAML are available, invoke the shared runtime directly:
 
 ```sh
-python3 /absolute/path/to/Simulacra/scripts/run.py golem loop --db /persistent/character.sqlite3 init --card /persistent/card.yaml --log /persistent/log.yaml
+python3 /absolute/path/to/Simulacra/scripts/run.py golem loop --db /persistent/character.sqlite3 init --card /persistent/card.yaml  # add --log /persistent/log.yaml once to import a legacy YAML log into the database
 python3 /absolute/path/to/Simulacra/scripts/run.py golem loop --db /persistent/character.sqlite3 status
 ```
 

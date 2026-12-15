@@ -13,7 +13,7 @@ Simulacra separates the body, cognitive interpretation, decision-making, persist
 1. **Golem — body and time.** The Python physiology engine advances elapsed time and calculates bodily state, including fatigue, hunger, stress, autonomic responses, and concurrent affective signals. These are inputs to cognition, **not commands to act**. A hungry individual can choose to eat, delay eating, or prioritize something else.
 2. **Simulacra — identity and cognition.** The [cognitive pipeline](Framework/CognitivePipeline.md) combines identity, remembered experiences, current circumstances, bodily signals, competing motives, relational context, and deliberative or acute reactive processing. It specifies the `Feels / Thinks / Says / Does` channels and the constraints under which decisions are made.
 3. **Host — decisions and expression.** An LLM host supplies the `decide(request)` callback, applies the pipeline, and chooses and renders speech, action, silence, private reflection, or future plans. The host owns the UI, model invocation, scheduling, external tools, and delivery. Simulacra is not itself an LLM or a standalone consciousness.
-4. **Persistence — continuity and consequences.** YAML cards provide the initial identity; durable YAML logs carry approved long-term changes; SQLite retains the event clock, pending decisions, plans, learning, and evolving goals. Future decisions can draw on the individual's prior choices and outcomes.
+4. **Persistence — continuity and consequences.** YAML cards provide the initial identity; the SQLite database carries everything that can change — the event clock, pending decisions, plans, learning, evolving goals, and the durable character state (evolved snapshot, memories, relational baselines, goal updates). A legacy YAML log is imported into the database once and then ignored. Future decisions can draw on the individual's prior choices and outcomes.
 
 The loop is **body/state → interpretation and competing motivations → decision → action or silence → observed consequence → updated state and memory**. The process can recur on incoming events, scheduled plans, or quiet wakes. Physiological calculations are deterministic, and some cognitive rules impose hard constraints; **agency here means a designed capacity for contextual choice within those constraints**, not freedom from computation or proof of metaphysical free will.
 
@@ -66,11 +66,11 @@ python3 scripts/run.py golem loop --characters-dir /srv/characters --character-i
 python3 scripts/run.py golem loop --characters-dir /srv/characters --character-id mira init --card /cards/mira.yaml
 ```
 
-Each directory contains its own `character.yaml`, `character_log.yaml`, and `runtime.sqlite3`. The database holds that character's event queue, memories recorded through learning, goals, and decisions. A shared source card pack can supply both characters. Provisioning copies the selected entry into each directory. Use `--log` to seed the private log. Use the card's stable `character_id` when present. A standalone source card without one receives the chosen ID in its private copy. For a pack the default selection key is the requested ID.
+Each directory contains its own `character.yaml` and `runtime.sqlite3`. The database holds that character's event queue, memories recorded through learning, goals, decisions, and the durable character state. A shared source card pack can supply both characters. Provisioning copies the selected entry into each directory. Use `--log` once to import a legacy YAML log into the database durable state; after that the database is authoritative and the YAML file is not read. Use the card's stable `character_id` when present. A standalone source card without one receives the chosen ID in its private copy. For a pack the default selection key is the requested ID.
 
 Bind chat sessions, scheduled jobs, model history, delivery receipts, and any host-generated files to that directory's character. Return both `character_id` and `id` from the request when resolving a decision. Two characters can receive the same message ID independently.
 
-Use the same character route for durable memory writes. For example, `golem loop --characters-dir /srv/characters --character-id rowan remember memory.json` saves an approved memory to Rowan’s log. The host can store any extra transcript or snapshot files alongside the character’s database.
+Use the same character route for durable memory writes. For example, `golem loop --characters-dir /srv/characters --character-id rowan remember memory.json` saves an approved memory to Rowan’s database durable state. The host can store any extra transcript or snapshot files alongside the character’s database.
 
 ```python
 from scripts.golem_loop import character_database, initialize_profile, wake_character
@@ -111,7 +111,8 @@ Muse uses the shared Python CLI and SQLite runtime through scheduled cognitive w
 | Record | What it holds |
 | --- | --- |
 | Character card (YAML) | Authored identity, voice, motivations, and initial goals |
-| Character log (YAML) | Approved durable changes, including cue-linked memories and amendments to goals |
+| Durable character state (SQLite `durable_state`) | Approved durable changes: evolved snapshot, cue-linked memories, relational baselines, goal amendments |
+| Character log (YAML, legacy) | One-time import source for pre-database profiles; not written by the loop |
 | Golem snapshot (JSON) | Bodily and psychological state for one tick, validated against the [snapshot schema](Framework/Schemas/psychosomatic_state.json) |
 | Character database (SQLite) | Event clock, pending decisions, plans, duration-based activity lifecycle, learning, and the evidence behind changing expectations and goals |
 

@@ -185,3 +185,102 @@ class TestStressAndEnduranceFidelity(unittest.TestCase):
         self.assertLess(carried, 80)
         self.assertLessEqual(carried, 1.5 * (100 - 50))
         self.assertLess(response["sexual_arousal"], resting["psychosomatic_snapshot"]["autonomic_state"]["sexual_arousal"])
+
+
+class TestHormoneRegulation(unittest.TestCase):
+    """The seven regulatory hormones: dynamics and their behavioral gates."""
+
+    def setUp(self):
+        self.realms = yaml.safe_load(golem.REALM_DATA_PATH.read_text())
+        self.state, _ = golem.overlay_log({"age": 32, "canon_adult": True}, None)
+
+    def tick(self, history=None, **stimulus):
+        stimulus.setdefault("elapsed_ms", 0)
+        result = golem.run_golem(self.state, stimulus, self.realms, history or {})
+        return result["next_history"], result["psychosomatic_snapshot"]
+
+    def test_snapshot_exposes_all_endocrine_fields(self):
+        _, snapshot = self.tick()
+        endocrine = snapshot["autonomic_state"]["endocrine_state"]
+        for name in ("estradiol", "testosterone", "cortisol", "adrenaline", "dopamine",
+                     "serotonin", "oxytocin", "vasopressin", "endorphins", "melatonin"):
+            self.assertIn(name, endocrine)
+            self.assertGreaterEqual(endocrine[name], 0)
+            self.assertLessEqual(endocrine[name], 100)
+        # run_golem schema-validates the snapshot, so the fields above are
+        # also schema-required; history carries the fractional levels.
+        history, _ = self.tick()
+        self.assertEqual(set(history["hormones"]),
+                         {"adrenaline", "dopamine", "serotonin", "oxytocin",
+                          "vasopressin", "endorphins", "melatonin"})
+
+    def test_adrenaline_surges_and_clears(self):
+        # A carried adrenaline spike forces the reactive bypass and the surge
+        # even with no current threat.
+        spiked, snapshot = self.tick({"hormones": {"adrenaline": 80.0}}, threat_level=10)
+        self.assertTrue(snapshot["autonomic_state"]["autonomic_surge"])
+        self.assertEqual(snapshot["autonomic_state"]["cognitive_regime"], "reactive")
+        # Under calm conditions the same spike decays on the decay half-life.
+        calm, _ = self.tick({"hormones": {"adrenaline": 80.0}},
+                              elapsed_ms=60 * 60_000)
+        self.assertLess(calm["hormones"]["adrenaline"], 20)
+
+    def test_oxytocin_rises_with_social_comfort_and_calms_stress(self):
+        _, plain = self.tick(emotional_distress=60)
+        _, comforted = self.tick({"hormones": {"oxytocin": 75.0}}, emotional_distress=60)
+        self.assertGreater(comforted["autonomic_state"]["endocrine_state"]["oxytocin"], 70)
+        self.assertLess(comforted["autonomic_state"]["stress"],
+                        plain["autonomic_state"]["stress"])
+
+    def test_serotonin_raises_the_reactive_gate(self):
+        # The same distress lands near stress 72: below the surge ceiling, so
+        # only the serotonin-adjusted bypass gate decides the regime.
+        stimulus = {"threat_level": 10, "social_pressure": 20, "emotional_distress": 60}
+        _, low = self.tick({"hormones": {"serotonin": 5.0}}, **stimulus)
+        _, high = self.tick({"hormones": {"serotonin": 95.0}}, **stimulus)
+        self.assertEqual(low["autonomic_state"]["cognitive_regime"], "reactive")
+        self.assertEqual(high["autonomic_state"]["cognitive_regime"], "deliberative")
+
+    def test_dopamine_lifts_pursuit_above_resting(self):
+        stimulus = {"appraisal": {"interest": 10}}
+        base, base_snap = self.tick({}, **stimulus)
+        boosted, boosted_snap = self.tick({"hormones": {"dopamine": 80.0}}, **stimulus)
+        self.assertGreater(boosted["hormones"]["dopamine"], base["hormones"]["dopamine"])
+        self.assertGreater(boosted_snap["affective_state"]["initiative"],
+                           base_snap["affective_state"]["initiative"])
+
+    def test_vasopressin_amplifies_defensive_drive(self):
+        stimulus = {"threat_level": 60}
+        _, low = self.tick({"hormones": {"vasopressin": 0.0}}, **stimulus)
+        _, high = self.tick({"hormones": {"vasopressin": 60.0}}, **stimulus)
+
+        def defensive(drives):
+            return next(d["salience"] for d in drives
+                        if d["drive_name"].startswith("defend") or d["drive_name"] == "self_protection")
+
+        low_drives = low["priority_arbitration"]["competing_drives"]
+        high_drives = high["priority_arbitration"]["competing_drives"]
+        self.assertGreater(defensive(high_drives), defensive(low_drives))
+
+    def test_endorphins_dull_physical_load(self):
+        _, dulled = self.tick({"hormones": {"endorphins": 80.0}}, physical_pain=80)
+        _, raw = self.tick({"hormones": {"endorphins": 0.0}}, physical_pain=80)
+        self.assertLess(dulled["autonomic_state"]["stress"],
+                        raw["autonomic_state"]["stress"])
+
+    def test_melatonin_adds_exhaustion_load(self):
+        _, sleepy = self.tick({"hormones": {"melatonin": 80.0}})
+        _, rested = self.tick({"hormones": {"melatonin": 0.0}})
+        self.assertGreater(sleepy["autonomic_state"]["stress"],
+                           rested["autonomic_state"]["stress"])
+        # Sleep debt itself drives melatonin up over time.
+        _, snapshot = self.tick({"sleep_debt": 90.0}, elapsed_ms=60 * 60_000)
+        self.assertGreater(snapshot["autonomic_state"]["endocrine_state"]["melatonin"], 30)
+
+    def test_hormone_half_lives_are_validated(self):
+        for bad in ({"melatonin_half_life_minutes": 0},
+                    {"dopamine_half_life_minutes": -1},
+                    {"adrenaline_decay_half_life_minutes": 1.0}):
+            card = {"age": 32, "canon_adult": True, "physiology_calibration": bad}
+            with self.assertRaises(ValueError):
+                golem.overlay_log(card, None)

@@ -6,10 +6,12 @@ import errno
 import json
 import os
 import re
+import sqlite3
 import sys
 import time
 import zlib
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -125,10 +127,97 @@ def ensure_activity_schema(connection):
     recall.ensure_schema(connection)
     host_notes.initialize(connection)
     behavior.ensure_schema(connection)
+    ensure_durable_schema(connection)
     if connection.execute("SELECT 1 FROM sqlite_master WHERE name='events' AND type='table'").fetchone():
         ensure_contact_indexes(connection)
     if db_file and stamp is not None:
         _SCHEMA_ENSURED[db_file] = stamp
+
+
+def ensure_durable_schema(connection):
+    """The durable character state lives in the database, not a YAML log:
+    evolved snapshot, skills, memories, relational baselines, goal updates."""
+    connection.execute("""CREATE TABLE IF NOT EXISTS durable_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL
+    )""")
+
+
+def load_durable(connection) -> dict[str, Any] | None:
+    """The durable character state row, or None when never initialized."""
+    try:
+        row = connection.execute("SELECT data FROM durable_state WHERE id=1").fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return json.loads(row[0]) if row else None
+
+
+def save_durable(connection, durable: dict[str, Any]) -> None:
+    ensure_durable_schema(connection)
+    # default=str keeps YAML-imported datetimes (updated_at) serializable.
+    connection.execute(
+        "INSERT INTO durable_state (id, data) VALUES (1, ?) "
+        "ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+        (json.dumps(durable, default=str),),
+    )
+
+
+def import_log_yaml(connection, log_path: Path) -> dict[str, Any] | None:
+    """One-time migration: seed the database durable state from a legacy YAML
+    log when the database has none. The YAML file itself is left untouched."""
+    if load_durable(connection) is not None:
+        return load_durable(connection)
+    if log_path is None or not log_path.is_file():
+        return None
+    import yaml
+
+    durable = yaml.safe_load(log_path.read_text(encoding="utf-8")) or {}
+    if not isinstance(durable, dict):
+        raise ValueError("Character log must be a YAML mapping")
+    save_durable(connection, durable)
+    return durable
+
+
+def mirror_memories_durable(connection, entries, character_id=None) -> bool:
+    """Publish committed memories into the database durable state (the
+    replacement for the YAML log mirror)."""
+    from golem_memory import add_memory
+
+    durable = load_durable(connection)
+    if durable is None:
+        durable = {"schema_version": 2, "revision": 0, "memories": {}}
+    if character_id is not None and durable.get("character_id") not in (None, character_id):
+        raise ValueError("Character ID mismatch when saving the durable state")
+    changed = False
+    for entry in entries:
+        if add_memory(durable, entry):
+            changed = True
+    if changed:
+        # add_memory already bumps revision and updated_at on the durable dict.
+        save_durable(connection, durable)
+    return changed
+
+
+def merge_goal_updates_durable(connection, changes, character_id=None) -> bool:
+    """Merge host-approved goal amendments into the database durable state."""
+    durable = load_durable(connection)
+    if durable is None:
+        durable = {"schema_version": 2, "revision": 0, "goal_updates": {}}
+    if character_id is not None and durable.get("character_id") not in (None, character_id):
+        raise ValueError("Cannot write goal updates to a different character's durable state")
+    updates = durable.setdefault("goal_updates", {})
+    changed = False
+    for goal_id, fields in changes.items():
+        existing = updates.setdefault(goal_id, {})
+        if isinstance(existing, str):
+            existing = updates[goal_id] = {"objective": existing}
+        if any(existing.get(key) != value for key, value in fields.items()):
+            existing.update(fields)
+            changed = True
+    if changed:
+        durable["revision"] = int(durable.get("revision", 0)) + 1
+        durable["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        save_durable(connection, durable)
+    return changed
 
 
 def pending_log_entries(connection):
@@ -154,8 +243,12 @@ def check_character_files(config, card, durable):
     identity = card.get("character_id") or config.get("slug") or (card.get("call_name") or card.get("name") or "").lower()
     if identity != owner:
         raise ValueError(f"Card identity {identity!r} does not match character ID {owner!r}")
-    if config.get("log") and (durable or {}).get("character_id") != owner:
-        raise ValueError(f"Durable log must declare character_id: {owner}")
+    if config.get("log"):
+        durable_id = (durable or {}).get("character_id")
+        if durable_id is None:
+            raise ValueError(f"Durable log must declare character_id: {owner}")
+        if durable_id != owner:
+            raise ValueError(f"Character ID mismatch between card and durable log: {durable_id!r} != {owner!r}")
     if config["history"].get("character_id") not in (None, owner):
         raise ValueError("Character ID mismatch in runtime history")
 
@@ -214,6 +307,43 @@ def compact_event_requests(connection, *, apply=False):
                                (json.dumps(slim, separators=(",", ":")), row["id"]))
     return {"eligible": len(rows), "request_bytes": original, "archived": apply,
             "note": "Run VACUUM separately after making a database backup to reclaim file space"}
+
+
+COMPACTION_INTERVAL_HOURS = 48.0
+
+
+def maybe_compact_database(connection, config, now) -> dict[str, Any] | None:
+    """Compress resolved event requests at most once per compaction interval
+    (default 48h, host-tunable via config["compaction_interval_hours"]).
+
+    Runs inside the wake transaction; also checkpoints the WAL so the file
+    does not grow without bound between VACUUMs. Returns the compaction
+    record when it ran, else None."""
+    interval = config.get("compaction_interval_hours", COMPACTION_INTERVAL_HOURS)
+    if not isinstance(interval, (int, float)) or isinstance(interval, bool) or interval <= 0:
+        interval = COMPACTION_INTERVAL_HOURS
+    last = config.get("last_compaction_at")
+    if last:
+        try:
+            last_dt = datetime.fromisoformat(str(last))
+        except ValueError:
+            last_dt = None
+        if last_dt is not None and (now - last_dt).total_seconds() < interval * 3600:
+            return None
+    result = compact_event_requests(connection, apply=True)
+    record = {
+        "at": now.isoformat(),
+        "archived": result["eligible"],
+        "request_bytes": result["request_bytes"],
+        "interval_hours": interval,
+    }
+    config["last_compaction_at"] = now.isoformat()
+    config["last_compaction"] = record
+    try:
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except sqlite3.OperationalError:
+        pass
+    return record
 
 
 def completed_event(connection, event_id):

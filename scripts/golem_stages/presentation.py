@@ -124,7 +124,11 @@ def stage_presentation(t):
         "timestamp_or_movement": t.event_label,
         "autonomic_state": {
             "endocrine_state": {"estradiol": t.profile["estradiol"], "testosterone": t.profile["testosterone"],
-                                "cortisol": clamp(t.cortisol)},
+                                "cortisol": clamp(t.cortisol),
+                                "adrenaline": clamp(t.adrenaline), "dopamine": clamp(t.dopamine),
+                                "serotonin": clamp(t.serotonin), "oxytocin": clamp(t.oxytocin),
+                                "vasopressin": clamp(t.vasopressin), "endorphins": clamp(t.endorphins),
+                                "melatonin": clamp(t.melatonin)},
             "somatic_telemetry": somatic_telemetry(
                 t.profile, t.arousal, max(t.stress, t.cortisol - 15), t.cortisol, t.exertion, t.fatigue,
                 max(t.sexual_arousal, t.release["reward"], t.exposure_state["heat_discomfort"]),

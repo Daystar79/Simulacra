@@ -1,0 +1,15 @@
+# Cultural template — 1990s
+culture_id: web_1990
+era: "1990–1999"
+label: "1990s — World Wide Web, post-Cold War, mobile begins"
+temporal_tracking: linear_progress
+cultural_bias: "The internet goes public (web 1991–93) and the Cold War ends (USSR dissolves 1991): one superpower, one network, 'the end of history.' Dot-com mania funds the web's build-out; mobile phones go mainstream; globalization becomes the water everyone swims in."
+depth_of_knowledge:
+  general: "Linux (1991); DVD; Google founded 1998; GPS constellation complete 1995; Dolly the sheep cloned 1996."
+  esoteric: "Channeling and internet cults; X-Files culture; rave and MDMA culture."
+history_anchors:
+  - "1991: Gulf War broadcast live on CNN; USSR dissolves; Yugoslav wars begin"
+  - "1994: NAFTA; Rwandan genocide; 1995: Oslo Accords, WTO founded"
+  - "1998–1999: dot-com peak; 2000 bug feared"
+lexicon_terms: [surfing the web, dot-com, dial-up, CD-ROM, Nokia,ennium, globalization]
+anachronisms: [smartphone, social media feed, streaming, 9/11, smartphone GPS]

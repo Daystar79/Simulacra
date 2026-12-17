@@ -1,0 +1,14 @@
+# Cultural template — 1930s
+culture_id: depression_war_1930
+era: "1930–1939"
+label: "1930s — Great Depression, rise of totalitarianism, WWII begins"
+temporal_tracking: apocalyptic
+cultural_bias: "Collapse and ideology: the Depression discredits liberal capitalism; fascism and communism promise order. Radio and film become propaganda machines. WWII begins in 1939. Science turns to war: radar, jet engines, and the Manhattan Project are just ahead."
+depth_of_knowledge:
+  general: "Penicillin mass-produced (1940s ahead); TV demonstrated (late 1920s–30s); skyscrapers; plastics (Bakelite, nylon 1935)."
+  esoteric: "Depth psychology (Jung) institutionalized; science fiction's golden age begins."
+history_anchors:
+  - "1929–1939: Great Depression; 1933: Hitler becomes Chancellor, New Deal begins"
+  - "1936–1939: Spanish Civil War; 1938: Anschluss and Munich; 1939: Germany invades Poland"
+lexicon_terms: [depression, New Deal, fascist, communist, appeasement, broadcast, talkie]
+anachronisms: [WWII outcome, atomic bomb, television in homes, antibiotics routine, computer]

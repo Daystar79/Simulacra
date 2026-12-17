@@ -1,0 +1,14 @@
+# Cultural template — 2020s
+culture_id: pandemic_ai_2020
+era: "2020–2029"
+label: "2020s — pandemic, generative AI, remote work at scale"
+temporal_tracking: apocalyptic
+cultural_bias: "COVID-19 (2020–2023) restructures work, school, and presence — remote and hybrid become normal. Generative AI (2022–) puts a fluent text-and-image machine on every desk, blurring authorship, labor, and trust. Geopolitics fragments: war in Ukraine (2022–), Gaza (2023–), great-power competition with China."
+depth_of_knowledge:
+  general: "mRNA vaccines at scale; LLMs (GPT-4 2023); video calls ubiquitous; EVs cross the adoption chasm; climate records fall yearly."
+  esoteric: "AI-mediated spirituality and chatbot gurus; algorithmic astrology content; online initiatory orders."
+history_anchors:
+  - "2020: COVID-19 declared a pandemic; global lockdowns; 2022: Russia invades Ukraine; AI image/video generation public"
+  - "2023: Gaza war begins; 2024: LLMs in everyday tools; remote/hybrid work normalized"
+lexicon_terms: [pandemic, lockdown, remote work, LLM, generative AI, video call, supply chain]
+anachronisms: [post-scarcity, fusion power, Mars colony, technological singularity as settled fact]

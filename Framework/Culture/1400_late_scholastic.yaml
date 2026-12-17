@@ -1,0 +1,15 @@
+# Cultural template — Late scholastic, Hussite wars
+culture_id: late_scholastic_1400
+era: "1400–1439"
+label: "Late Medieval — conciliarism, Hussites, Joan of Arc"
+temporal_tracking: apocalyptic
+cultural_bias: "The Church tries to heal itself by council over pope (Constance 1414–1418); reformers like Hus are burned. National wars (Hundred Years' War) now have prophets — a peasant girl in armor claims divine commission."
+depth_of_knowledge:
+  general: "Humanist rediscovery of classical texts accelerates in Italy; Brunelleschi's dome (1420s); firearms improve."
+  esoteric: "Council of Constance ends the Western Schism (1417); Hussite heresy spreads in Bohemia from 1419."
+history_anchors:
+  - "1414–1418: Council of Constance; Jan Hus burned 1415"
+  - "1429: Joan of Arc lifts the siege of Orléans"
+  - "1430s: Ottoman Empire consolidates in the Balkans"
+lexicon_terms: [conciliar, heresy, Hussite, humanist, national war, miracle]
+anachronisms: [printing press, Protestant, fall of Constantinople, Age of Discovery]

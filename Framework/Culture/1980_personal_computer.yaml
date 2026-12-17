@@ -1,0 +1,14 @@
+# Cultural template — 1980s
+culture_id: personal_computer_1980
+era: "1980–1989"
+label: "1980s — PC, internet protocol, fall of the Wall, AIDS"
+temporal_tracking: linear_progress
+cultural_bias: "The personal computer and the network change work, play, and money: IBM PC (1981), TCP/IP (1983), the web invented (1989). Neoliberalism (Thatcher, Reagan) reshapes economies; the Berlin Wall falls (1989) and the Cold War ends. AIDS (named 1982) shadows the decade's freedoms."
+depth_of_knowledge:
+  general: "CD (1982); camcorder; mobile phone (brick, 1983); MRI routine; Photoshop (1988); Nintendo."
+  esoteric: "Satanic panic (1980s); televangelism peaks; New Age moves to mainstream bookstores."
+history_anchors:
+  - "1981: IBM PC; 1983: TCP/IP adopted — the internet's birthday; 1986: Challenger disaster"
+  - "1987: stock market crash (Black Monday); 1989: Berlin Wall falls, Tiananmen, Exxon Valdez"
+lexicon_terms: [PC, modem, desktop, yuppie, Walkman, email, glasnost, cyberpunk]
+anachronisms: [smartphone, social media, streaming, 9/11, generative AI]

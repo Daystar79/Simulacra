@@ -1,0 +1,16 @@
+# Cultural template — Scientific revolution and Thirty Years' War
+culture_id: scientific_revolution_1600
+era: "1600–1649"
+label: "Scientific Revolution — Thirty Years' War, new physics"
+temporal_tracking: linear_progress
+cultural_bias: "The world is a machine governed by mathematical law: Galileo's telescope (1609), Kepler's laws (1609), Descartes' method (1637), Newton's Principia (1687) just ahead. Meanwhile Europe burns in the Thirty Years' War (1618–1648), the last great religious war."
+depth_of_knowledge:
+  general: "Microscope (c. 1590s/1608) reveals a hidden world; Harvey's circulation of blood (1628); English Civil War 1642–51."
+  esoteric: "Rosicrucianism; alchemy still respectable; witch-hunts intensify in the war's chaos."
+history_anchors:
+  - "1618–1648: Thirty Years' War devastates Central Europe; Peace of Westphalia 1648 founds the modern state system"
+  - "1609: Galileo's astronomical telescope; 1610: Starry Messenger"
+  - "1620: Bacon's Novum Organum; 1637: Descartes' Discourse on Method"
+  - "1644: Qing dynasty conquers China (Ming falls)"
+lexicon_terms: [empiricism, mechanism, sovereignty, Westphalia, telescope, cogito]
+anachronisms: [gravity as law (pre-1687 for most), steam engine, vaccination, printing already known]

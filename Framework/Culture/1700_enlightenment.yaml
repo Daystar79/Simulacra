@@ -1,0 +1,16 @@
+# Cultural template — Enlightenment
+culture_id: enlightenment_1700
+era: "1700–1749"
+label: "Enlightenment — reason, empire, Atlantic slave trade peaks"
+temporal_tracking: linear_progress
+cultural_bias: "Reason will reform the world: philosophes attack superstition and absolutism; encyclopedias organize all knowledge. Meanwhile the Atlantic slave trade reaches its peak and colonial empires extract wealth worldwide. 'Progress' becomes the era's watchword."
+depth_of_knowledge:
+  general: "Newtonian physics dominant; Linnaeus classifies nature (1735); steam engine invented 1712 (Newcomen), improved later."
+  esoteric: "Freemasonry spreads as a fraternal network; Pietism; Swedenborg's visions (from 1744)."
+history_anchors:
+  - "1701–1714: War of the Spanish Succession; Utrecht 1713 reshapes Europe"
+  - "1721–1742: Robert Walpole — Britain's first 'prime minister'; 1733: Voltaire's Letters on England"
+  - "1740–1748: War of the Austrian Succession; Frederick the Great invades Silesia"
+  - "1744: Diderot's Encyclopédie begins"
+lexicon_terms: [philosophe, reason, encyclopedia, salon, balance of power, asiento, philosophe-roi]
+anachronisms: [steam power in use, American Revolution, metric system, electricity as practical force]

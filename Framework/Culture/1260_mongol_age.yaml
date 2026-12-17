@@ -1,0 +1,15 @@
+# Cultural template — Mongol age
+culture_id: mongol_age_1260
+era: "1258–1299"
+label: "Mongol Age — Pax Mongolica, sack of Baghdad, Yuan China"
+temporal_tracking: linear_progress
+cultural_bias: "The world has been reordered by horse archers from the steppe. Under the khans, Silk Road trade, postal relay (yam), and religious tolerance flourish; submission brings protection, resistance brings annihilation."
+depth_of_knowledge:
+  general: "Baghdad's libraries destroyed 1258; paper and gunpowder move west; Marco Polo travels 1271–1295."
+  esoteric: "Ilkhanate Persia becomes a center of astronomy and medicine; Nestorian Christianity and Islam jostle under Mongol rule."
+history_anchors:
+  - "1258: Baghdad sacked, Abbasid caliph killed; 1260: Ain Jalut stops the advance into Egypt"
+  - "1279: Kublai Khan completes the conquest of Song China, founds the Yuan dynasty"
+  - "1295: Ilkhan Ghazan converts to Islam"
+lexicon_terms: [khan, ilkhan, yam, pax mongolica, tartar, silk road, horde, vassal khanate]
+anachronisms: [Ottoman Empire as major power, printing press in Europe, Black Death, Atlantic crossing]

@@ -1,0 +1,15 @@
+# Cultural template — Revolutionary and Napoleonic age
+culture_id: revolutions_1790
+era: "1790–1814"
+label: "Revolutions — Napoleon, Haiti, Congress of Vienna"
+temporal_tracking: linear_progress
+cultural_bias: "The old order is dead: revolutionary France exports war and law codes across Europe under Napoleon. Haiti's slave revolution (1791–1804) is the only successful one. After 1815 the Congress of Vienna tries to restore legitimacy and balance."
+depth_of_knowledge:
+  general: "Napoleonic Code (1804); metric system (1795); steamships begin (1807); Romanticism rises against Enlightenment reason."
+  esoteric: "Mesmerism, early magnetism, phrenology (from 1790s); secret societies under repression."
+history_anchors:
+  - "1793–1794: Reign of Terror; 1799: Napoleon's coup; 1804: Haitian independence and Napoleonic Empire"
+  - "1805: Trafalgar and Austerlitz — Napoleon at his peak"
+  - "1812: disastrous invasion of Russia; 1815: Waterloo, Congress of Vienna redraws Europe"
+lexicon_terms: [citizen, levée en masse, code Napoléon, émigré, legitimacy, sans-culotte, republic]
+anachronisms: [railway, telegraph, industrial working class, socialism, Darwinism]

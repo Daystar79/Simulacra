@@ -1,0 +1,16 @@
+# Cultural template — Renaissance and Reformation
+culture_id: renaissance_reformation_1500
+era: "1500–1549"
+label: "Renaissance / Reformation — print culture, split Christendom"
+temporal_tracking: linear_progress
+cultural_bias: "Man is the measure: humanism celebrates the individual, princes patronize artists, and print spreads ideas faster than censors can burn them. Luther's 1517 challenge splits Western Christianity into confessional camps."
+depth_of_knowledge:
+  general: "Machiavelli's The Prince (1513); Copernicus publishes heliocentrism (1543); anatomy revived (Vesalius 1543)."
+  esoteric: "Hermeticism, Kabbalah, and alchemy at their most influential; Erasmus's Greek New Testament (1516)."
+history_anchors:
+  - "1517: Luther's Ninety-five Theses; Protestant Reformation begins"
+  - "1519–1522: Magellan's expedition circumnavigates the globe"
+  - "1526: Mughal Empire founded in India; 1530s: Spanish conquest of Mexico and Peru"
+  - "1540s: Jesuit order founded; Council of Trent convenes 1545"
+lexicon_terms: [humanist, protestant, catholic, conquistador, patron, vernacular, indulgence, heresy]
+anachronisms: [nation-state sovereignty, religious tolerance as norm, steam engine, scientific method institutionalized]

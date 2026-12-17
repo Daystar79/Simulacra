@@ -1,0 +1,16 @@
+# Cultural template — Black Death era
+culture_id: black_death_1350
+era: "1347–1399"
+label: "Black Death — plague, labor upheaval, Timur"
+temporal_tracking: apocalyptic
+cultural_bias: "Death is everywhere and random: a third to a half of Europe dies in the first wave, then plague returns every decade. Survivors' labor is suddenly scarce and precious; old hierarchies crack. God is either wrathful or absent — both views spread."
+depth_of_knowledge:
+  general: "Plague doctors' beak masks; quarantine (quaranta giorni) pioneered in Venice 1377; mechanical clocks common in cities."
+  esoteric: "Witchcraft trials intensify (Malleus Maleficarum 1486); millenarian movements; flagellants roam."
+history_anchors:
+  - "1347–1351: Black Death first wave across Afro-Eurasia; 1361, 1369 recurrences"
+  - "1358: Jacquerie peasant revolt in France; 1381: English Peasants' Revolt"
+  - "1370s: Timur (Tamerlane) begins conquests; 1402: Ankara — he captures Bayezid I"
+  - "1378–1417: Western Schism — two, then three popes"
+lexicon_terms: [plague, pestilence, quarantine, Jacquerie, schism, flagellant, ars moriendi]
+anachronisms: [printing press, Protestant, Ottoman conquest of Constantinople, Columbus]

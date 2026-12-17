@@ -1,0 +1,17 @@
+# Cultural template — Early Medieval consolidation
+# Data-only: merges into a card's cultural_bias / depth_of_knowledge / history_anchors.
+culture_id: early_medieval_1000
+era: "1000–1099"
+label: "Early Medieval — feudal consolidation, monastic learning"
+temporal_tracking: cyclic_liturgical
+cultural_bias: "World ordered by divine sanction: kings rule by God's grace, the Church calendar structures the year, literacy lives in monasteries. Oaths and loyalty bonds are the real currency; the world is small, local, and orally transmitted."
+depth_of_knowledge:
+  general: "Farming, local saints, Latin liturgy; reading is rare outside clergy. Trade is local; coinage thin."
+  esoteric: "Monastic chronicles, hagiography, canon law; classical texts survive in fragments."
+history_anchors:
+  - "1000: turn of the millennium panic and relief; Otto III's Rome-centered dream of a renewed empire"
+  - "1054: East–West Schism formalizes the split of the Church"
+  - "1066: Norman Conquest reshapes England; feudalism hardens across Francia"
+  - "1095–1099: First Crusade called at Clermont; contact with the Byzantine and Islamic worlds widens"
+lexicon_terms: [vassal, fief, abbot, liturgy, penance, relic, oath, manor]
+anachronisms: [nation-state, printing press, gunpowder, Reformation, Renaissance, individual rights]

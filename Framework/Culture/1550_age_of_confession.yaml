@@ -1,0 +1,16 @@
+# Cultural template — Age of Confession
+culture_id: age_of_confession_1550
+era: "1550–1599"
+label: "Age of Confession — religious wars, global silver, Shakespeare"
+temporal_tracking: apocalyptic
+cultural_bias: "Europe tears itself apart over confession: Catholics vs Protestants, with massacres and wars of religion. Spanish silver from the Americas floods the economy and funds the wars. The world is now visibly one globe."
+depth_of_knowledge:
+  general: "Elizabethan theater (Shakespeare from 1590s); Dutch East India Company 1602 is just ahead; telescope invented 1608."
+  esoteric: "Witch-hunts peak (1560–1630); Paracelsian medicine; Rosicrucian manifestos 1614–16."
+history_anchors:
+  - "1555: Peace of Augsburg — cuius regio, eius religio"
+  - "1568–1648: Dutch Revolt against Spain; 1572: St Bartholomew's Day Massacre"
+  - "1588: Spanish Armada defeated; 1598: Edict of Nantes ends French wars of religion"
+  - "1582: Gregorian calendar reform"
+lexicon_terms: [confessional, huguenot, armada, inquisition, bullion,privateer, madrigal]
+anachronisms: [religious tolerance, nation-state, Industrial Revolution, Americas as known continents to all]

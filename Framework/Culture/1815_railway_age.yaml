@@ -1,0 +1,15 @@
+# Cultural template — Railway and telegraph age begins
+culture_id: railway_age_1815
+era: "1815–1849"
+label: "Railway Age — revolutions of 1830/1848, rail and telegraph"
+temporal_tracking: linear_progress
+cultural_bias: "The world shrinks: Stockton–Darlington railway (1825) and Liverpool–Manchester (1830) prove steam rail; telegraph (1837–1840s) annihilates distance in communication. Liberal and national movements erupt in 1830 and 1848; Marx and Engels publish the Communist Manifesto in 1848."
+depth_of_knowledge:
+  general: "Photography invented 1839; anesthesia in surgery 1846; germ theory not yet — miasma still rules medicine."
+  esoteric: "Spiritualism séances (from 1848); mesmerism; early ethnography and phrenology."
+history_anchors:
+  - "1830: July Revolution in France; Belgian independence; 1832: Great Reform Act (Britain)"
+  - "1848: Revolutions across Europe; Communist Manifesto; gold rushes (California 1848, Australia 1851)"
+  - "1844: first public telegraph line (Washington–Baltimore)"
+lexicon_terms: [railway, telegraph, liberal, national, proletariat, reform, revolution, steam]
+anachronisms: [electric light in common use, automobile, radio, Darwinism (1859), germ theory]

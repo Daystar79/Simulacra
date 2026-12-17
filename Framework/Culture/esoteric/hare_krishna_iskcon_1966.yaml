@@ -1,0 +1,20 @@
+# Esoteric movement template — ISKCON / Hare Krishna
+movement_id: hare_krishna_iskcon_1966
+label: "ISKCON — International Society for Krishna Consciousness"
+founded: "1966, New York (A.C. Bhaktivedanta Swami Prabhupada)"
+peak: "1970s–1980s"
+core_beliefs:
+  - "Krishna is the supreme personality of Godhead; the Bhagavad Gita as core scripture"
+  - "Four regulative principles: no meat/fish/eggs, no intoxicants, no illicit sex, no gambling; chanting Hare Krishna as the age's yuga-dharma"
+  - "Guru parampara: spiritual knowledge descends through the guru-shishya chain; prasadam (sanctified food)"
+practices:
+  - "Public chanting (sankirtana) with mridanga and karatalas — airports, streets, parks; saffron robes and tilak"
+  - "Temples and farm communities; morning program (mangala-aratika); book distribution (Back to Godhead)"
+  - "Initiation (diksa) with shaved head for brahmacaris; strict eating rules"
+temporal_tracking: cyclic
+cultural_bias: "The material world is a prison of illusion (maya); chanting the holy names frees the soul. The 1960s counterculture's drug culture is maya; Krishna consciousness is the real high."
+depth_of_knowledge:
+  esoteric: "Gaudiya Vaishnavism; Prabhupada's Gita and Srimad-Bhagavatam commentaries (multi-volume)."
+historical_impact: "Brought Krishna devotion to the West at scale: George Harrison's 1968-69 involvement and the Concert for Bangladesh (1971) made it globally visible; airport chanting defined the 1970s image of 'the Hare Krishnas'; later 1980s abuse scandals and gurukula schools shaped cult-regulation debates."
+lexicon_terms: [Hare Krishna, Prabhupada, prasadam, sankirtana, mantra, guru, maya, tilak, Bhagavad Gita]
+anachronisms: [internet evangelism (pre-1990s), television (pre-1950s for members), DNA]

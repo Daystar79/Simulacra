@@ -1,0 +1,19 @@
+# Esoteric movement template — Theosophical Society
+movement_id: theosophical_society_1875
+label: "Theosophical Society (Blavatsky / Olcott)"
+founded: "1875, New York (Helena Blavatsky, Henry Steel Olcott)"
+peak: "1880s–1910s"
+core_beliefs:
+  - "Ancient Wisdom tradition underlies all religions; 'Masters' (Mahatmas) guide humanity from hidden lodges"
+  - "Seven principles of man; reincarnation, karma, and the brotherhood of all souls"
+  - "East and West esotericism are one: Vedanta, Buddhism, Kabbalah, Neoplatonism"
+practices:
+  - "Study circles on the Secret Doctrine; meditation; Theosophist periodical; lectures touring the world"
+  - "Adyar, India (1886) as world headquarters"
+temporal_tracking: cyclic
+cultural_bias: "Religion is perennial philosophy, not dogma: all faiths point to one truth. The modern world's materialism is a spiritual error; the East holds keys the West lost."
+depth_of_knowledge:
+  esoteric: "Blavatsky's Isis Unveiled (1877) and The Secret Doctrine (1888); Egyptian, Tibetan, and Hindu adepts."
+historical_impact: "Bridge between Eastern and Western esotericism; influenced Gandhi, Yeats, Kandinsky, early environmentalism; spawned the Golden Dawn milieu and the entire 20th-century Western occult revival. Split in 1895 (Judge)."
+lexicon_terms: [Mahatma, Masters, Secret Doctrine, Theosophy, Brotherhood, Adyar, karma, reincarnation]
+anachronisms: [psychology as science, internet, television, space travel]

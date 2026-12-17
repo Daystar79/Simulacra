@@ -99,6 +99,35 @@ Religion template format: `religion_id`, `label`, `core_beliefs`, `practices`,
 | `religions/african_diaspora.yaml` | Santería / Vodou / Candomblé |
 | `religions/modern_secular.yaml` | Modern secular / non-religious |
 
+## Esoteric movement templates (`esoteric/`)
+
+1800s-forward esoteric orders, cults, and new religious movements large enough
+to have impacted history (each file carries a `historical_impact` field saying how).
+An esoteric template can **occupy the religion slot** for a character (a Golden Dawn
+adept, a sannyasin) or **layer over a religion template** (a Catholic raised in
+Spiritualism). Format: the religion format plus `movement_id`, `founded`, `peak`,
+`historical_impact`.
+
+### Esoteric index
+
+| File | Founded | Impact anchor |
+|:---|:---|:---|
+| `esoteric/spiritualism_1848.yaml` | 1848 | Mass 19th-c. movement; shaped psychology and fed Theosophy/Golden Dawn |
+| `esoteric/theosophical_society_1875.yaml` | 1875 | East–West esoteric bridge; spawned the 20th-c. occult revival |
+| `esoteric/hermetic_brotherhood_of_luxor_1884.yaml` | 1884 | HB&L — shaped Crowley's Thelema and ceremonial magic |
+| `esoteric/golden_dawn_1888.yaml` | 1888 | Template for modern Western occult orders; Wicca lineage |
+| `esoteric/oto_thelema_1904.yaml` | 1904 | Thelema; shaped Wicca, Satanism, modern occult; still active |
+| `esoteric/anthroposophy_1912.yaml` | 1912 | Waldorf schools, biodynamic farming, Camphill worldwide |
+| `esoteric/scientology_1954.yaml` | 1954 | Operation Snow White; IRS exemption 1993; anti-cult discourse |
+| `esoteric/peoples_temple_1955.yaml` | 1955 | Jonestown 1978, 918 dead — largest cult mass death |
+| `esoteric/transcendental_meditation_1958.yaml` | 1958 | Mainstreamed meditation in the West (Beatles, 1968) |
+| `esoteric/church_of_satan_1966.yaml` | 1966 | Defined pop-culture Satanism; 1980s Satanic panic |
+| `esoteric/hare_krishna_iskcon_1966.yaml` | 1966 | Krishna devotion in the West; Concert for Bangladesh 1971 |
+| `esoteric/rajneesh_movement_1970.yaml` | 1970s | Rajneeshpuram commune; 1984 The Dalles bioterror (largest in US history) |
+| `esoteric/aum_shinrikyo_1984.yaml` | 1984 | 1995 Tokyo subway sarin — deadliest attack in Japanese history |
+| `esoteric/heavens_gate_1974.yaml` | 1974 | 1997 Hale-Bopp mass suicide, 39 dead; changed cult media coverage |
+| `esoteric/nxivm_1998.yaml` | 1998 | Raniere 2019 sex-trafficking conviction; modern cult-prosecution template |
+
 ## Index
 
 | File | Era | Defining shift |

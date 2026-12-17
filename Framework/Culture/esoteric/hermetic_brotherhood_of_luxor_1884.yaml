@@ -1,0 +1,19 @@
+# Esoteric movement template — Hermetic Brotherhood of Luxor (H.B. of L.)
+movement_id: hermetic_brotherhood_of_luxor_1884
+label: "Hermetic Brotherhood of Luxor / Hermetic Brotherhood of Light"
+founded: "1884, London (roots in the 1870s Brotherhood of Light)"
+peak: "1880s–1900s"
+core_beliefs:
+  - "Ancient Egyptian wisdom is the root of all Western esotericism; Hermes Trismegistus is the primordial teacher"
+  - "Initiation through Egyptian-rite grades; the 'Lamp of the Invisible Light' guides adepts"
+  - "Egyptomania as theology: temples, hieroglyphs, and priest-kings encode the mysteries"
+practices:
+  - "Egyptian-style initiatory rituals in lodge settings; study of Kabbalah, astrology, alchemy"
+  - "Later carried by R.A. Schwaller de Lubicz (1920s–50s), renewing Egyptological interest in sacred geometry"
+temporal_tracking: cyclic
+cultural_bias: "History is a decay from an Egyptian golden age; the initiate recovers what was lost. The West's religions are veiled forms of the same ancient priesthood."
+depth_of_knowledge:
+  esoteric: "Hermetic Qabalah, Egyptian rites, Schwaller's 'sacred geometry' of the temple."
+historical_impact: "Directly shaped Aleister Crowley's Thelema and the Golden Dawn's Egyptian framing; seeded 20th-century Egyptomania in occultism, architecture, and art deco symbolism."
+lexicon_terms: [H.B. of L., initiate, Egyptian Rite, Lamp of the Invisible Light, Hermes Trismegistus, temple, grade]
+anachronisms: [television, internet, DNA, radiocarbon dating of the pyramids]

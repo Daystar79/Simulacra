@@ -1,0 +1,20 @@
+# Esoteric movement template — Anthroposophy
+movement_id: anthroposophy_1912
+label: "Anthroposophy (Rudolf Steiner)"
+founded: "1912 (as society); Goetheanum 1913, Dornach"
+peak: "1920s–1930s; institutions persist worldwide"
+core_beliefs:
+  - "Spiritual science: the supersensible worlds are knowable through trained clairvoyance, not faith"
+  - "Reincarnation and karma; Christ as a solar being at the center of earthly evolution"
+  - "The human being is body, soul, and spirit; education must develop all three"
+practices:
+  - "Waldorf education (first school 1919): eurythmy, handwork, delayed reading, no exams-competition"
+  - "Biodynamic agriculture (1924 Demeter standard); Camphill communities for the disabled"
+  - "Anthroposophic medicine (Ita Wegman);Weleda remedies"
+temporal_tracking: linear_progress
+cultural_bias: "The modern world is spiritually impoverished; a new science of the spirit can heal it. Practical life — school, farm, clinic — is where spiritual science must prove itself."
+depth_of_knowledge:
+  esoteric: "Steiner's lectures (GA volumes); Christian esotericism; karma research; astrology of world history."
+historical_impact: "Waldorf/Steiner schools now number in the thousands worldwide; biodynamic farming founded the organic movement's alternative; Camphill communities persist; Anthroposophic medicine integrated into German healthcare."
+lexicon_terms: [Goetheanum, eurythmy, biodynamic, Camphill, karma, reincarnation, spiritual science, Waldorf]
+anachronisms: [internet, television, DNA as settled, psychology independent of Steiner]

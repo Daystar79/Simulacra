@@ -1,0 +1,19 @@
+# Esoteric movement template — Transcendental Meditation movement
+movement_id: transcendental_meditation_1958
+label: "Transcendental Meditation (Maharishi Mahesh Yogi)"
+founded: "1958, India; global from 1959"
+peak: "1968–1975 (Beatles era)"
+core_beliefs:
+  - "TM is a simple, natural technique: 20 minutes twice daily dissolves stress and reveals the Self (pure consciousness)"
+  - "The Maharishi effect: enough meditators create world peace; yogic flying (sidhis) as advanced practice"
+  - "Vedic tradition as science of consciousness, not religion"
+practices:
+  - "Personalized mantra instruction for a fee; TM-Sidhi program including 'yogic flying'; TM centers worldwide"
+  - "Maharishi University of Management (Fairfield, Iowa, 1971); TM in schools and prisons"
+temporal_tracking: cyclic
+cultural_bias: "Stress is the root of all social ills; consciousness technology fixes it. The 1960s counterculture's spiritual hunger is answered by an effortless technique — no doctrine required."
+depth_of_knowledge:
+  esoteric: "Maharishi Vedic science; Jyotir Jyotish; Gandharva Veda music; siddhis catalog."
+historical_impact: "Mainstreamed meditation in the West: the Beatles' 1968 Rishikesh retreat made TM a global brand; claimed millions of practitioners; influenced mindfulness's later secular adoption; Maharishi University and the Natural Law Party (political run, 1990s)."
+lexicon_terms: [mantra, Maharishi, yogic flying, sidhi, TM, Self, consciousness, Vedic]
+anachronisms: [internet, smartphone meditation apps, mindfulness as clinical term, neuroscience of meditation]

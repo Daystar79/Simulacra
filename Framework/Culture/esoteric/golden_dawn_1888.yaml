@@ -1,0 +1,19 @@
+# Esoteric movement template — Order of the Golden Dawn
+movement_id: golden_dawn_1888
+label: "Order of the Golden Dawn"
+founded: "1888, London (William Wynn Westcott, Samuel Liddell MacGregor Mathers, William Robert Woodman)"
+peak: "1890s–1900s"
+core_beliefs:
+  - "Synthesis of Kabbalah, Egyptian magic, Greek mystery religions, and Rosicrucianism into one initiatory system"
+  - "Grades from Neophyte upward; knowledge is revealed stage by stage to the worthy"
+  - "The Hidden Chiefs (Secret Chiefs) govern the order from behind the veil"
+practices:
+  - "Elaborate color- and geometry-coded rituals; skrying (visionary scrying); the Lesser Banishing Ritual of the Pentagram"
+  - "Temple-based lodges; adepts form offshoot orders (Isis-Urania, Stella Matutina)"
+temporal_tracking: cyclic
+cultural_bias: "The profane world hides a ladder of worlds; initiation is the only ascent. Victorian society's surface respectability conceals deep mystery — the order exists to reveal it."
+depth_of_knowledge:
+  esoteric: "Hermetic Qabalah (tree of life), Enochian magic (John Dee/Kelley), tarot symbolism, alchemy stages (nigredo, albedo, citrinitas, rubedo)."
+historical_impact: "The template for 20th-century Western ceremonial magic: Yeats, Dion Fortune, and Aleister Crowley (Frater Perdurabo) all passed through it; Gardner's Wicca drew on its Fellowship of Isis; its rituals still structure modern occult practice."
+lexicon_terms: [adept, grade, temple, Qabalah, banishing, skrying, Chiefs, Neophyte, rubedo, lodge]
+anachronisms: [internet, television, DNA, space travel, psychology as science]

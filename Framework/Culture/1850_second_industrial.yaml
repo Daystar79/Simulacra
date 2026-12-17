@@ -1,0 +1,16 @@
+# Cultural template — Second Industrial Revolution
+culture_id: second_industrial_1850
+era: "1850–1899"
+label: "Second Industrial Revolution — steel, electricity, empire"
+temporal_tracking: linear_progress
+cultural_bias: "Science becomes industry: steel (Bessemer 1856), electricity, and chemicals transform production. Darwin's Origin (1859) and Pasteur's germ theory (1860s–80s) reshape how people see life and disease. Imperialism peaks in the Scramble for Africa; nation-states consolidate (Italy 1861, Germany 1871)."
+depth_of_knowledge:
+  general: "Telephone (Bell 1876); automobile (Benz 1885); radio (Marconi 1895); cinema born (1895); aspirin 1897; X-rays 1895."
+  esoteric: "Spiritualism, Theosophy (1875), psychoanalysis begins (Freud from 1890s); occult revival."
+history_anchors:
+  - "1859: Darwin's Origin of Species; 1861–1865: American Civil War; 1871: German unification"
+  - "1876: telephone patented; 1879: Edison's incandescent lamp"
+  - "1884–1885: Berlin Conference — Scramble for Africa formalized"
+  - "1893: first powered flight is still ahead; dirigibles and electric trams dominate cities"
+lexicon_terms: [steel, electricity, empire, germ, evolution, telephone, nation, socialism, anarchism]
+anachronisms: [airplane in common use, radio broadcasting, world war, antibiotics, internet]

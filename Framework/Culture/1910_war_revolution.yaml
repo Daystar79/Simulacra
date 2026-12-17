@@ -1,0 +1,15 @@
+# Cultural template — 1910s
+culture_id: war_revolution_1910
+era: "1910–1919"
+label: "1910s — World War I, Russian Revolution, Spanish flu"
+temporal_tracking: apocalyptic
+cultural_bias: "The old world dies in the trenches: WWI (1914–1918) kills a generation and shatters four empires. The Russian Revolution (1917) puts Marxists in power; the Spanish flu (1918–19) kills more than the war. Modernism in art reflects the break."
+depth_of_knowledge:
+  general: "Tanks, poison gas, military aviation; assembly-line production at scale; women enter industrial work."
+  esoteric: "Anthroposophy (Steiner), Dada (1916); occult societies persist amid disillusion."
+history_anchors:
+  - "1914–1918: World War I; 1916: Somme and Verdun; 1917: US enters, Russia collapses"
+  - "1918: German, Austro-Hungarian, Ottoman, Russian empires fall; Spanish flu pandemic"
+  - "1919: Treaty of Versailles; Weimar Republic; League of Nations founded"
+lexicon_terms: [trench, Tommy, Bolshevik, soviet, armistice, influenza, Dada]
+anachronisms: [WWII, atomic bomb, television, jet aircraft, decolonization, internet]

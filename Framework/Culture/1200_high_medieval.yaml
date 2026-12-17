@@ -1,0 +1,16 @@
+# Cultural template — High Medieval before the Mongol shock
+culture_id: high_medieval_1200
+era: "1200–1257"
+label: "High Medieval — scholastic peak, mendicant orders, pre-Mongol Afro-Eurasia"
+temporal_tracking: cyclic_liturgical
+cultural_bias: "Confidence in order: Thomas Aquinas reconciles faith and reason, Innocent III claims papal supremacy, and the Mongol horizon is not yet visible. Cities and universities are the new power centers."
+depth_of_knowledge:
+  general: "Summa Theologiae (c. 1265); Gothic cathedrals; double-entry bookkeeping spreads in Italian banks."
+  esoteric: "Kabbalah flourishes in Provence; Sufism at its height; Chinese rocketry and paper money in Song China."
+history_anchors:
+  - "1215: Magna Carta limits the English crown"
+  - "1228–1229: Sixth Crusade recovers Jerusalem by treaty"
+  - "1240s: Kiev falls to Batu Khan's forces (1240), the Mongol wave begins in Europe"
+  - "1257: Hulagu Khan takes Baghdad's outer defenses; the Abbasid caliphate ends in 1258"
+lexicon_terms: [scholasticism, mendicant, usury, inquisition, commune, guild, cathedral, caliph]
+anachronisms: [Mongol Empire as known fact for most people, printing press, Protestant, Americas on the map]

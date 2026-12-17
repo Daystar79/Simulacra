@@ -1,0 +1,15 @@
+# Cultural template — Absolutism and the Baroque
+culture_id: absolutism_1650
+era: "1650–1699"
+label: "Absolutism — Louis XIV, Newton, early empiricism"
+temporal_tracking: linear_progress
+cultural_bias: "The king is the state: Louis XIV's Versailles sets the model of absolute monarchy and court culture. Science becomes public and institutional (Royal Society 1660, Académie 1666). Empires: Qing at its height, Mughal under Aurangzeb, Ottomans at Vienna 1683."
+depth_of_knowledge:
+  general: "Newton's Principia 1687 — gravity and laws of motion; calculus (Newton/Leibniz); vaccination variolation spreads from 1721."
+  esoteric: "Alchemy fading into chemistry (Boyle 1661); Newton's own alchemical and biblical scholarship."
+history_anchors:
+  - "1651: Hobbes' Leviathan; 1683: Ottoman siege of Vienna fails — turn of the tide in Europe"
+  - "1688: Glorious Revolution — England becomes a constitutional monarchy"
+  - "1698: Peter the Great begins westernizing Russia"
+lexicon_terms: [absolutism, divine right, courtier, Principia, Leviathan, balance of power]
+anachronisms: [steam engine, American Revolution, printing press as new, germ theory]

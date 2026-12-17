@@ -1,0 +1,14 @@
+# Cultural template — 2000s
+culture_id: mobile_social_2000
+era: "2000–2009"
+label: "2000s — smartphones, social media, 9/11, GPS everywhere"
+temporal_tracking: linear_progress
+cultural_bias: "The phone becomes a computer in the pocket (iPhone 2007) and social media (Facebook 2004, YouTube 2005, Twitter 2006) rewires attention. 9/11 (2001) and the Iraq/Afghanistan wars define geopolitics; the 2008 financial crisis ends the boom. GPS is ubiquitous; Wikipedia (2001) crowdsources knowledge."
+depth_of_knowledge:
+  general: "Wikipedia, Google Maps, Street View; flash storage; LCD everywhere; sequencing the genome nears completion (HGP 2003)."
+  esoteric: "Conspiracy internet culture (9/11 truth, etc.); online occult communities migrate to forums and video."
+history_anchors:
+  - "2001: 9/11; dot-com bust; 2003: Iraq War; 2004: Indian Ocean tsunami"
+  - "2007: iPhone; 2008: financial crisis, Lehman collapse, Obama elected"
+lexicon_terms: [blog, tweet, google it, smartphone, GPS, drone, Arab Spring (ahead)]
+anachronisms: [generative AI, pandemic lockdowns, TikTok, remote work at scale]

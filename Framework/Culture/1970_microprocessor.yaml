@@ -1,0 +1,14 @@
+# Cultural template — 1970s
+culture_id: microprocessor_1970
+era: "1970–1979"
+label: "1970s — microprocessor, oil shocks, punk, end of Bretton Woods"
+temporal_tracking: cyclic
+cultural_bias: "Limits are real: the 1973 oil crisis ends the postwar boom, stagflation arrives, and trust in institutions erodes (Watergate 1972–74). The Intel 4004 (1971) puts a computer on a chip; punk and environmentalism rise from the wreckage. Home computers appear at decade's end (Apple II 1977, PET 1977)."
+depth_of_knowledge:
+  general: "Microprocessor (1971); pocket calculator; VHS vs Betamax; recombinant DNA (1973); IVF first birth 1978."
+  esoteric: "New Age religions mainstream; est, EST; UFO cults peak (Heaven's Gate 1970s roots)."
+history_anchors:
+  - "1971: end of Bretton Woods gold standard; 1972: Nixon visits China; 1973: oil crisis, Chile coup"
+  - "1976: Apple founded; Viking lands on Mars; 1979: Soviet invasion of Afghanistan, Iranian Revolution"
+lexicon_terms: [microchip, oil crisis, stagflation, punk, oil shock, détente, personal computer]
+anachronisms: [internet, World Wide Web, smartphone, neoliberal consensus, climate change as mainstream]

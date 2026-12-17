@@ -1,0 +1,73 @@
+# Cultural Templates
+
+Data-only era/region templates that supply the "shared years" a character grew up in —
+the compressed chronicle the forward-only Golem engine cannot simulate. No engine
+change is required: each template fills fields that already exist on the character
+card (`Characters/_template.yaml`): `cultural_bias` (including temporal tracking),
+`depth_of_knowledge`, `history_anchors`, and voice `lexicon_terms` / `anachronisms`
+(mapped to `hard_bans` / banned vocabulary).
+
+Realm psychology is deliberately **not** set here. A character's realm focus,
+latent anchors, and Remnant watches are chosen per character (see
+`Framework/Psychology/realm_data.yaml` and the `/build-character` prompt); the
+culture template is the water everyone swims in, the realms are the individual shape.
+
+## Granularity
+
+- 1000–1500: 100-year blocks, split where the century was extra active
+  (Mongol conquests, Black Death, printing press / fall of Constantinople).
+- 1500–1900: 50-year blocks with event splits (revolutions of 1790–1815,
+  railway/telegraph age from the 1830s–40s).
+- 1900–2020s: one file per decade, keyed to the dominant technological shift.
+
+## Template format
+
+```yaml
+culture_id: short_snake_id
+era: "1347–1399"
+label: "Short human-readable label"
+temporal_tracking: cyclic_liturgical | linear_progress | covenant | apocalyptic
+cultural_bias: "One paragraph: what this time and place made thinkable."
+depth_of_knowledge:
+  general: "What ordinary people could know."
+  esoteric: "Esoteric / occult / specialist knowledge of the era."
+history_anchors:
+  - "Era-level events the character would carry."
+lexicon_terms: [era-appropriate signature vocabulary]
+anachronisms: [terms/concepts that must never appear in the character's speech]
+```
+
+## Index
+
+| File | Era | Defining shift |
+|:---|:---|:---|
+| `1000_early_medieval.yaml` | 1000–1099 | Feudal consolidation, monastic learning |
+| `1100_high_medieval_crusades.yaml` | 1100–1199 | Crusades, towns, universities |
+| `1200_high_medieval.yaml` | 1200–1257 | Scholastic peak, pre-Mongol world |
+| `1260_mongol_age.yaml` | 1258–1299 | Pax Mongolica, sack of Baghdad, Yuan China |
+| `1300_late_medieval.yaml` | 1300–1346 | Little ice age, Great Famine, Hundred Years' War |
+| `1350_black_death.yaml` | 1347–1399 | Black Death, labor upheaval, Timur |
+| `1400_late_scholastic.yaml` | 1400–1439 | Conciliarism, Hussite wars, Joan of Arc |
+| `1440_printing_age.yaml` | 1440–1499 | Printing press, fall of Constantinople, Columbus |
+| `1500_renaissance_reformation.yaml` | 1500–1549 | Humanism, Luther, conquest of the Americas |
+| `1550_age_of_confession.yaml` | 1550–1599 | Wars of religion, global silver, Shakespeare |
+| `1600_scientific_revolution.yaml` | 1600–1649 | Thirty Years' War, Galileo, new physics |
+| `1650_absolutism.yaml` | 1650–1699 | Louis XIV, Newton, Westphalia |
+| `1700_enlightenment.yaml` | 1700–1749 | Reason, empire, peak Atlantic slave trade |
+| `1750_industrial_prelude.yaml` | 1750–1789 | Steam engine, Seven Years' War, Atlantic revolutions |
+| `1790_revolutions.yaml` | 1790–1814 | Napoleon, Haiti, Congress of Vienna |
+| `1815_railway_age.yaml` | 1815–1849 | Rail, telegraph, revolutions of 1830/1848 |
+| `1850_second_industrial.yaml` | 1850–1899 | Steel, electricity, Darwin, empire |
+| `1900_early_tech.yaml` | 1900–1909 | Aviation, radio, relativity |
+| `1910_war_revolution.yaml` | 1910–1919 | WWI, Russian Revolution, Spanish flu |
+| `1920_mass_media.yaml` | 1920–1929 | Radio, sound cinema, the crash |
+| `1930_depression_war.yaml` | 1930–1939 | Depression, totalitarianism, WWII begins |
+| `1940_atomic_coldwar.yaml` | 1940–1949 | Atomic bomb, Cold War, first computers |
+| `1950_tv_space.yaml` | 1950–1959 | Television, H-bomb, Sputnik |
+| `1960_space_computers.yaml` | 1960–1969 | Moon landing, civil rights, ARPANET |
+| `1970_microprocessor.yaml` | 1970–1979 | Microprocessor, oil shocks, punk |
+| `1980_personal_computer.yaml` | 1980–1989 | PC, TCP/IP, fall of the Wall |
+| `1990_web.yaml` | 1990–1999 | World Wide Web, post-Cold War |
+| `2000_mobile_social.yaml` | 2000–2009 | Smartphones, social media, 9/11 |
+| `2010_cloud_platforms.yaml` | 2010–2019 | Cloud, platforms, Arab Spring, deep learning |
+| `2020_pandemic_ai.yaml` | 2020–2029 | COVID-19, generative AI, remote work |

@@ -1,0 +1,14 @@
+# Cultural template — 2010s
+culture_id: cloud_platforms_2010
+era: "2010–2019"
+label: "2010s — cloud, streaming, platform economy, Arab Spring, COVID's eve"
+temporal_tracking: linear_progress
+cultural_bias: "Everything is a platform: Uber (2009–), Airbnb (2008), streaming replaces ownership (Netflix 2007–, Spotify 2008), and the cloud moves computing off the desk. The Arab Spring (2011) shows social media's political power; smartphones become universal. Deep learning (2012+) begins to work."
+depth_of_knowledge:
+  general: "AWS (2006) defines cloud; CRISPR gene editing (2012); reusable rockets (SpaceX 2015); 3D printing mainstream; VR/AR consumer attempts."
+  esoteric: "Online esoteric communities (Reddit, Discord, YouTube); QAnon (2017) shows networked belief at scale."
+history_anchors:
+  - "2010–2011: Arab Spring; 2014: Russia annexes Crimea; Ukraine war begins"
+  - "2016: Brexit vote; 2018: #MeToo mainstream; 2019: COVID-19 first detected"
+lexicon_terms: [the cloud, streaming, gig economy, algorithm, influencer, deepfake (emerging), crypto]
+anachronisms: [COVID pandemic, generative AI assistants, remote work normalization, LLM]

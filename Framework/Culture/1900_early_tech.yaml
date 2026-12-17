@@ -1,0 +1,14 @@
+# Cultural template — 1900s
+culture_id: early_tech_1900
+era: "1900–1909"
+label: "1900s — aviation, radio, relativity, mass politics"
+temporal_tracking: linear_progress
+cultural_bias: "The future is arriving: Wright brothers fly (1903), Marconi's radio crosses the Atlantic (1901), Einstein's relativity (1905) breaks absolute time. Cities electrify; automobiles are rich toys; empires still seem permanent."
+depth_of_knowledge:
+  general: "Ford Model T (1908) begins mass car ownership; cinema nickelodeons spread; psychoanalysis published (1900)."
+  esoteric: "Theosophy and spiritualism peak; Blavatsky's movement global; Freud's Interpretation of Dreams 1899."
+history_anchors:
+  - "1903: first powered flight; 1905: Russian Revolution of 1905; 1908: Young Turk Revolution"
+  - "1901: Queen Victoria dies; Edwardian era begins"
+lexicon_terms: [wireless, motorcar, aeroplane, suffragette, empire, gramophone, psychoanalysis]
+anachronisms: [world war, tank, television, computer, internet, antibiotics in common use]

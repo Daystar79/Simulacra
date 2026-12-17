@@ -1,0 +1,15 @@
+# Cultural template — Industrial prelude
+culture_id: industrial_prelude_1750
+era: "1750–1789"
+label: "Industrial Prelude — steam, Seven Years' War, revolutions of the Atlantic"
+temporal_tracking: linear_progress
+cultural_bias: "Watt's improved steam engine (1769) begins to matter; the Seven Years' War (1756–63) is the first world war, fought across five continents. Enlightenment ideas become political: American Revolution 1776, French Revolution 1789 — 'liberty, equality, fraternity.'"
+depth_of_knowledge:
+  general: "Adam Smith's Wealth of Nations (1776); Jenner's smallpox vaccine 1796 just ahead; agricultural revolution in Britain."
+  esoteric: "Mesmerism (from 1770s); Enlightenment secret societies; physiocracy."
+history_anchors:
+  - "1756–1763: Seven Years' War — Britain takes Canada and India from France"
+  - "1765–1783: American Revolution; 1776 Declaration of Independence"
+  - "1772–1795: Partitions of Poland; 1789: French Revolution begins"
+lexicon_terms: [steam engine, social contract, ancien régime, physiocrat, sans-culotte, declaration of rights]
+anachronisms: [railway, telegraph, communism, Darwinism, nation-state nationalism]

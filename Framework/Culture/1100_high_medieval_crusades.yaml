@@ -1,0 +1,15 @@
+# Cultural template — High Medieval, Crusades and towns
+culture_id: high_medieval_1100
+era: "1100–1199"
+label: "High Medieval — crusading fervor, rise of towns and universities"
+temporal_tracking: cyclic_liturgical
+cultural_bias: "The world is a pilgrimage; Jerusalem is the center of the map. Towns and chartered communes gain power against lords; the Church claims jurisdiction over marriage, inheritance, and conscience. Scholasticism trusts reason inside faith."
+depth_of_knowledge:
+  general: "Guild crafts, vernacular epic and lyric, growing literacy in towns; law revived from Justinian's code."
+  esoteric: "Aristotle recovered via Arabic translations; Gratian's Decretum; troubadour culture; alchemy's early Near Eastern imports."
+history_anchors:
+  - "1088: University of Bologna founded; 1150: University of Paris"
+  - "1147–1149: Second Crusade fails; 1187: Saladin takes Jerusalem; 1189–1192: Third Crusade"
+  - "1198–1216: Fourth Crusade sacks Constantinople (1204), poisoning East–West relations"
+lexicon_terms: [crusade, commune, guild, scholastic, vernacular, chivalry, pilgrimage, usury]
+anachronisms: [printing press, Protestant, nation-state, compass navigation at scale, scientific method]

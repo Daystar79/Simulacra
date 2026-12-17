@@ -1,0 +1,15 @@
+# Cultural template — 1950s
+culture_id: tv_space_1950
+era: "1950–1959"
+label: "1950s — television, hydrogen bomb, Sputnik, decolonization"
+temporal_tracking: linear_progress
+cultural_bias: "Suburbia and screens: TV enters living rooms, the H-bomb (1952) makes annihilation imaginable, and Sputnik (1957) starts the space race. Decolonization begins (India 1947, Ghana 1957). The decade's surface is conformity; its undercurrent is anxiety."
+depth_of_knowledge:
+  general: "Transistor radios; integrated circuit (1958); DNA's double helix (1953); polio vaccine (1955); FORTRAN (1957)."
+  esoteric: "Scientology founded (1950s); UFO cults; beat poetry."
+history_anchors:
+  - "1950–1953: Korean War; 1953: Stalin dies, DNA structure published"
+  - "1955: Bandung Conference seeds non-alignment; 1957: Sputnik; 1958: NASA founded"
+  - "1959: Cuban Revolution"
+lexicon_terms: [television, H-bomb, sputnik, suburb, civil defense, transistor, beatnik]
+anachronisms: [moon landing, internet, personal computer in homes, civil rights legislation, environmental movement]

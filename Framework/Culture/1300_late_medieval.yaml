@@ -1,0 +1,15 @@
+# Cultural template — Late Medieval before the plague
+culture_id: late_medieval_1300
+era: "1300–1346"
+label: "Late Medieval — little ice age, famine, Hundred Years' War begins"
+temporal_tracking: apocalyptic
+cultural_bias: "The world feels like it is ending: crop failures from the little ice age, the Great Famine of 1315–1322 kills millions, and war between England and France becomes permanent. Dance macabre art turns death into a daily image."
+depth_of_knowledge:
+  general: "Mechanical clocks in towers (from c. 1300); eyeglasses appear late century; cannon and longbows change warfare."
+  esoteric: "Flagellant movements; witchcraft accusations begin to formalize; Dante writes the Commedia (1308–1320)."
+history_anchors:
+  - "1309–1377: Avignon Papacy — the pope rules from France, Christendom splits in 1378"
+  - "1315–1322: Great Famine in Northern Europe"
+  - "1337: Hundred Years' War begins; 1346: Crécy — English longbows devastate French knights"
+lexicon_terms: [famine, famine, chivalry, longbow, Babylonian Captivity (papacy), flagellant, danse macabre]
+anachronisms: [Black Death, printing press, Ottoman Empire, Americas]

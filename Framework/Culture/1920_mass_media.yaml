@@ -1,0 +1,15 @@
+# Cultural template — 1920s
+culture_id: mass_media_1920
+era: "1920–1929"
+label: "1920s — mass media, jazz age, road to the crash"
+temporal_tracking: linear_progress
+cultural_bias: "The modern city: radio brings the world into the parlor, cinema goes to sound (The Jazz Singer 1927), cars and jazz define youth culture. But the 1929 crash ends the party and opens the Depression. Prohibition (US 1920–33) shows the limits of legislating morals."
+depth_of_knowledge:
+  general: "Mass production and advertising; credit buying; cinema stars become global; quantum mechanics developed (1925–27)."
+  esoteric: "Surrealism; séances and spiritualism after the war dead; early ufology."
+history_anchors:
+  - "1920: US women's suffrage (19th Amendment); 1922: Mussolini's March on Rome"
+  - "1925: Scopes trial — evolution vs fundamentalism in US culture"
+  - "1927: Lindbergh's solo Atlantic flight; 1929: Wall Street crash"
+lexicon_terms: [radio, talkie, flapper, speakeasy, bull market, broadcast, modern]
+anachronisms: [television, WWII, welfare state, civil rights movement, computer]

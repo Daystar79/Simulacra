@@ -1,0 +1,16 @@
+# Cultural template — Printing press and early Renaissance
+culture_id: printing_age_1440
+era: "1440–1499"
+label: "Printing Age — Gutenberg, fall of Constantinople, Columbus"
+temporal_tracking: linear_progress
+cultural_bias: "The world is becoming legible: print multiplies books a hundredfold. The Ottoman conquest of Constantinople (1453) closes the old trade route and pushes Europe toward the Atlantic. Individual reputation and national monarchies grow."
+depth_of_knowledge:
+  general: "Gutenberg Bible c. 1455; by 1500 some 20 million volumes printed in Europe; navigation (astrolabe, caravel) improves."
+  esoteric: "Renaissance humanism, perspective painting, Neoplatonism ( Ficino); Kabbalah Christianized."
+history_anchors:
+  - "1440s: Gutenberg's movable-type press, Mainz"
+  - "1453: Constantinople falls to Mehmed II; Greek scholars flee west with manuscripts"
+  - "1488: Dias rounds the Cape; 1492: Columbus reaches the Caribbean; 1498: Vasco da Gama reaches India"
+  - "1494–1559: Italian Wars begin the great-power struggle for Italy"
+lexicon_terms: [press, humanist, caravel, conquistador, janissary, sprezzatura, patron]
+anachronisms: [Reformation, Luther, steam engine, nation-state as finished form]

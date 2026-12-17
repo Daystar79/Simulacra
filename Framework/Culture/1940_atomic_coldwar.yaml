@@ -1,0 +1,14 @@
+# Cultural template — 1940s
+culture_id: atomic_coldwar_1940
+era: "1940–1949"
+label: "1940s — WWII, atomic bomb, Cold War, first computers"
+temporal_tracking: apocalyptic
+cultural_bias: "Total war and the bomb: WWII (1939–1945) ends with Hiroshima and Nagasaki, the Holocaust revealed, and the UN founded. The US and USSR slide into the Cold War; NATO (1949). ENIAC (1945) proves the electronic computer; the transistor (1947) points to the future."
+depth_of_knowledge:
+  general: "Radar, jet aircraft, rockets (V-2), codebreaking (Colossus/Turing); penicillin saves millions; TV begins in US/UK."
+  esoteric: "Roswell (1947) feeds flying-saucer culture; Dianetics/Scientology founded 1950 just ahead."
+history_anchors:
+  - "1945: Yalta and Potsdam; atomic bombs; UN Charter; 1947: India/Pakistan independence, partition"
+  - "1948: Berlin Blockade begins; 1949: NATO, Soviet atomic bomb, NATO founding, China turns communist"
+lexicon_terms: [atom bomb, GI Bill, Iron Curtain, radar, computer, United Nations, Cold War]
+anachronisms: [moon landing, internet, personal computer, smartphone, civil rights act]

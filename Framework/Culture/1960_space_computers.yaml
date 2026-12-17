@@ -1,0 +1,15 @@
+# Cultural template — 1960s
+culture_id: space_computers_1960
+era: "1960–1969"
+label: "1960s — moon landing, civil rights, counterculture, ARPANET"
+temporal_tracking: linear_progress
+cultural_bias: "The world is young and rebellious: civil rights movements, anti-war protests, and the counterculture challenge every authority. The moon landing (1969) proves human reach; ARPANET (1969) links the first computers. The pill (1960) changes everything about sex and family."
+depth_of_knowledge:
+  general: "Mainframes and minicomputers; integrated circuits scale; color TV; lasers (1960); LSD and psychiatry collide."
+  esoteric: "New Age movements; Scientology expands; Eastern religions gain Western followers."
+history_anchors:
+  - "1962: Cuban Missile Crisis; 1963: JFK assassinated; I Have a Dream"
+  - "1964: Civil Rights Act (US); China's first atomic test; 1968: Prague Spring, MLK and RFK assassinated, Tet Offensive"
+  - "1969: moon landing; ARPANET first nodes"
+lexicon_terms: [sit-in, hippie, miniskirt, mainframe, moonshot, protest, liberation]
+anachronisms: [personal computer, internet as public, smartphone, fall of Berlin Wall, AIDS]

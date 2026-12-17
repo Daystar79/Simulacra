@@ -37,6 +37,30 @@ lexicon_terms: [era-appropriate signature vocabulary]
 anachronisms: [terms/concepts that must never appear in the character's speech]
 ```
 
+## Stacking rule (characters whose lifetime spans multiple templates)
+
+A character of age N in setting year Y draws from every template whose era
+overlaps [Y − N, Y]. On conflict, precedence is:
+
+1. **Present-tense fields** (`cultural_bias` core, `temporal_tracking`, present
+   `lexicon_terms`) come from the **latest** template in the stack — you speak the
+   present. Example: a 30-year-old in 2026 speaks 2020s vocabulary, not 1990s.
+2. **Formative fields** come from the template(s) covering roughly ages 0–18:
+   childhood-era `cultural_bias` assumptions, earliest `history_anchors`, and that
+   era's `depth_of_knowledge` as the baseline. These persist as the character's
+   "accent" — what they take for granted because it was true when they were young.
+3. **`history_anchors` accumulate** across the whole stack, tagged with their era,
+   weighted toward the formative years and the most recent block.
+4. **`anachronisms` are per-era, not per-character.** A character knows everything up
+   to the setting year; an older template's anachronism list only bans things that
+   did not exist in the era being *depicted*, not in the character's own knowledge.
+
+Worked example — age 30 in 2026 (lifetime 1996–2026, stack: 1990s, 2000s, 2010s, 2020s):
+present voice and `temporal_tracking` from `2020_pandemic_ai`; formative assumptions
+and childhood anchors from `1990_web`; `history_anchors` from all four, weighted to
+1990s/2000s (formative) and 2020s (recent); `anachronisms` only constrain speech about
+pre-1996 eras.
+
 ## Index
 
 | File | Era | Defining shift |

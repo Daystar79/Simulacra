@@ -1,0 +1,18 @@
+# Religion template — Chinese religious traditions
+religion_id: chinese_traditions
+label: "Chinese traditions (Confucian / Daoist / folk)"
+core_beliefs:
+  - "Tian (Heaven) — impersonal moral order; the Mandate of Heaven legitimizes rulers (and revokes it from tyrants)"
+  - "Confucianism: rites (li), filial piety, ren (humaneness), the junzi (exemplary person); education and moral example govern society"
+  - "Daoism: the Dao (the Way) underlies and flows through all things; wu wei (non-forcing action); immortality and the pantheon of gods, immortals, and the Jade Emperor in folk religion"
+  - "Buddhism entered China from the 1st century CE and merged with native practice"
+practices:
+  - "Ancestor worship: home altars, Qingming grave-sweeping, offerings of food and paper goods"
+  - "Temple festivals (matsuri-like processions), divination (I Ching, fengshui), qigong and tai chi"
+  - "Confucian rites at state and family level; civil examination system (from  Sui/Tang onward) shaped the elite"
+temporal_tracking: cyclic
+cultural_bias: "Harmony between Heaven, Earth, and humanity: society is a family writ large; proper rites maintain cosmic and social order. Religion is practice more than creed — the three teachings (Confucianism, Daoism, Buddhism) are complementary."
+depth_of_knowledge:
+  esoteric: "Daoist alchemy (neidan), talismans and liturgy; geomancy; Chinese astrology; spirit-medium shamanism (wu)."
+lexicon_terms: [Tian, li (rites), ren, Dao, wu wei, ancestor, Mandate of Heaven, fengshui, Jade Emperor, junzi]
+anachronisms: [monotheism, Protestantism, printing press (pre-Song), science as worldview, communism as state ideology (pre-1949)]

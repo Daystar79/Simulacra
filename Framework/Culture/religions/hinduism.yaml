@@ -1,0 +1,19 @@
+# Religion template — Hinduism
+religion_id: hinduism
+label: "Hinduism"
+core_beliefs:
+  - "One ultimate reality (Brahman) expressed through many gods and goddesses; the soul (atman) is eternal"
+  - "Karma (action and consequence), samsara (rebirth), moksha (liberation) — the cycle's end"
+  - "Dharma: cosmic and social order; each person's duty according to stage of life and role"
+  - "The Vedas are the oldest sacred texts; later texts (Upanishads, Puranas, Bhagavad Gita) shape devotion (bhakti)"
+practices:
+  - "Daily puja (worship) at home shrine: offerings,arti, prayer; temple worship (darshan)"
+  - "Festivals: Diwali, Holi, Navaratri; pilgrimage (tirthayatra) to sacred sites; samskaras (life-cycle rites)"
+  - "Ahimsa (non-harm) central; vegetarianism common; caste (varna/jati) shapes social life historically"
+  - "Yoga and meditation; guru-disciple relationship; the four paths: knowledge, devotion, work, meditation"
+temporal_tracking: cyclic
+cultural_bias: "The world is a vast, meaningful cycle, not a single linear story: time moves in yugas, and the sacred is present in image, sound, and place. Duty, family, and ritual order give life its shape."
+depth_of_knowledge:
+  esoteric: "Vedanta philosophy (Shankara); Tantra; Jyotish (astrology); Ayurveda; bhakti movements (Chaitanya etc.)."
+lexicon_terms: [dharma, karma, moksha, puja, guru, Vedas, Gita, Diwali, ahimsa, samsara, Brahman, murti]
+anachronisms: [Hindu nationalism as mass politics (20th century), Western monotheism as default frame, printing press (pre-19th century India)]

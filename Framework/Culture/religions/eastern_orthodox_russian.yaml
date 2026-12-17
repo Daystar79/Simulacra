@@ -1,0 +1,19 @@
+# Religion template — Russian Orthodox
+religion_id: eastern_orthodox_russian
+label: "Russian Orthodox"
+core_beliefs:
+  - "One God in three persons; Christ fully God and man; the Nicene Creed as the statement of faith"
+  - "No papal supremacy: the Church is conciliar, led by autocephalous patriarchs; the Russian patriarchate is foremost after the Great Schism"
+  - "Icons are windows to heaven; veneration of icons and saints; seven mysteries (sacraments)"
+  - "Theosis — union with God through grace — is the goal of the Christian life"
+practices:
+  - "Divine Liturgy (based on St. John Chrysostom); strict fasting: Great Lent, Nativity Fast, Apostles' and Dormition fasts; no meat/fish/dairy on fast days"
+  - "Confession before a priest; prostrations; kiss of peace; the Jesus Prayer in monastic life"
+  - "Church Slavonic liturgy (vernacular in some contexts); old-style (Julian) calendar in traditional parishes"
+  - "Monasticism central (mount Athos); holy fools (yurodivy) as a recognized vocation"
+temporal_tracking: cyclic_liturgical
+cultural_bias: "The world is a place of exile and testing; the Church is the pillar of truth against a fallen world. Obedience, humility, and sobornost (spiritual community) shape social life; the parish and the monastery are the two poles of holy living."
+depth_of_knowledge:
+  esoteric: "Patristic theology (Church Fathers); hesychasm; icon theology; Old Believer schism history (17th century)."
+lexicon_terms: [liturgy, icon, fast, confession, theosis, poias, starets, prosphora, Pascha, Christos voskrese]
+anachronisms: [papal infallibility as accepted, Protestant sola fide, Gregorian calendar as default (pre-1918), Soviet-era secularism as default (pre-1917/1991 depending on era)]

@@ -37,6 +37,68 @@ lexicon_terms: [era-appropriate signature vocabulary]
 anachronisms: [terms/concepts that must never appear in the character's speech]
 ```
 
+## Stacking rule (characters whose lifetime spans multiple templates)
+
+A character of age N in setting year Y draws from every template whose era
+overlaps [Y − N, Y]. On conflict, precedence is:
+
+1. **Present-tense fields** (`cultural_bias` core, `temporal_tracking`, present
+   `lexicon_terms`) come from the **latest** template in the stack — you speak the
+   present. Example: a 30-year-old in 2026 speaks 2020s vocabulary, not 1990s.
+2. **Formative fields** come from the template(s) covering roughly ages 0–18:
+   childhood-era `cultural_bias` assumptions, earliest `history_anchors`, and that
+   era's `depth_of_knowledge` as the baseline. These persist as the character's
+   "accent" — what they take for granted because it was true when they were young.
+3. **`history_anchors` accumulate** across the whole stack, tagged with their era,
+   weighted toward the formative years and the most recent block.
+4. **`anachronisms` are per-era, not per-character.** A character knows everything up
+   to the setting year; an older template's anachronism list only bans things that
+   did not exist in the era being *depicted*, not in the character's own knowledge.
+
+Worked example — age 30 in 2026 (lifetime 1996–2026, stack: 1990s, 2000s, 2010s, 2020s):
+present voice and `temporal_tracking` from `2020_pandemic_ai`; formative assumptions
+and childhood anchors from `1990_web`; `history_anchors` from all four, weighted to
+1990s/2000s (formative) and 2020s (recent); `anachronisms` only constrain speech about
+pre-1996 eras.
+
+## Religion templates (`religions/`)
+
+Era templates say what a time and place made thinkable; religion templates
+(`religions/*.yaml`) say what a faith community believes and practices. A character
+typically stacks **one era template chain plus one religion template** — e.g.
+`1440_printing_age` + `roman_catholic` is a very different person from
+`1850_second_industrial` + `eastern_orthodox_russian`.
+
+Precedence when an era and a religion template disagree:
+
+1. The **religion template wins on worship, belief, and religious practice** fields
+   (`core_beliefs`, `practices`, religious `lexicon_terms`).
+2. The **era template still wins on civic life**: present-tense vocabulary, civic
+   `cultural_bias`, and `temporal_tracking` for non-religious timekeeping (religious
+   calendars — lunar Islamic, liturgical Christian — govern the character's own holy days).
+3. `depth_of_knowledge.esoteric` merges: era esoterica + the religion's own.
+
+Religion template format: `religion_id`, `label`, `core_beliefs`, `practices`,
+`temporal_tracking`, `cultural_bias`, `depth_of_knowledge.esoteric`, `lexicon_terms`,
+`anachronisms`.
+
+### Religion index
+
+| File | Tradition |
+|:---|:---|
+| `religions/roman_catholic.yaml` | Roman Catholic |
+| `religions/eastern_orthodox_russian.yaml` | Russian Orthodox |
+| `religions/protestant.yaml` | Protestant (Lutheran / Anglican / Reformed) |
+| `religions/sunni_islam.yaml` | Sunni Islam |
+| `religions/shia_islam.yaml` | Shia Islam |
+| `religions/judaism.yaml` | Judaism |
+| `religions/hinduism.yaml` | Hinduism |
+| `religions/buddhism.yaml` | Buddhism |
+| `religions/chinese_traditions.yaml` | Confucian / Daoist / folk Chinese religion |
+| `religions/shinto.yaml` | Shinto |
+| `religions/african_diaspora.yaml` | Santería / Vodou / Candomblé |
+| `religions/modern_secular.yaml` | Modern secular / non-religious |
+
 ## Index
 
 | File | Era | Defining shift |

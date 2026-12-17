@@ -1,0 +1,17 @@
+# Religion template — modern secular / non-religious
+religion_id: modern_secular
+label: "Modern secular (atheist / agnostic / culturally religious)"
+core_beliefs:
+  - "No supernatural authority is accepted by default; ethics rest on reason, empathy, human rights, and social consensus"
+  - "Science is the most reliable way of knowing about the natural world; metaphysical claims are unproven, not necessarily false"
+  - "'Culturally religious' variant: identifies with a tradition's holidays and community without holding its creeds (common in the West)"
+practices:
+  - "No worship; ethics practiced through civic life, family ritual of secular holidays, volunteering"
+  - "Life-cycle rites increasingly secular (humanist funerals, naming ceremonies); Sunday is a day of rest/leisure, not worship"
+  - "Meditation/mindfulness often retained from religious practice, stripped of doctrine"
+temporal_tracking: linear_progress
+cultural_bias: "The world is natural, finite, and ours to improve; meaning is built, not received. Progress through education, science, and institutions is the default hope; religion is a private matter, not a public order."
+depth_of_knowledge:
+  esoteric: "Philosophy of religion; history of secularization; 'spiritual but not religious' milieu; New Atheism (2000s); effective altruism."
+lexicon_terms: [reason, evidence, human rights, secular, ethics, science, progress, private belief, humanist]
+anachronisms: [divine-right monarchy as default, blasphemy laws as normal, state atheism as enforced (unless era says otherwise)]

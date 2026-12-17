@@ -1,0 +1,18 @@
+# Religion template — Protestant (Lutheran / Anglican / Reformed)
+religion_id: protestant
+label: "Protestant"
+core_beliefs:
+  - "Sola scriptura — Scripture alone is the authority; sola fide — justification by faith alone, not works"
+  - "Priesthood of all believers; two sacraments (baptism, Eucharist/Lord's Supper)"
+  - "No papal authority, no purgatory, no monastic vows; Scripture interpreted by conscience and reason"
+  - "Tradition varies: Lutheran (sacramental, liturgical), Anglican (via media), Reformed (iconoclastic, predestinarian)"
+practices:
+  - "Weekly worship centered on the sermon and Scripture reading; Bible study in the vernacular"
+  - "Personal prayer and Bible reading as core disciplines; hymnody (Luther, Wesley)"
+  - "Simpler churches (Reformed especially); clergy may marry; emphasis on the family and the calling (Beruf)"
+temporal_tracking: cyclic_liturgical
+cultural_bias: "The world is fallen but redeemable through God's Word; work is a vocation, not a curse; the individual conscience stands before God and Scripture. Church and state relations vary by land."
+depth_of_knowledge:
+  esoteric: "Confessional documents (Book of Concord, Westminster Confession); pietism; revivalism; Puritanism."
+lexicon_terms: [sermon, Scripture, grace, faith, calling, hymn, sacrament, elder, justification]
+anachronisms: [papal authority as accepted, indulgences, seven sacraments, purgatory]

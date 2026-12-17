@@ -1,0 +1,18 @@
+# Religion template — African diaspora religions
+religion_id: african_diaspora
+label: "African diaspora religions (Santería / Vodou / Candomblé)"
+core_beliefs:
+  - "One supreme God (Bondye/Olorun) with a pantheon of spirits (orishas, loa, nkisi) who mediate between God and humans"
+  - "Syncretized with Catholicism under slavery: orishas/loa paired with saints (e.g., Changó–St Barbara; Ogún–St Peter)"
+  - "Spirits are served, fed, and consulted; possession/trance is a recognized mode of divine presence"
+  - "Traditions: Santería (Cuba, Lucumí), Haitian Vodou, Brazilian Candomblé, Trinidad Orisha"
+practices:
+  - "Drumming, song, and dance as sacred technologies; divination (diloggún shells, opele chain)"
+  - "Initiation (kariocha / making the saint; kanzo in Vodou) binds the devotee to their head orisha/loa"
+  - "Offerings of food, animals, candles; annual festival days for each spirit; ancestor veneration (egungun)"
+temporal_tracking: cyclic_liturgical
+cultural_bias: "The visible and invisible worlds interpenetrate: the spirits are real, present, and responsive. Community ritual — not private belief — is the heart of the religion; secrecy protects sacred knowledge (achade)."
+depth_of_knowledge:
+  esoteric: "Ifá divination system (Yoruba); patakis (sacred stories); herbal healing (yerbería); ritual craft of veves and điểm."
+lexicon_terms: [orisha, loa, priest (santero/babalawo/houngan), divination, offering, festival (tambor), possessed, axé]
+anachronisms: [Protestant evangelical framing as default, secularism as default worldview, Western monotheism as self-evident]

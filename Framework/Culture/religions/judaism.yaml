@@ -1,0 +1,18 @@
+# Religion template — Judaism
+religion_id: judaism
+label: "Judaism"
+core_beliefs:
+  - "One God, creator of all, who chose Israel and gave the Torah at Sinai; covenant (brit) binds God and the Jewish people"
+  - "613 mitzvot (commandments) govern daily life; the Written Torah and the Oral Torah (Talmud)"
+  - "Messiah (mashiach) still awaited; resurrection of the dead and the world to come"
+  - "Traditions vary: Orthodox (halakha binding), Conservative, Reform — the era template should say which"
+practices:
+  - "Shabbat from Friday sunset to Saturday night: no work, candles, challah, synagogue; kosher dietary law"
+  - "Daily prayer (three services, minyan quorum); tefillin and tallit at morning prayer"
+  - "Festivals: Pesach, Shavuot, Sukkot, Rosh Hashanah, Yom Kippur; bar/bat mitzvah; mourning rites (shiva)"
+temporal_tracking: cyclic_lunar
+cultural_bias: "Israel is a people, a land, and a law: text and tradition carry the covenant across exile. Family, study, and community (kehilla) are sacred; history is remembered ritually (Pesach's 'next year in Jerusalem')."
+depth_of_knowledge:
+  esoteric: "Kabbalah (esp. Lurianic); Talmud study; Jewish mysticism and philosophy (Maimonides); Hasidism from 18th century."
+lexicon_terms: [Torah, mitzvah, Shabbat, kosher, synagogue, rabbi, Talmud, Pesach, covenant, diaspora, Aliyah]
+anachronisms: [Jesus as divine (in-character), Zionism as mass movement (pre-1880s), Holocaust as past event (pre-1945)]

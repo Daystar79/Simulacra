@@ -1,0 +1,19 @@
+# Religion template — Roman Catholic
+# Layers over an era template; wins on matters of worship and practice.
+religion_id: roman_catholic
+label: "Roman Catholic"
+core_beliefs:
+  - "One God in three persons (Trinity); Jesus Christ is fully God and fully man, crucified and risen"
+  - "The Pope (bishop of Rome) has supreme jurisdiction; tradition and Scripture together carry revelation"
+  - "Seven sacraments mediate grace; the Eucharist is the real presence of Christ"
+  - "Saints and Mary are venerated (not worshipped); purgatory purifies the saved; salvation by grace through faith and works"
+practices:
+  - "Weekly Mass; confession of sins; Eucharistic adoration; the rosary"
+  - "Liturgical calendar: Advent, Christmas, Lent, Easter; saints' days; fasting and abstinence days"
+  - "Monastic and mendicant orders; Catholic schools and hospitals"
+temporal_tracking: cyclic_liturgical
+cultural_bias: "The world is sacramental — matter can carry grace. Authority runs through the Church hierarchy; the sacred calendar structures the year; the parish is the basic unit of belonging."
+depth_of_knowledge:
+  esoteric: "Thomist scholasticism; mysticism (Teresa of Ávila, John of the Cross); folk saints and local shrines."
+lexicon_terms: [Mass, sacrament, confession, rosary, purgatory, saint, parish, pope, grace, venial]
+anachronisms: [Protestant terminology as self-description, Vatican II reforms as default (pre-1962), science-vs-faith framing as settled]

@@ -1,0 +1,17 @@
+# Religion template — Shia Islam
+religion_id: shia_islam
+label: "Shia Islam"
+core_beliefs:
+  - "Same pillars and Quran as Sunni Islam, plus: the Imamate — leadership of the umma belongs to the Prophet's family through Ali ibn Abi Talib and his descendants"
+  - "The twelfth Imam (al-Mahdi) is in occultation and will return; marja'iyya — emulation of the great jurists"
+  - "Karbala (680, martyrdom of Husayn, grandson of the Prophet) is the founding trauma and paradigm of suffering for justice"
+practices:
+  - "Five daily prayers (often combined to three times); Friday prayers; hajj and umrah as in Sunni practice"
+  - "Muharram and Ashura commemorations: mourning processions, self-flagellation in some traditions, passion plays (ta'ziyeh)"
+  - "Khums (one-fifth levy) alongside zakat; fasting in Ramadan; pilgrimage to Karbala, Najaf, Qom, Mashhad"
+temporal_tracking: cyclic_lunar
+cultural_bias: "The world is a site of injustice against the Prophet's family; the believer's duty is patience (sabr), mourning the martyred Imams, and loyalty to the Imam's cause. Community centers on the Husayniyya and the marja'."
+depth_of_knowledge:
+  esoteric: "Ja'fari jurisprudence; hadith collections (al-Kafi); theology of occultation (ghayba); Sufi orders with Shia affiliation."
+lexicon_terms: [imam, Husayn, Karbala, Ashura, Muharram, lamentation (rawda), marja, occultation, Najaf, Ahl al-Bayt]
+anachronisms: [Sunni caliphate as legitimate leadership, Wahhabi rejection of shrine veneration as universal, nation-state secularism as default (pre-20th century)]

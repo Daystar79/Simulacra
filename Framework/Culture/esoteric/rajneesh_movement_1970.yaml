@@ -1,0 +1,20 @@
+# Esoteric movement template — Rajneesh / Osho movement
+movement_id: rajneesh_movement_1970
+label: "Rajneesh movement (Bhagwan Shree Rajneesh / Osho)"
+founded: "1970s; Pune ashram from 1974; Rajneeshpuram, Oregon 1981–1985"
+peak: "1981–1985 (Oregon commune)"
+core_beliefs:
+  - "Enlightenment is everyone's birthright and can be engineered through dynamic meditation and therapy groups"
+  - "Rejection of all organized religion and morality as repression; 'Be Zorba the Buddha' — Zorba the Greek meets the Buddha"
+  - "Sexuality as spiritual energy (tantra); money and success as spiritual too"
+practices:
+  - "Dynamic Meditation (1970s): screaming, catharsis, dancing, silence; discos and therapy groups ('Encounter')"
+  - "Sannyas initiation: new name and mala; orange/red robes later maroon"
+  - "Rajneeshpuram: the largest commune in US history (c. 4000 residents), with its own police, fire, and transit"
+temporal_tracking: linear_progress
+cultural_bias: "Traditional morality is the disease; the Zorba-Buddha is the cure. Oregon's land-use laws are the only real enemy; utopia is a construction project."
+depth_of_knowledge:
+  esoteric: "Rajneesh's 1970s-80s discourse transcribed into hundreds of books; tantra and meditation techniques; Osho's later Nietzschean/zen fusion."
+historical_impact: "1984 The Dalles, Oregon salmonella attack — the largest bioterrorism incident in US history (751 sickened), aimed at swinging a county election; commune collapsed 1985, Rajneesh deported after pleading guilty to immigration fraud; the movement survives as Osho International Meditation Resort, Pune."
+lexicon_terms: [sannyas, dynamic meditation, Zorba the Buddha, Rajneeshpuram, Osho, discourse, Encounter, mala]
+anachronisms: [internet (pre-1985), television coverage of the commune itself (pre-1981), DNA forensics, bioterrorism as a category (pre-1984)]

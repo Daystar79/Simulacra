@@ -1,0 +1,19 @@
+# Esoteric movement template — Church of Satan
+movement_id: church_of_satan_1966
+label: "Church of Satan (Anton LaVey)"
+founded: "April 30, 1966, San Francisco (Black House)"
+peak: "1966–1975 original; 1980s Satanic panic; revived 1997+"
+core_beliefs:
+  - "Atheistic Satanism: Satan as symbol of indulgence, pride, and individualism, not a deity to worship"
+  - "Nine Satanic Statements (1966): indulgence not abstinence; Satan as the best friend the church has; vengeance over forgiveness"
+  - "Magic as psychodrama: rituals (compassion, destruction, lust) for emotional release, not supernatural effect"
+practices:
+  - "Black House gatherings; LaVey as high priest; the Satanic Bible (1969) as scripture"
+  - "Ritual chamber; membership ranks; celebrity and media spectacle (Rosemary's Baby 1968 technical advisor role)"
+temporal_tracking: linear_progress
+cultural_bias: "Christianity inverted is the honest religion: the material world is all there is, and the strong deserve to enjoy it. Ritual is theater that works on the psyche."
+depth_of_knowledge:
+  esoteric: "Satanic Bible rituals; lesser/greater magic theory; LaVey's writings and interviews."
+historical_impact: "Defined pop-culture Satanism; fueled the 1980s 'Satanic panic' (ritual abuse scare, McMartin trial) and the counter-movement of cult-awareness; LaVey's image (bald, cape) became the template for Satanic representation in media; Church of Satan continues (split with Temple of Set, 2001)."
+lexicon_terms: [Satan, Black House, high priest, Satanic Bible, ritual, indulgence, lesser magic, greater magic, altar]
+anachronisms: [internet, social media, DNA, forensic psychology debunking ritual abuse]

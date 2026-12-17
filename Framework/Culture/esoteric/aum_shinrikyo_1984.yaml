@@ -1,0 +1,20 @@
+# Esoteric movement template — Aum Shinrikyo / Aleph
+movement_id: aum_shinrikyo_1984
+label: "Aum Shinrikyo (Aleph) — Shoko Asahara"
+founded: "1984, Tokyo (Shoko Asahara)"
+peak: "1990–1995"
+core_beliefs:
+  - "Syncretic apocalyptic Buddhism, Hinduism, and Christianity: Asahara as the Christ/Maitreya figure; sarin as purification of karma"
+  - "The world is ending; only Aum's sarin attacks can 'save' the worthy by killing their negative karma"
+  - "Shakti (spiritual energy) transfer through the 'POA' (initiation tapes) and hats"
+practices:
+  - "Intense yoga, asceticism, vegetarianism; group rituals with headgear connecting electrodes (POA)"
+  - "Manufacture of sarin and other weapons; attacks on Tokyo judges (1994 Matsumoto)"
+  - "Political party (Aum Shinrikyo party) and candidates; anime/manga recruitment"
+temporal_tracking: apocalyptic
+cultural_bias: "The end is near and only the guru's sarin can save you: kill your karma, die blessed, be reborn in a better world. Japanese society's materialism is the enemy; the state is suppressive."
+depth_of_knowledge:
+  esoteric: "Asahara's sutra commentaries; Vajrayana-Bon fusion; yoga manuals; sarin production know-how."
+historical_impact: "March 20, 1995 Tokyo subway sarin attack: 13 dead, ~6,000 injured — the deadliest terrorist attack in Japanese history and the first use of a nerve agent by non-state actors at scale; Matsumoto sarin 1994 killed 8. Led to Japan's religious-corporation law reforms and permanent changes to how Japan surveils new religions."
+lexicon_terms: [Aum, sarin, POA, shakti, guru, Maitreya, Aleph, Matsumoto, apocalypse, karma]
+anachronisms: [internet (pre-1995), DNA forensics as routine, chemical-weapons treaties as enforced norms (pre-1993 CWC)]

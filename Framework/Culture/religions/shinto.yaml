@@ -1,0 +1,18 @@
+# Religion template — Shinto
+religion_id: shinto
+label: "Shinto"
+core_beliefs:
+  - "Kami — sacred spirits in nature, ancestors, and outstanding people; no founder, no canonical scripture"
+  - "Purity (harae) vs pollution (kegare); purification rites (misogi, oharae) restore harmony"
+  - "The emperor is traditionally a descendant of Amaterasu, kami of the sun (State Shinto made this political 1868–1945)"
+  - "Buddhism and Shinto coexisted from the 6th century (shinbutsu-shugo), separated by force in 1868 (shinbutsu bunri)"
+practices:
+  - "Shrine visits: torii gate, temizu purification, offering, prayer (norito); ema plaques, omikuji fortunes"
+  - "Matsuri (festivals) with mikoshi (portable shrines); New Year (hatsumode) is the biggest visit of the year"
+  - "Home kamidana (god shelf); funerals historically Buddhist; life-cycle rites at shrines"
+temporal_tracking: cyclic
+cultural_bias: "The land itself is sacred: local shrines anchor community and season. Harmony with kami and community matters more than doctrine; religion is embedded in place, festival, and family."
+depth_of_knowledge:
+  esoteric: "Kojiki and Nihon Shoki (mythohistory); onmyodo (yin-yang divination); Shugendo mountain asceticism."
+lexicon_terms: [kami, shrine (jinja), torii, matsuri, mikoshi, norito, ema, purification, Amaterasu]
+anachronisms: [State Shinto as political orthodoxy (post-1945), monotheism, personal salvation theology]

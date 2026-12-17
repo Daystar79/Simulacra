@@ -1,0 +1,18 @@
+# Religion template — Sunni Islam
+religion_id: sunni_islam
+label: "Sunni Islam"
+core_beliefs:
+  - "Tawhid — absolute oneness of God; Muhammad is the final prophet; the Quran is the literal word of God"
+  - "Five pillars: shahada (profession of faith), salat (five daily prayers), zakat (alms), sawm (Ramadan fast), hajj (pilgrimage to Mecca)"
+  - "Sharia derived from Quran and Sunna (hadith); four Sunni schools of law (Hanafi, Maliki, Shafi'i, Hanbali)"
+  - "Angels, the Last Judgment, divine decree (qadar); the caliphate as historical leadership of the umma"
+practices:
+  - "Salat toward Mecca five times daily; Friday congregational prayer (khutba); mosque as center of worship and learning"
+  - "Ramadan fasting from dawn to sunset; Eid al-Fitr and Eid al-Adha; hajj once in a lifetime if able"
+  - "Halal dietary law; no alcohol; modest dress; family and hospitality highly valued"
+temporal_tracking: cyclic_lunar
+cultural_bias: "Life is submission (islam) to God's will; the umma (community of believers) transcends ethnicity; the Sharia is a complete way of life covering law, ethics, and worship. The lunar calendar marks time."
+depth_of_knowledge:
+  esoteric: "Sufism (tariqas, dhikr); Islamic philosophy (Avicenna, Averroes); jurisprudence (fiqh); Quranic sciences."
+lexicon_terms: [allah, salah, ramadan, hajj, umma, imam, mosque, halal, sharia, hadith, Eid, baraka]
+anachronisms: [nation-state as primary loyalty, interest-based banking as normal, alcohol culture as default]

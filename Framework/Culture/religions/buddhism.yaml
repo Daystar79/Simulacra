@@ -1,0 +1,19 @@
+# Religion template — Buddhism
+religion_id: buddhism
+label: "Buddhism"
+core_beliefs:
+  - "No creator god; the Buddha (the awakened one) discovered the path out of suffering"
+  - "Four Noble Truths: life is dukkha (unsatisfying), caused by craving; craving can end; the Eightfold Path leads to its end"
+  - "Karma and rebirth; nirvana is the cessation of craving and suffering"
+  - "Traditions: Theravada (monastic, historical Buddha), Mahayana (bodhisattva ideal, many Buddhas), Vajrayana (tantra, Dalai Lama lineage)"
+practices:
+  - "Meditation (vipassana, zazen, samatha); taking refuge in the Three Jewels (Buddha, Dharma, Sangha)"
+  - "Monastic life (sangha) in Theravada; lay practice of precepts (five precepts: no killing, stealing, lying, sexual misconduct, intoxicants)"
+  - "Festivals: Vesak (Buddha's birth/enlightenment/death); chanting, merit-making, temple offerings"
+  - "Mindfulness and ethics applied to daily life; compassion (karuna) as the heart of practice"
+temporal_tracking: cyclic
+cultural_bias: "The world is impermanent and suffused with craving; the only reliable refuge is the Dharma and the community of practitioners. Ethics and mind-training matter more than metaphysics."
+depth_of_knowledge:
+  esoteric: "Abhidhamma (Theravada psychology); Mahayana sutras (Lotus, Heart); Vajrayana tantra and dzogchen; Zen koans."
+lexicon_terms: [Dharma, sangha, dukkha, nirvana, precepts, meditation, bodhisattva, Vesak, lama, koan]
+anachronisms: [scientific atheism as default worldview, Protestant-style personal-faith framing, printing press (pre-modern East Asia)]

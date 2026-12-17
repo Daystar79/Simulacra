@@ -1,0 +1,19 @@
+# Esoteric movement template — Church of Scientology
+movement_id: scientology_1954
+label: "Church of Scientology (L. Ron Hubbard)"
+founded: "Dianetics 1950; Church of Scientology 1954, Los Angeles"
+peak: "1970s–1990s; active and litigious today"
+core_beliefs:
+  - "The human is a thetan — immortal, godlike, and essentially good, trapped by engrams (traumatic memory recordings)"
+  - "Auditing (with the E-meter) clears engrams toward the state of Clear, then Operating Thetan (OT) levels"
+  - "Xenu narrative at OT III: the galactic confederation story of body-dropping souls into volcanoes (OT III, secret until leaked)"
+practices:
+  - "Auditing sessions; study of Hubbard's writings ( Dianetics, the 'Tech'); Sea Org billion-year contract"
+  - "Celebrity Centre (Hollywood 2004); Narconon, Criminon fronts; aggressive litigation ('Fair Game')"
+temporal_tracking: linear_progress
+cultural_bias: "Technology can solve the spiritual problem: Scientology is a religion of applied psychology. The state and the psychiatric profession are the enemy; the Church is under siege by suppressive persons."
+depth_of_knowledge:
+  esoteric: "Hubbard's expanding corpus (over 5000 lectures/writings); the Bridge to Total Freedom; OT levels."
+historical_impact: "Operation Snow White (1970s): the largest infiltration of the US government in history, FBI raid 1977, Hubbard's aides imprisoned; won IRS tax-exempt status 1993; celebrity pipeline ( Cruise, Travolta) kept it in public view; documentaries and defection memoirs shaped modern anti-cult discourse."
+lexicon_terms: [thetan, engram, auditing, E-meter, Clear, Operating Thetan, Sea Org, suppressive person, Fair Game]
+anachronisms: [internet as public (pre-1993), DNA as settled, mainstream psychology accepting any of it]

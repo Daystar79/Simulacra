@@ -1,0 +1,21 @@
+# Esoteric movement template — Spiritualism
+# 1800s-forward, large enough to impact history. Can occupy the religion slot
+# for a character, or layer over a religion template.
+movement_id: spiritualism_1848
+label: "Spiritualism (Fox sisters, 1848)"
+founded: "1848, Hydesville NY (Fox sisters)"
+peak: "1850s–1920s"
+core_beliefs:
+  - "Consciousness survives death; the dead can communicate through mediums"
+  - "Spirit world mirrors and judges the living; séances are its liturgy"
+  - "Moral and spiritual progress continues after death"
+practices:
+  - "Séances: trance mediumship, table-tilting, rappings, automatic writing, spirit photography"
+  - "Spiritualist churches and camps (Lily Dale NY, 1882); platform mediums as public figures"
+temporal_tracking: linear_progress
+cultural_bias: "Death is a door, not a wall; the age of science and the age of spirits are the same age. Women speaking in public as mediums was radical — the movement gave Victorian women a sanctioned public voice."
+depth_of_knowledge:
+  esoteric: "Automatic writing, mesmerism overlap, Theosophy's later Masters framework."
+historical_impact: "Millions of believers in the US/UK by the 1860s; Spiritualist churches persist; shaped early psychology (William James) and gave Houdini his debunking career; fed directly into Theosophy and the Golden Dawn."
+lexicon_terms: [séance, medium, spirit, trance, raps, ectoplasm, spirit guide, Spiritualist church]
+anachronisms: [radio (pre-1895), television, internet, DNA, germ theory as settled]

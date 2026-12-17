@@ -1,0 +1,20 @@
+# Esoteric movement template — People's Temple / Jonestown
+movement_id: peoples_temple_1955
+label: "People's Temple (Jim Jones)"
+founded: "1955, Indianapolis (Jim Jones)"
+peak: "1970s; Jonestown, Guyana, to 1978"
+core_beliefs:
+  - "Christian-socialist fusion: Jesus as a communist revolutionary; Jones as a reincarnated Buddha/Lenin figure"
+  - "Racial integration and utopian community as the gospel; apocalypticism — nuclear holocaust imminent"
+  - "Absolute loyalty to 'Father'; criticism is treason against the community"
+practices:
+  - " Marathon 'catharsis' sessions with public humiliation; loyalty tests; armed guards (the Red Brigade)"
+  - "Relocation to Jonestown, Guyana (1974–78): communal living under armed surveillance"
+  - "'White Night' drills: rehearsed mass suicide; 'revolutionary suicide' rhetoric"
+temporal_tracking: apocalyptic
+cultural_bias: "The world is a racist, capitalist death machine; the Temple is the only ark. Family is the enemy of the collective; children belong to the community."
+depth_of_knowledge:
+  esoteric: "Jones's syncretic theology (apostolic socialism, faith healing theater, drug use in rituals)."
+historical_impact: "November 18, 1978: 918 dead in Jonestown — the largest mass death in cult history and a defining event in the modern understanding of cult danger; changed FBI/legal approaches to new religious movements and led to the 'cult' discourse of the 1980s."
+lexicon_terms: [Father, Jonestown, White Night, revolutionary suicide, Red Brigade, People's Temple, socialism]
+anachronisms: [internet, television coverage of Jonestown itself (pre-1978), DNA]

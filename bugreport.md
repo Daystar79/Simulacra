@@ -438,3 +438,9 @@ Regression-tested in `tests/test_reading.py`: passages arrive in order
 with the file's own words, the bookmark moves on resolve and not
 before, a finished book stops, and no passage appears without a reading
 activity. Full suite passes (216+ tests, 1 expected skip).
+
+## BUG-7: Touch was perceived without a localized bodily response
+
+A structured touch at intensity 6 reached the sensory packet but left its site unrepresented in the somatic map. At intensity 60, the older scalar could trigger sensations at unrelated sites. The physical input also carried no contribution to the oxytocin response.
+
+Golem now maps noticeable structured touch to the supplied site and treats the legacy scalar as unlocalized skin contact. Gentle contact from a trusted person under low threat can produce local warmth and easing, a small onset pulse, and an oxytocin target increase when sustained. Character calibration and relationship scores stay as authored or learned. Regression tests cover the original magnitudes, unrelated contact, and same-turn reporting through the host loop.

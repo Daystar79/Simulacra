@@ -25,6 +25,7 @@ class TickContext:
         "hunger_rate", "accumulated_hunger", "food_intake", "hunger_level", "hunger",
         "exposure_history", "exposure_state", "exposure_feels", "exposure_load",
         "sensory_source", "sensory_history", "sensory_perception", "sensory_cues", "sensory_memory_cues", "flavor",
+        "touch_comfort",
         "thermal_delta", "thermal_target", "thermal_remaining", "previous_temperature",
         "body_temperature_level", "body_temperature",
         "response_time_ms", "time_pressure", "profile", "adrenergic_gain",

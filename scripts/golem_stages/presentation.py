@@ -62,7 +62,7 @@ def stage_presentation(t):
         ("head", "ache", t.headache),
         ("pelvic_floor", "involuntary contractions", clamp(85 * t.peak_pulse)),
         *thermal_sensations(t.body_temperature),
-        *tactile_sensations(t.tactile_contact),
+        *tactile_sensations(t.sensory_perception.get("touch"), t.tactile_contact, t.touch_comfort),
         *arousal_sensations(t.arousal, t.sexual_arousal, t.state.get("arousal_regions", ())),
     ), t.stimulus_warnings)
     t.somatic_cues, t.zones = body_cues(
@@ -77,6 +77,8 @@ def stage_presentation(t):
     for sense, perception in t.sensory_perception.items():
         names = perception.get("cues") or ([perception["quality"]] if "quality" in perception else [])
         detail = f" ({', '.join(names)})" if names else ""
+        if "region" in perception:
+            detail += f" at {perception['region'].replace('_', ' ')}"
         t.sensory_cues.append(f"{sense.capitalize()}{detail}: {perception['intensity']}/100")
     if t.flavor and t.flavor["aroma_intensity"] >= 5:
         aroma = ", ".join(t.flavor.get("aroma_cues", ())) or t.flavor.get("aroma_quality")

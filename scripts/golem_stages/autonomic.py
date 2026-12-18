@@ -57,9 +57,15 @@ def stage_autonomic(t):
         # An acute increase in load starts a response now, even during a
         # same-timestamp appraisal. Sustained load follows the rise curve.
         t.adrenaline = min(100.0, t.adrenaline + 0.5 * max(0, adrenaline_target - previous_target))
+    touch = t.sensory_perception.get("touch", {})
+    sustained_comfort = t.touch_comfort if t.sensory_history.get("touch", {}).get("sustained") else 0
+    comfort = max(t.social_comfort, sustained_comfort)
     t.oxytocin = advance_hormone(t, "oxytocin",
-                               clamp(15 + 0.7 * t.social_comfort + 0.2 * max(0.0, t.interest - 40)),
-                               "oxytocin_half_life_minutes")
+                                clamp(15 + 0.7 * comfort + 0.2 * max(0.0, t.interest - 40)),
+                                "oxytocin_half_life_minutes")
+    if touch.get("new_contact"):
+        pulse = 0.5 * max(0.0, t.touch_comfort - t.social_comfort)
+        t.oxytocin = min(100.0, t.oxytocin + pulse)
     t.serotonin = advance_hormone(t, "serotonin",
                                clamp(50 + 0.3 * t.social_comfort - 0.4 * max(0.0, t.distress_load - 30)
                                      - 0.3 * max(0.0, t.threat - 40)),

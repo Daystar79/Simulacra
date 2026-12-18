@@ -13,7 +13,7 @@ if _scripts_dir not in sys.path:
 
 import re
 
-from golem_physiology import GENITAL_RESPONSE_SITES, SENSITIVE_RESPONSE_SITES, THERMAL_BASELINE, clamp
+from golem_physiology import GENITAL_RESPONSE_SITES, THERMAL_BASELINE, clamp
 
 
 ZONE_MAP = {
@@ -32,7 +32,7 @@ SENSE_PROFILES = {
     "hearing": (4, 30, 0.35, {"tone", "voice", "rhythm", "rumble", "sharp", "muffled"}),
     "smell": (18, 25, 0.15, {"floral", "earthy", "smoky", "pungent", "sweet", "sour"}),
     "taste": (35, 60, 0.0, {"sweet", "sour", "salty", "bitter", "umami"}),
-    "touch": (8, 45, 0.3, {"pressure", "vibration", "texture", "warmth", "cold", "movement"}),
+    "touch": (8, 45, 0.3, {"pressure", "vibration", "texture", "warmth", "cold", "movement", "gentle"}),
 }
 
 
@@ -70,6 +70,7 @@ def advance_senses(observations, previous, elapsed_seconds, sensitivity, *, prov
     traces, perceptions, fresh_cues = {}, {}, []
     for sense, (decay, adaptation, sleep_gain, qualities) in SENSE_PROFILES.items():
         old = previous.get(sense, {})
+        contact = {key: old[key] for key in ("region", "contact") if key in old}
         source = old.get("source", 0)
         quality = old.get("quality")
         cues = old.get("cues", [])
@@ -80,28 +81,49 @@ def advance_senses(observations, previous, elapsed_seconds, sensitivity, *, prov
         if sense in observations:
             observation = observations[sense]
             extra = ("sustained", "aroma") if sense == "taste" else ("sustained",)
+            if sense == "touch":
+                extra += ("region", "contact")
             intensity, new_quality, new_cues = sensory_sample(observation, f"senses.{sense}", qualities, extra=extra)
+            new_contact = {}
+            if sense == "touch":
+                region = observation.get("region", "skin")
+                if not isinstance(region, str) or (
+                    region != "skin" and re.sub(r"^(left|right)_", "", region) not in REGION_ZONE
+                ):
+                    raise ValueError("senses.touch.region must name a known body region")
+                kind = observation.get("contact", "unspecified")
+                if kind not in ("person", "object", "unspecified"):
+                    raise ValueError("senses.touch.contact must be person, object, or unspecified")
+                new_contact = {"region": region, "contact": kind}
             continuous = observation.get("sustained", False)
             if type(continuous) is not bool:
                 raise ValueError(f"senses.{sense}.sustained must be a boolean")
-            if not (sustained and continuous and intensity == source and new_quality == quality):
+            same_contact = intensity == source and new_quality == quality and new_contact == contact
+            if not (sustained and continuous and same_contact):
                 level = intensity
             new_observation = not (
-                sustained and continuous and intensity == source and new_quality == quality and new_cues == cues
+                sustained and continuous and same_contact and new_cues == cues
             )
+            if sense == "touch" and same_contact and new_cues == cues and provenance.get("event_id"):
+                prior = old.get("provenance", {})
+                if prior.get("event_id") == provenance["event_id"] and prior.get("at") == provenance.get("at"):
+                    new_observation = False
+            contact = new_contact
             source, quality, sustained, cues = intensity, new_quality, continuous, new_cues
         else:
             new_observation = False
         if level < 0.5:
             continue
         origin = provenance if new_observation else old.get("provenance")
-        traces[sense] = {"source": source, "level": level, "quality": quality, "sustained": sustained,
+        traces[sense] = {"source": source, "level": level, "quality": quality, "sustained": sustained, **contact,
                          **({"cues": cues} if cues else {}), **({"provenance": origin} if origin else {})}
         gain = sensitivity.get(sense, 100) / 100 * (sleep_gain if asleep else 1)
         intensity = clamp(level * gain)
         if intensity >= 5:
-            perceptions[sense] = {"intensity": intensity, **({"quality": quality} if quality else {}),
+            perceptions[sense] = {"intensity": intensity, **contact, **({"quality": quality} if quality else {}),
                                   **({"cues": cues} if cues else {}), **({"provenance": origin} if origin else {})}
+            if sense == "touch" and new_observation:
+                perceptions[sense]["new_contact"] = True
             if new_observation:
                 fresh_cues.extend(cues)
 
@@ -189,16 +211,18 @@ def arousal_sensations(arousal, sexual_arousal, sites):
         yield region, sensation, clamp((sexual_arousal - threshold) * gain)
 
 
-def tactile_sensations(tactile_contact):
-    """Localize incoming physical contact on dedicated sensitive sites.
-
-    Non-genital touch registers where it lands (breasts, neck, mouth/lips,
-    hands, back) without touching the genital arousal path.
-    """
-    if not tactile_contact:
-        return
-    for region, (sensation, threshold, gain) in SENSITIVE_RESPONSE_SITES.items():
-        yield region, sensation, clamp((tactile_contact - threshold) * gain)
+def tactile_sensations(touch, legacy_contact, comfort):
+    """Map only the contacted site. A legacy scalar has no location."""
+    if touch:
+        region = touch.get("region", "skin")
+        quality = touch.get("quality", "contact")
+        yield region, quality, touch["intensity"]
+        if comfort and quality != "warmth":
+            yield region, "warmth", clamp(0.5 * comfort)
+        if comfort:
+            yield region, "easing tension", clamp(0.35 * comfort)
+    elif legacy_contact:
+        yield "skin", "contact", clamp(legacy_contact)
 
 
 def thermal_sensations(body_temperature):

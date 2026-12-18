@@ -38,6 +38,19 @@ def stage_maintenance(t):
         t.stimulus.get("senses", {}), t.history.get("senses", {}), t.elapsed_ms / 1000,
         t.state.get("sensory_sensitivity", {}), provenance=provenance, asleep=t.activity == "sleeping",
     )
+    t.touch_comfort = 0.0
+    touch = t.sensory_perception.get("touch", {})
+    if touch.get("contact") == "person":
+        if touch.get("new_contact"):
+            safety = t.bond.get("emotional_safety", t.bond.get("trust", 0))
+            quality = touch.get("quality")
+            mild = quality in ("gentle", "warmth") or (quality == "pressure" and touch["intensity"] <= 35)
+            gain = safety / 100 if mild and safety >= 35 and t.threat < 35 else 0.0
+        else:
+            gain = t.history.get("senses", {}).get("touch", {}).get("comfort_gain", 0.0)
+        t.sensory_history["touch"]["comfort_gain"] = gain
+        if t.threat < 35:
+            t.touch_comfort = touch["intensity"] * gain
     previous_activity = t.history.get("activity", "awake")
     at = t.clock_state.get("last_event_at")
     # A timestamped event changes activity at the end of the elapsed interval.
@@ -114,6 +127,8 @@ def stage_maintenance(t):
     for channel in PLEASURE_SUBCHANNELS:
         setattr(t, channel, felt_pleasure(t.stimulus, t.history, channel, t.remaining_pleasure))
     t.tactile_contact = felt_pleasure(t.stimulus, t.history, "tactile_contact", t.remaining_pleasure)
+    if "touch" in t.sensory_history or "touch" in t.stimulus.get("senses", {}):
+        t.tactile_contact = 0
     t.sexual_pleasure = (felt_pleasure(t.stimulus, t.history, "sexual_pleasure", t.remaining_pleasure)
                        if t.adult_eligible else 0)
     t.orgasm = False

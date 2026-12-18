@@ -525,7 +525,7 @@ def apply_appraisal(connection, request, appraisal, experience=None, *, decision
     # Appraise at the same instant, retaining the scene without replaying one-time effects.
     stimulus = dict(event.get("stimulus", {}))
     for field in ("food_intake", "conversation", "memory_cues", "sexual_arousal", "urge", "emotions",
-                  "physical_pleasure", "sexual_pleasure", "senses"):
+                  "physical_pleasure", "sexual_pleasure", "tactile_contact", "senses"):
         stimulus.pop(field, None)
     stimulus.update(event_label=event["id"], event_at=request["at"], appraisal=appraisal)
     if isinstance(experience, dict):

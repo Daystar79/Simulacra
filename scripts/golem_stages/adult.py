@@ -89,10 +89,6 @@ def stage_adult(t):
                              and "sexual_arousal" not in t.stimulus and not t.new_attraction)
     else:
         t.appraisal_effects["attraction"] = 0
-    # A bodily response can have no interpersonal target (sleep, memory, or touch).
-    t.bond = t.state.get("relational_baselines", {}).get(t.target) or {}
-    if not isinstance(t.bond, dict):
-        t.bond = {}
     t.phys_attr = clamp(t.bond.get("attraction_physical", 0)) if t.adult_eligible else 0
     t.emot_attr = clamp(t.bond.get("attraction_emotional", 0))
     t.status_dynamic = t.bond.get("status_dynamic", "dominant")

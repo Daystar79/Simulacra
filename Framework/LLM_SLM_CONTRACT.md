@@ -331,6 +331,8 @@ Note: `psychosomatic_snapshot.autonomic_state.primary_somatic_zones` always cont
 | `dream` | `object` | During `dream_opportunity`: `{"scene": "...", "mood": {...}}`. |
 | `learning` / `notebook` | `object` | Record topic observations (`{"topic": "...", "observation": "..."}`) or notebook page updates. |
 
+Golem adds sensory `provenance` to private diagnostics and carried history. The model supplies an observation and the runtime stamps its source, event ID, and scene timestamp when available. [Provenance schema](Schemas/sensory_provenance.json)
+
 ### 4.3 Hard Rejections at `resolve()` (Retry Contract)
 
 If a decision violates any hard check, `resolve` raises `ValueError` (CLI exits non-zero, error on `stderr`), **the event remains `pending`, and the clock does not advance**. The host can feed the exact error string back to the model for a revised draft:

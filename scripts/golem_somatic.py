@@ -63,7 +63,7 @@ def sensory_sample(observation, path, qualities, *, extra=()):
     return intensity, quality, list(dict.fromkeys(cue.strip().casefold() for cue in cues))
 
 
-def advance_senses(observations, previous, elapsed_seconds, sensitivity, *, asleep=False):
+def advance_senses(observations, previous, elapsed_seconds, sensitivity, *, provenance, asleep=False):
     """Advance sensory traces before applying observations at this tick."""
     if not isinstance(observations, dict) or observations.keys() - SENSE_PROFILES.keys():
         raise ValueError("senses must map sight, hearing, smell, taste, or touch to observations")
@@ -94,13 +94,14 @@ def advance_senses(observations, previous, elapsed_seconds, sensitivity, *, asle
             new_observation = False
         if level < 0.5:
             continue
+        origin = provenance if new_observation else old.get("provenance")
         traces[sense] = {"source": source, "level": level, "quality": quality, "sustained": sustained,
-                         **({"cues": cues} if cues else {})}
+                         **({"cues": cues} if cues else {}), **({"provenance": origin} if origin else {})}
         gain = sensitivity.get(sense, 100) / 100 * (sleep_gain if asleep else 1)
         intensity = clamp(level * gain)
         if intensity >= 5:
             perceptions[sense] = {"intensity": intensity, **({"quality": quality} if quality else {}),
-                                  **({"cues": cues} if cues else {})}
+                                  **({"cues": cues} if cues else {}), **({"provenance": origin} if origin else {})}
             if new_observation:
                 fresh_cues.extend(cues)
 
@@ -110,15 +111,18 @@ def advance_senses(observations, previous, elapsed_seconds, sensitivity, *, asle
     if "taste" in observations:
         aroma = observations["taste"].get("aroma", {"intensity": 0})
         aroma_level, aroma_quality, aroma_cues = sensory_sample(aroma, "senses.taste.aroma", odor_qualities)
+        aroma_origin = provenance
     else:
         aroma = previous.get("food_aroma", {})
         aroma_level = aroma.get("level", 0) * 2 ** (-elapsed_seconds / odor_decay)
         aroma_quality = aroma.get("quality")
         aroma_cues = aroma.get("cues", [])
+        aroma_origin = aroma.get("provenance")
     flavor = None
     if aroma_level >= 0.5:
         traces["food_aroma"] = {"level": aroma_level, "quality": aroma_quality,
-                                **({"cues": aroma_cues} if aroma_cues else {})}
+                                **({"cues": aroma_cues} if aroma_cues else {}),
+                                **({"provenance": aroma_origin} if aroma_origin else {})}
         if not asleep:
             sensed_aroma = clamp(aroma_level * sensitivity.get("smell", 100) / 100)
             taste = perceptions.get("taste", {})
@@ -127,6 +131,13 @@ def advance_senses(observations, previous, elapsed_seconds, sensitivity, *, asle
             if strength >= 5:
                 flavor = {"intensity": strength, "taste_intensity": taste.get("intensity", 0),
                           "aroma_intensity": sensed_aroma}
+                origins = {}
+                if taste.get("provenance"):
+                    origins["taste"] = taste["provenance"]
+                if sensed_aroma >= 5 and aroma_origin:
+                    origins["aroma"] = aroma_origin
+                if origins:
+                    flavor["provenance"] = origins
                 if taste.get("quality"):
                     flavor["taste_quality"] = taste["quality"]
                 if sensed_aroma >= 5 and aroma_quality:

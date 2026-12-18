@@ -156,8 +156,8 @@ def sync_authored(db, memories, stamp):
     db.execute("INSERT OR REPLACE INTO authored_recall_version VALUES(1,?)", (stamp,))
 
 
-def ranked(db, haystack, explicit, at, limit):
-    if not haystack and not explicit:
+def ranked(db, haystack, explicit, at, limit, *, sensory_cues=()):
+    if not haystack and not explicit and not sensory_cues:
         return []
     terms = content_terms(" ".join([haystack, *explicit]))
     anchors = set(re.findall(r"\w+|[^\w\s]", haystack))
@@ -173,6 +173,8 @@ def ranked(db, haystack, explicit, at, limit):
                 WHERE anchor IN (SELECT value FROM json_each(:anchors))
             UNION SELECT memory_id FROM memory_cues
                 WHERE cue IN (SELECT value FROM json_each(:explicit))
+            UNION SELECT memory_id FROM memory_terms
+                WHERE term IN (SELECT value FROM json_each(:sensory_terms))
         )
         SELECT c.*, max(emotional_intensity,physical_intensity,85*remember_by_choice) AS strength,
                max(0,(:now - recorded)/86400.0) AS days, coalesce(o.shared, 0) AS overlap,
@@ -181,15 +183,17 @@ def ranked(db, haystack, explicit, at, limit):
         LEFT JOIN overlap o ON o.memory_id=c.id
         ORDER BY strength DESC, recorded DESC, c.rowid DESC
     """, {"now": now, "terms": json.dumps(sorted(terms)), "anchors": json.dumps(sorted(anchors)),
-          "explicit": json.dumps(sorted(explicit))})
+          "explicit": json.dumps(sorted(explicit)),
+          "sensory_terms": json.dumps(sorted(content_terms(" ".join(sensory_cues))))})
     matches = []
     for row in rows:
         cues = json.loads(row["cues"])
         requested = any(cue in explicit for cue in cues)
-        exact = requested or any(cue_occurs(cue, haystack) for cue in cues)
+        sensed = any(cue_occurs(cue, row["summary"].casefold()) for cue in sensory_cues)
+        exact = requested or sensed or any(cue_occurs(cue, haystack) for cue in cues)
         overlap = row["overlap"]
         if exact or overlap >= 2:
-            matches.append(((requested, overlap + int(exact)), row, exact))
+            matches.append(((requested or sensed, overlap + int(exact)), row, exact))
     matches.sort(key=lambda match: match[0], reverse=True)
     result = []
     for _, row, exact in matches[:limit]:

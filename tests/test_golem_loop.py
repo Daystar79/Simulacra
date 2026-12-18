@@ -36,6 +36,64 @@ class TestSubjectiveTime(unittest.TestCase):
 
 
 class TestGolemLoop(unittest.TestCase):
+    def test_sensory_cues_recall_memories_and_music_can_return_in_silence(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            card, db, log = root / "card.yaml", root / "body.sqlite3", root / "character_log.yaml"
+            card.write_text("name: Mira\n", encoding="utf-8")
+            log.write_text(
+                "memories:\n  detailed:\n"
+                "    - {id: spices, summary: A winter baking ritual, cues: [vanilla]}\n"
+                "    - {id: pastry, summary: The bakery used vanilla in the custard, cues: [bakery counter]}\n"
+                "    - {id: song, summary: Knows the opening of the ferry tune by ear, cues: [ferry tune]}\n"
+                "    - {id: sunset, summary: Copper light on the water below the old jetty, cues: [jetty sunset]}\n",
+                encoding="utf-8",
+            )
+            start = datetime.now(timezone.utc) - timedelta(days=2)
+            golem_loop.initialize_character(db, card, log=log, history_at=start.isoformat())
+            vanilla = {"smell": {"intensity": 55, "cues": ["vanilla"], "sustained": True}}
+            seen = []
+
+            def turn(ident, interval, stimulus=None, experience=None):
+                def decide(request):
+                    seen.append(request)
+                    return {"id": request["event"]["id"],
+                            "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                            **({"experience": {"stimulus": experience}} if experience else {})}
+                golem_loop.wake_character(db, decide, max_events=1, event={
+                    "id": ident, "kind": "world", "at": (start + interval).isoformat(),
+                    "stimulus": stimulus or {},
+                })
+                return seen[-1]
+
+            first = turn("bakery", timedelta(), {"senses": {"smell": {"intensity": 70, "cues": ["vanilla"]}}})
+            self.assertIn("spices", {item["id"] for item in first["recalled_memories"]})
+            self.assertIn("pastry", {item["id"] for item in first["recalled_memories"]})
+            faint = turn("background", timedelta(hours=3), {"senses": {"smell": {"intensity": 1, "cues": ["vanilla"]}}})
+            self.assertNotIn("recalled_memories", faint)
+            recalled = turn("doorway", timedelta(days=1), {"senses": vanilla})
+            self.assertIn("Smell (vanilla): 55/100", recalled["current_cues"])
+            self.assertIn("episode:bakery", {item["id"] for item in recalled["recalled_memories"]})
+            repeated = turn("still-there", timedelta(days=1, seconds=1), {"senses": vanilla})
+            self.assertNotIn("recalled_memories", repeated)
+
+            quiet = turn("humming", timedelta(days=1, seconds=2), {"memory_cues": ["ferry tune"]},
+                         experience={"memory_cues": ["jetty sunset"]})
+            self.assertIn("song", {item["id"] for item in quiet["recalled_memories"]})
+            self.assertFalse(any(cue.startswith("Hearing") for cue in quiet["current_cues"]))
+            imagined = turn("image", timedelta(days=1, minutes=10))
+            image, = imagined["recalled_memories"]
+            self.assertEqual(image["id"], "sunset")
+            self.assertIn("Copper light", image["summary"])
+            self.assertFalse(any(cue.startswith("Sight") for cue in imagined["current_cues"]))
+            self.assertNotIn("recalled_memories", turn("later", timedelta(days=1, minutes=10, seconds=1)))
+
+            turn("new-room", timedelta(days=1, minutes=10, seconds=2),
+                 experience={"senses": {"smell": {"intensity": 60, "cues": ["vanilla"]}}})
+            after = turn("after-noticing", timedelta(days=1, minutes=11))
+            self.assertIn("spices", {item["id"] for item in after["recalled_memories"]})
+            self.assertNotIn("recalled_memories", turn("after-recall", timedelta(days=1, minutes=12)))
+
     def test_sensory_input_and_feedback_reach_the_live_runtime(self):
         with TemporaryDirectory() as directory:
             card = Path(directory) / "card.yaml"
@@ -49,7 +107,8 @@ class TestGolemLoop(unittest.TestCase):
                 return {"id": request["event"]["id"],
                         "body_check": {"ate": False, "slept": False, "sensation": "felt"},
                         "experience": {"stimulus": {
-                            "senses": {"taste": {"intensity": 30, "quality": "salty"}}}}}
+                            "senses": {"taste": {"intensity": 30, "quality": "salty",
+                                                 "aroma": {"intensity": 60, "quality": "smoky"}}}}}}
 
             result = golem_loop.wake_character(
                 db, decide, event={"id": "sense", "kind": "world", "at": now.isoformat(),
@@ -58,6 +117,7 @@ class TestGolemLoop(unittest.TestCase):
             )
             response = result["events"][0]["body_response"]
             self.assertEqual(response["after"]["senses"]["taste"]["intensity"], 30)
+            self.assertEqual(response["after"]["flavor"]["aroma_quality"], "smoky")
             self.assertEqual(response["after"]["senses"]["smell"], response["before"]["senses"]["smell"])
 
     def test_authored_pleasure_source_and_felt_enjoyment_are_distinct(self):

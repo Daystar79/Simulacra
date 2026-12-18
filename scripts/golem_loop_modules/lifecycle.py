@@ -56,6 +56,7 @@ from golem_loop_modules.projection import (  # noqa: E402
 )
 
 ACTIVE_MEMORY_WINDOW_SECONDS = 2 * 60 * 60
+MEMORY_FOLLOW_UP_SECONDS = 5 * 60
 
 # On-page hygiene: framework vocabulary must never leak into rendered dialogue.
 SYSTEM_TERMS = (
@@ -550,6 +551,16 @@ def apply_appraisal(connection, request, appraisal, experience=None, *, decision
         next_history["event_sequence"] = prior_sequence
     if prior_cues is not None:
         next_history["recent_cues"] = prior_cues
+    newly_noticed = after["golem_meta"].get("sensory_memory_cues", [])
+    deliberate_cues = sorted(golem.cue_keys(stimulus.get("memory_cues", [])))[:8]
+    if newly_noticed or deliberate_cues:
+        next_history["pending_memory_recall"] = {
+            "at": request["at"], "sensory_cues": newly_noticed, "deliberate_cues": deliberate_cues,
+        }
+    if newly_noticed:
+        request["sensory_memory_cues"] = list(dict.fromkeys([
+            *request.get("sensory_memory_cues", []), *newly_noticed,
+        ]))
     config["history"] = next_history
     before = request["tick"]
 
@@ -559,7 +570,7 @@ def apply_appraisal(connection, request, appraisal, experience=None, *, decision
                   "physical_pleasure", "sexual_pleasure", "orgasm", "orgasm_recovery", "fatigue",
                   "somatic_telemetry", "endocrine_state")
         return {**{key: body[key] for key in fields if key in body},
-                **({"senses": tick["golem_meta"]["senses"]} if tick.get("golem_meta", {}).get("senses") else {}),
+                **{key: tick["golem_meta"][key] for key in ("senses", "flavor") if key in tick.get("golem_meta", {})},
                 "somatic_map": body.get("somatic_map", {}),
                 "emotions": tick["psychosomatic_snapshot"]["affective_state"].get("emotions", {}),
                 "interest": tick["next_history"]["appraisal_effects"]["interest"]}
@@ -996,9 +1007,9 @@ def resolve(connection, decision, history, now):
             resolution["next_wake_at"] = datetime.fromtimestamp(due, timezone.utc).isoformat()
             result["next_wake_at"] = resolution["next_wake_at"]
         connection.execute("UPDATE events SET request=? WHERE id=?", (json.dumps(request), event_id))
-    if request["event"]["kind"] != "idle":
+    if request["event"]["kind"] != "idle" or request.get("sensory_memory_cues"):
         ensure_episode_index(connection)
-        index_episode(connection, request["event"], decision)
+        index_episode(connection, request["event"], decision, request.get("sensory_memory_cues", ()))
     connection.execute(
         "UPDATE events SET status = 'resolved', decision = ? WHERE id = ?",
         (json.dumps(original_decision), event_id),
@@ -1185,16 +1196,29 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True):
             recall_event["context"] = " ".join(text for text in details if isinstance(text, str) and text.strip())
             recall_stimulus = recall_event.get("stimulus", {})
             rel_target = resolve_relationship_target(recall_event)
+    sensory_cues = tick["golem_meta"].get("sensory_memory_cues", [])
+    search_sensory_cues = sensory_cues
+    pending_recall = config["history"].get("pending_memory_recall")
+    if pending_recall:
+        elapsed = (at - golem.parse_event_time(pending_recall["at"])).total_seconds()
+        if elapsed <= MEMORY_FOLLOW_UP_SECONDS:
+            search_sensory_cues = list(dict.fromkeys([*sensory_cues, *pending_recall["sensory_cues"]]))
+        if pending_recall["deliberate_cues"]:
+            recall_stimulus = {
+                **recall_stimulus,
+                "memory_cues": [*(recall_stimulus.get("memory_cues") or []), *pending_recall["deliberate_cues"]],
+            }
+            recall_event = {**recall_event, "stimulus": recall_stimulus}
     merged_memories = []
     seen_mem_ids = set()
     for mem in (
         *(tick.get("recalled_memories") or []),
         *recall_stored_memories(connection, recall_event, recall_stimulus, limit=3 if reflecting else 8,
                                 authored=state.get("memories") or {}, stamp=state.get("_memory_version", ""),
-                                at=at.isoformat()),
+                                at=at.isoformat(), sensory_cues=search_sensory_cues),
         *recall_past_episodes(connection, recall_event, at.timestamp() - ACTIVE_MEMORY_WINDOW_SECONDS,
                              recent_after=(at - timedelta(days=recall.RECENT_MEMORY_DAYS)).timestamp(),
-                             target=rel_target, limit=2 if reflecting else 4),
+                             target=rel_target, limit=2 if reflecting else 4, sensory_cues=search_sensory_cues),
     ):
         mem_id = mem.get("id")
         if mem_id and mem_id not in seen_mem_ids:
@@ -1243,6 +1267,7 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True):
         "dialect": config.get("dialect"),
         "event": event, "at": at.isoformat(), "scene_time": scene_time,
         **({"recalled_memories": merged_memories} if merged_memories else {}),
+        **({"sensory_memory_cues": sensory_cues} if sensory_cues else {}),
         "tick": compact_tick,
         "character": {key: config[key] for key in ("card", "slug", "log")},
         "expectations": rel_expects,
@@ -1286,6 +1311,18 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True):
                                              if isinstance(memory.get("summary"), str))]),
             baselines=rel_baselines,
         )
+        if event["kind"] == "idle" and tick["next_history"]["activity"] != "sleeping":
+            interests = [item for item in request["identity_anchor"].get("pleasure_sources") or []
+                         if isinstance(item, str) and item.strip()][:4]
+            projects = [
+                {"id": key, "objective": goal["objective"]}
+                for key, goal in request["current_goals"].items()
+                if goal.get("status", "active") == "active" and goal.get("objective")
+            ][:4]
+            if interests:
+                request["behavior_context"]["interests"] = interests
+            if projects:
+                request["behavior_context"]["projects"] = projects
     activity = request["activity"] or {}
     if (tick["next_history"]["activity"] == "sleeping" and activity.get("state") == "sleeping"
             and activity.get("status") == "due" and activity.get("due_event_id") == event["id"]):

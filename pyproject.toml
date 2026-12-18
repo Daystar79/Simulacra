@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "simulacra-golem"
+version = "0.1.0"
+description = "Persistent character framework and deterministic Golem physiology runtime"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "LicenseRef-PolyForm-Shield-1.0.0"
+license-files = ["LICENSE"]
+dependencies = ["PyYAML==6.0.3"]
+
+[project.scripts]
+simulacra = "simulacra.scripts.run:main"
+
+[project.urls]
+Repository = "https://github.com/Daystar79/Simulacra"
+
+[tool.setuptools]
+packages = [
+    "simulacra",
+    "simulacra.scripts",
+    "simulacra.scripts.golem_loop_modules",
+    "simulacra.scripts.golem_stages",
+]
+package-dir = {simulacra = "."}
+include-package-data = false
+
+[tool.setuptools.package-data]
+simulacra = [
+    ".gitignore", "LICENSE", "CHANGELOG.md", "DISCLAIMER.md", "GrokBot.md",
+    "INSTALLATION.md", "MAINTENANCE.md", "PROJECT_SCOPE.md", "README.md", "SETUP.md", "SKILL.md",
+    "Characters/README.md", "Characters/_template.yaml", "Characters/_log_template.yaml",
+    "Examples/*.md", "Examples/characters/*.yaml", "Muse.AI/*.md",
+    "Framework/*.md", "Framework/*.yaml", "Framework/linter.py",
+    "Framework/**/*.md", "Framework/**/*.yaml", "Framework/**/*.json",
+    "Framework/Culture/*/*.yaml",
+]
+"simulacra.scripts" = ["README.md", "unix/*.sh", "windows/*.cmd", "windows/*.ps1"]

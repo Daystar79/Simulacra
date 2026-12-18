@@ -306,6 +306,12 @@ class TestEndogenousBehavior(unittest.TestCase):
         self.assertEqual(metrics["delivery_statuses"], {})
 
     def test_inactive_timer_uses_a_short_prompt_and_preserves_its_next_wake_on_retry(self):
+        self.card.write_text(
+            "name: Mira\npleasure_sources: [woodcarving]\n"
+            "goals:\n  ferry: {objective: Repair the ferry}\n"
+            "  past: {objective: Clean the shop, status: completed}\n",
+            encoding="utf-8",
+        )
         self.configure(interval_seconds=60)
         at = self.start + timedelta(seconds=60)
         with loop.transaction(self.db) as conn:
@@ -318,6 +324,10 @@ class TestEndogenousBehavior(unittest.TestCase):
             self.assertIn("choose inactive", guidance)
             self.assertIn("body_check", guidance)
             self.assertIn("must_respect", packet["packet_tiers"])
+            self.assertEqual(packet["behavior_context"]["interests"], ["woodcarving"])
+            self.assertEqual(packet["behavior_context"]["projects"], [
+                {"id": "ferry", "objective": "Repair the ferry"},
+            ])
             decision = self.resolve(packet, behavior={"choice": "inactive"})
             expected = (at + timedelta(seconds=60)).isoformat()
             self.assertEqual(loop.resolve(conn, decision, full["tick"]["next_history"], at)["next_wake_at"],

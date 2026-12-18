@@ -44,43 +44,98 @@ def sensory_sensitivity(card):
     return dict(settings)
 
 
+def sensory_sample(observation, path, qualities, *, extra=()):
+    if not isinstance(observation, dict) or observation.keys() - {"intensity", "quality", "cues", *extra}:
+        raise ValueError(f"{path} requires intensity and accepts only documented observation fields")
+    intensity = observation.get("intensity")
+    quality = observation.get("quality")
+    if type(intensity) is not int or not 0 <= intensity <= 100:
+        raise ValueError(f"{path}.intensity must be an integer from 0 to 100")
+    if quality is not None and (not isinstance(quality, str) or quality not in qualities):
+        raise ValueError(f"{path}.quality must be one of {', '.join(sorted(qualities))}")
+    cues = observation.get("cues", [])
+    if not isinstance(cues, list) or len(cues) > 3 or any(
+        not isinstance(cue, str) or not 1 <= len(cue.strip()) <= 48
+        or not re.fullmatch(r"[^\W_]+(?:[ '’\-][^\W_]+)*", cue.strip())
+        for cue in cues
+    ):
+        raise ValueError(f"{path}.cues accepts up to three short sensory names")
+    return intensity, quality, list(dict.fromkeys(cue.strip().casefold() for cue in cues))
+
+
 def advance_senses(observations, previous, elapsed_seconds, sensitivity, *, asleep=False):
     """Advance sensory traces before applying observations at this tick."""
     if not isinstance(observations, dict) or observations.keys() - SENSE_PROFILES.keys():
         raise ValueError("senses must map sight, hearing, smell, taste, or touch to observations")
-    traces, perceptions = {}, {}
+    traces, perceptions, fresh_cues = {}, {}, []
     for sense, (decay, adaptation, sleep_gain, qualities) in SENSE_PROFILES.items():
         old = previous.get(sense, {})
         source = old.get("source", 0)
         quality = old.get("quality")
+        cues = old.get("cues", [])
         sustained = old.get("sustained", False)
         floor = source * 0.25 if sustained else 0
         half_life = adaptation if sustained else decay
         level = floor + (old.get("level", 0) - floor) * 2 ** (-elapsed_seconds / half_life)
         if sense in observations:
             observation = observations[sense]
-            if not isinstance(observation, dict) or observation.keys() - {"intensity", "quality", "sustained"}:
-                raise ValueError(f"senses.{sense} requires intensity and accepts quality and sustained")
-            intensity = observation.get("intensity")
-            new_quality = observation.get("quality")
+            extra = ("sustained", "aroma") if sense == "taste" else ("sustained",)
+            intensity, new_quality, new_cues = sensory_sample(observation, f"senses.{sense}", qualities, extra=extra)
             continuous = observation.get("sustained", False)
-            if type(intensity) is not int or not 0 <= intensity <= 100:
-                raise ValueError(f"senses.{sense}.intensity must be an integer from 0 to 100")
-            if new_quality is not None and (not isinstance(new_quality, str) or new_quality not in qualities):
-                raise ValueError(f"senses.{sense}.quality must be one of {', '.join(sorted(qualities))}")
             if type(continuous) is not bool:
                 raise ValueError(f"senses.{sense}.sustained must be a boolean")
             if not (sustained and continuous and intensity == source and new_quality == quality):
                 level = intensity
-            source, quality, sustained = intensity, new_quality, continuous
+            new_observation = not (
+                sustained and continuous and intensity == source and new_quality == quality and new_cues == cues
+            )
+            source, quality, sustained, cues = intensity, new_quality, continuous, new_cues
+        else:
+            new_observation = False
         if level < 0.5:
             continue
-        traces[sense] = {"source": source, "level": level, "quality": quality, "sustained": sustained}
+        traces[sense] = {"source": source, "level": level, "quality": quality, "sustained": sustained,
+                         **({"cues": cues} if cues else {})}
         gain = sensitivity.get(sense, 100) / 100 * (sleep_gain if asleep else 1)
         intensity = clamp(level * gain)
         if intensity >= 5:
-            perceptions[sense] = {"intensity": intensity, **({"quality": quality} if quality else {})}
-    return traces, perceptions
+            perceptions[sense] = {"intensity": intensity, **({"quality": quality} if quality else {}),
+                                  **({"cues": cues} if cues else {})}
+            if new_observation:
+                fresh_cues.extend(cues)
+
+    # A new mouth sample supersedes its previous aroma. Ambient smells
+    # run on their own trace and are never mixed into a food sample.
+    odor_decay, _, _, odor_qualities = SENSE_PROFILES["smell"]
+    if "taste" in observations:
+        aroma = observations["taste"].get("aroma", {"intensity": 0})
+        aroma_level, aroma_quality, aroma_cues = sensory_sample(aroma, "senses.taste.aroma", odor_qualities)
+    else:
+        aroma = previous.get("food_aroma", {})
+        aroma_level = aroma.get("level", 0) * 2 ** (-elapsed_seconds / odor_decay)
+        aroma_quality = aroma.get("quality")
+        aroma_cues = aroma.get("cues", [])
+    flavor = None
+    if aroma_level >= 0.5:
+        traces["food_aroma"] = {"level": aroma_level, "quality": aroma_quality,
+                                **({"cues": aroma_cues} if aroma_cues else {})}
+        if not asleep:
+            sensed_aroma = clamp(aroma_level * sensitivity.get("smell", 100) / 100)
+            taste = perceptions.get("taste", {})
+            # Basic tastes and aroma contribute separately on a bounded scale.
+            strength = clamp(0.45 * taste.get("intensity", 0) + 0.55 * sensed_aroma)
+            if strength >= 5:
+                flavor = {"intensity": strength, "taste_intensity": taste.get("intensity", 0),
+                          "aroma_intensity": sensed_aroma}
+                if taste.get("quality"):
+                    flavor["taste_quality"] = taste["quality"]
+                if sensed_aroma >= 5 and aroma_quality:
+                    flavor["aroma_quality"] = aroma_quality
+                if sensed_aroma >= 5 and aroma_cues:
+                    flavor["aroma_cues"] = aroma_cues
+                    if "taste" in observations:
+                        fresh_cues.extend(aroma_cues)
+    return traces, perceptions, flavor, list(dict.fromkeys(fresh_cues))
 
 
 def parse_realm_num(focus_str: str) -> str:

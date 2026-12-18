@@ -36,6 +36,32 @@ class TestSubjectiveTime(unittest.TestCase):
 
 
 class TestGolemLoop(unittest.TestCase):
+    def test_touch_updates_the_body_without_a_separate_comfort_report(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            card, log, db = root / "card.yaml", root / "log.yaml", root / "body.sqlite3"
+            card.write_text("name: Mira\n", encoding="utf-8")
+            log.write_text("relational_baselines: {friend: {emotional_safety: 80}}\n", encoding="utf-8")
+            now = datetime.now(timezone.utc) - timedelta(seconds=1)
+            golem_loop.initialize_character(db, card, log=log, history_at=now.isoformat())
+            senses = {"touch": {"intensity": 6, "region": "left_hand", "quality": "pressure", "contact": "person"}}
+
+            def decide(request):
+                self.assertEqual(request["body"]["somatic_map"]["left_hand"]["pressure"], 6)
+                return {"id": request["event"]["id"],
+                        "body_check": {"ate": False, "slept": False, "sensation": "felt"},
+                        "experience": {"stimulus": {"senses": senses}}}
+
+            result = golem_loop.wake_character(db, decide, event={
+                "id": "hand", "kind": "incoming", "at": now.isoformat(), "relationship_target": "friend",
+                "stimulus": {"senses": senses},
+            }, max_events=1)
+            body = result["events"][0]["body_response"]
+            self.assertGreater(body["after"]["endocrine_state"]["oxytocin"], 15)
+            self.assertEqual(body["before"]["endocrine_state"]["oxytocin"],
+                             body["after"]["endocrine_state"]["oxytocin"])
+            self.assertEqual(body["after"]["senses"]["touch"]["provenance"]["source"], "world_event")
+
     def test_sensory_cues_recall_memories_and_music_can_return_in_silence(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

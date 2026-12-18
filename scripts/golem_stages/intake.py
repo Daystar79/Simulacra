@@ -35,6 +35,8 @@ def stage_intake(t):
     t.realm_hits = t.stimulus.get("realm_hits", {}) or {}
     t.context = t.stimulus.get("context", "broadcast")
     t.target = t.stimulus.get("caller_or_target", "caller")
+    bond = t.state.get("relational_baselines", {}).get(t.target)
+    t.bond = bond if isinstance(bond, dict) else {}
     t.event_label = t.stimulus.get("event_label", "tick_01")
     t.elapsed_ms, t.clock_state = event_clock(t.stimulus, t.history)
     if not math.isfinite(t.elapsed_ms):

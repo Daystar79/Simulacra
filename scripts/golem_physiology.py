@@ -161,18 +161,6 @@ DEFAULT_AROUSAL_REGIONS = {
 }
 
 
-# Non-genital sensitive sites for localized tactile tracking. Each entry is
-# (sensation, onset threshold, gain) against the 0-100 tactile_contact input.
-# These register touch on the specific region touched; they never feed the
-# adult arousal path, which stays keyed to GENITAL_RESPONSE_SITES only.
-SENSITIVE_RESPONSE_SITES = {
-    "breast": ("sensitivity", 30, 0.5), "nipple": ("sensitivity", 20, 0.55),
-    "neck": ("warmth", 25, 0.5), "throat": ("warmth", 40, 0.45),
-    "lip": ("tingling", 35, 0.5), "mouth": ("warmth", 50, 0.4),
-    "palm": ("warmth", 30, 0.5), "hand": ("warmth", 45, 0.45),
-    "back": ("warmth", 55, 0.4),
-}
-
 # Non-sexual pleasure sub-channels. physical_pleasure remains the general
 # channel; these tag distinct comfort modalities so a warm meal or a hug does
 # not read as sexual and sexual_pleasure never inherits from them.

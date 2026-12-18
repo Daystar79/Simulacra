@@ -37,16 +37,43 @@ class TestAnatomicalRegions(unittest.TestCase):
         self.assertNotIn("hands", mapped)
         self.assertTrue(any("hands" in w for w in tick["golem_meta"]["stimulus_warnings"]))
 
-    def test_tactile_contact_localizes_without_genital_response(self):
+    def test_legacy_tactile_contact_reports_unlocalized_skin_contact(self):
         tick = golem.run_golem(card(canon_adult=True, age=30, biological_sex="female"),
-                               {"elapsed_ms": 0, "tactile_contact": 90}, {}, {})
+                               {"elapsed_ms": 0, "tactile_contact": 60}, {}, {})
         mapped = tick["psychosomatic_snapshot"]["autonomic_state"]["somatic_map"]
-        self.assertGreater(mapped["neck"]["warmth"], 0)
-        self.assertGreater(mapped["breast"]["sensitivity"], 0)
-        self.assertGreater(mapped["palm"]["warmth"], 0)
+        self.assertEqual(mapped, {"skin": {"contact": 60}})
         auto = tick["psychosomatic_snapshot"]["autonomic_state"]
         self.assertEqual(auto["sexual_arousal"], 0)
-        self.assertNotIn("clitoris", mapped)
+
+    def test_gentle_touch_triggers_local_response_and_oxytocin_only_when_context_supports_it(self):
+        state = card(canon_adult=True, age=30, biological_sex="female")
+        state["relational_baselines"] = {"friend": {"emotional_safety": 80}}
+        touch = {"intensity": 6, "quality": "pressure", "region": "left_hand",
+                 "contact": "person", "sustained": True}
+        event = {"event_at": "2026-12-18T12:00:00+00:00", "event_label": "touch",
+                 "caller_or_target": "friend", "senses": {"touch": touch}}
+        initial = golem.run_golem(state, event)
+        snapshot = initial["psychosomatic_snapshot"]["autonomic_state"]
+        self.assertEqual(snapshot["somatic_map"], {
+            "left_hand": {"pressure": 6, "warmth": 2, "easing tension": 2},
+        })
+        self.assertGreater(snapshot["endocrine_state"]["oxytocin"], 15)
+        self.assertGreater(initial["next_history"]["hormone_targets"]["oxytocin"], 15)
+        self.assertEqual(snapshot["sexual_arousal"], 0)
+        same = golem.run_golem(state, event, history=initial["next_history"])
+        self.assertEqual(same["next_history"]["hormones"]["oxytocin"], initial["next_history"]["hormones"]["oxytocin"])
+
+        neutral_cases = (
+            {**event, "caller_or_target": "stranger"},
+            {**event, "threat_level": 60},
+            {**event, "senses": {"touch": {**touch, "contact": "object"}}},
+            {**event, "senses": {"touch": {**touch, "quality": "vibration", "intensity": 60}}},
+        )
+        for sample in neutral_cases:
+            response = golem.run_golem(state, sample)["psychosomatic_snapshot"]["autonomic_state"]
+            self.assertIn("left_hand", response["somatic_map"])
+            self.assertNotIn("warmth", response["somatic_map"]["left_hand"])
+            self.assertEqual(response["endocrine_state"]["oxytocin"], 15)
 
 
 class TestThermalState(unittest.TestCase):

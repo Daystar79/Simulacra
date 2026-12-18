@@ -333,6 +333,8 @@ Note: `psychosomatic_snapshot.autonomic_state.primary_somatic_zones` always cont
 
 Golem adds sensory `provenance` to private diagnostics and carried history. The model supplies an observation and the runtime stamps its source, event ID, and scene timestamp when available. [Provenance schema](Schemas/sensory_provenance.json)
 
+Use `senses.touch.region` for the site and `senses.touch.contact` for `person`, `object`, or `unspecified`. Golem maps contact only to that site. It can derive a modest calming response for gentle contact from a trusted person under low threat using the existing relationship context. The character can still report separately felt pleasure or social comfort. The legacy `tactile_contact` scalar describes unlocalized contact.
+
 ### 4.3 Hard Rejections at `resolve()` (Retry Contract)
 
 If a decision violates any hard check, `resolve` raises `ValueError` (CLI exits non-zero, error on `stderr`), **the event remains `pending`, and the clock does not advance**. The host can feed the exact error string back to the model for a revised draft:

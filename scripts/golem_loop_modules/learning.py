@@ -257,13 +257,15 @@ def recalculate_expectations(connection, config):
     }
 
 
-def recall_stored_memories(connection, event, stimulus=None, limit=8, *, authored=None, stamp=None, at=None):
+def recall_stored_memories(connection, event, stimulus=None, limit=8, *, authored=None, stamp=None, at=None,
+                           sensory_cues=()):
     """Recall cue-matched durable memories stored in the SQLite memories table."""
     stim = stimulus if isinstance(stimulus, dict) else (event.get("stimulus") or {})
     explicit_cues = {
         c.strip().casefold() for c in (stim.get("memory_cues") or [])
         if isinstance(c, str) and c.strip()
     }
+    explicit_cues.update(sensory_cues)
     conv = stim.get("conversation") if isinstance(stim.get("conversation"), dict) else {}
     haystack = memory_cue_text(event, conv)
     if not haystack and not explicit_cues:
@@ -271,7 +273,8 @@ def recall_stored_memories(connection, event, stimulus=None, limit=8, *, authore
     recall.ensure_schema(connection)
     if authored is not None:
         recall.sync_authored(connection, authored, stamp)
-    return recall.ranked(connection, haystack, explicit_cues, at or event.get("at"), limit)
+    return recall.ranked(connection, haystack, explicit_cues, at or event.get("at"), limit,
+                         sensory_cues=sensory_cues)
 
 
 def episode_topic(event):
@@ -289,11 +292,12 @@ def episode_details(event, decision):
     ]
 
 
-def index_episode(connection, event, decision):
-    if event.get("kind") == "idle":
+def index_episode(connection, event, decision, sensory_cues=()):
+    if event.get("kind") == "idle" and not sensory_cues:
         return
     topic = episode_topic(event)
-    terms = recall.content_terms(" ".join([topic, *episode_details(event, decision)]))
+    terms = recall.content_terms(" ".join([topic, *episode_details(event, decision), *sensory_cues]))
+    terms.update(f"sense:{cue}" for cue in sensory_cues)
     if topic:
         terms.add(f"topic:{topic}")
     connection.executemany(
@@ -309,31 +313,40 @@ def ensure_episode_index(connection):
         term TEXT NOT NULL, event_id TEXT NOT NULL, PRIMARY KEY (term, event_id)
     ) WITHOUT ROWID""")
     for row in connection.execute("""SELECT id, input, decision,
-            json_extract(request, '$.behavior_resolution.status') AS behavior_status FROM events
-            WHERE status='resolved' AND coalesce(json_extract(input, '$.kind'), 'incoming') != 'idle'"""):
+            json_extract(request, '$.behavior_resolution.status') AS behavior_status,
+            json_extract(request, '$.sensory_memory_cues') AS sensory_cues FROM events
+            WHERE status='resolved' AND (coalesce(json_extract(input, '$.kind'), 'incoming') != 'idle'
+                 OR json_extract(request, '$.sensory_memory_cues') IS NOT NULL)"""):
         event = {**json.loads(row["input"]), "id": row["id"]}
         decision = {} if row["behavior_status"] in ("blocked", "unavailable") else json.loads(row["decision"] or "{}")
-        index_episode(connection, event, decision)
+        index_episode(connection, event, decision, json.loads(row["sensory_cues"] or "[]"))
 
 
 def recall_past_episodes(connection, event, before_timestamp, *, recent_after=None, target=None,
-                         limit=4, scan_limit=500):
+                         limit=4, scan_limit=500, sensory_cues=()):
     """Retrieve cue-matched episodes, retaining more context for recent experiences."""
     stim = event.get("stimulus") if isinstance(event.get("stimulus"), dict) else {}
     conv = stim.get("conversation") if isinstance(stim.get("conversation"), dict) else {}
     topic = episode_topic(event)
     query_parts = [message_text(event), event.get("context"), topic, conv.get("open_topic"),
-                   *(stim.get("memory_cues") or [])]
+                   *(stim.get("memory_cues") or []), *sensory_cues]
     terms = recall.content_terms(" ".join(part for part in query_parts if isinstance(part, str)))
-    if not terms and not topic:
+    if not terms and not topic and not sensory_cues:
         return []
 
     ensure_episode_index(connection)
     topic_term = f"topic:{topic}" if topic else ""
-    search = terms | ({topic_term} if topic else set())
+    sensory_terms = {f"sense:{cue}" for cue in sensory_cues}
+    single_terms = set()
+    for cue in sensory_cues:
+        cue_terms = recall.content_terms(cue)
+        if len(cue_terms) == 1:
+            single_terms.update(cue_terms)
+    search = terms | sensory_terms | ({topic_term} if topic else set())
     rows = connection.execute(
         """WITH matches AS (
-               SELECT t.event_id, count(*) AS overlap, max(t.term = :topic) AS topic_match
+               SELECT t.event_id, count(*) AS overlap, max(t.term = :topic) AS topic_match,
+                      max(t.term IN (SELECT value FROM json_each(:sensory_terms))) AS sensory_match
                FROM episode_terms t
                WHERE t.term IN (SELECT value FROM json_each(:terms))
                GROUP BY t.event_id
@@ -341,17 +354,19 @@ def recall_past_episodes(connection, event, before_timestamp, *, recent_after=No
            SELECT e.id, e.due, e.input, e.decision, m.overlap, m.topic_match,
                   e.due > :recent_after AS within_recent_memory,
                   json_extract(e.request,'$.behavior_resolution.status') AS behavior_status,
+                  json_extract(e.request,'$.sensory_memory_cues') AS sensory_cues,
                   coalesce(json_extract(e.request,'$.emotional_intensity'),
                            json_extract(e.request,'$.tick.psychosomatic_snapshot.affective_state.emotional_intensity'),
                            50) AS intensity,
                   coalesce(json_extract(e.request,'$.physical_intensity'),0) AS physical
            FROM matches m JOIN events e ON e.id=m.event_id
            WHERE e.status='resolved' AND e.due < :before
-                 AND (m.topic_match OR m.overlap >= :minimum)
+                 AND (m.topic_match OR m.sensory_match OR m.overlap >= :minimum)
            ORDER BY (m.overlap + 3 * m.topic_match) DESC,
                     within_recent_memory DESC, max(intensity, physical) DESC,
                     e.due DESC, e.rowid DESC LIMIT :candidates""",
         {"topic": topic_term, "terms": json.dumps(sorted(search)), "before": before_timestamp,
+         "sensory_terms": json.dumps(sorted(sensory_terms | single_terms)),
          "recent_after": recent_after,
          "minimum": 2 if len(terms) >= 2 else 1, "candidates": scan_limit},
     ).fetchall()
@@ -360,6 +375,8 @@ def recall_past_episodes(connection, event, before_timestamp, *, recent_after=No
         past_event = json.loads(row["input"])
         decision = {} if row["behavior_status"] in ("blocked", "unavailable") else json.loads(row["decision"] or "{}")
         details = episode_details(past_event, decision)
+        if not details and row["sensory_cues"]:
+            details = ["Noticed " + ", ".join(json.loads(row["sensory_cues"])) + "."]
         sentences = [
             sentence.strip()
             for line in details

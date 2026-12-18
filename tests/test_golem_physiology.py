@@ -226,6 +226,31 @@ class TestFiveSenses(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "quality"):
             golem.run_golem(state, {"senses": {"smell": {"intensity": 50, "quality": "umami"}}})
 
+    def test_food_aroma_contributes_to_flavor_without_merging_ambient_smell(self):
+        state, _ = golem.overlay_log({}, None)
+        muted, _ = golem.overlay_log({"sensory_sensitivity": {"smell": 0}}, None)
+        observations = {"senses": {
+            "taste": {"intensity": 40, "quality": "bitter", "aroma": {"intensity": 80, "quality": "smoky"}},
+            "smell": {"intensity": 100, "quality": "floral", "sustained": True},
+        }}
+        normal = golem.run_golem(state, observations)
+        muted_result = golem.run_golem(muted, observations)
+        flavor = normal["golem_meta"]["flavor"]
+        self.assertEqual(flavor["aroma_quality"], "smoky")
+        self.assertEqual(normal["golem_meta"]["senses"]["smell"]["quality"], "floral")
+        self.assertEqual(normal["golem_meta"]["senses"]["taste"], muted_result["golem_meta"]["senses"]["taste"])
+        self.assertEqual(muted_result["golem_meta"]["flavor"]["aroma_intensity"], 0)
+        self.assertGreater(flavor["intensity"], muted_result["golem_meta"]["flavor"]["intensity"])
+
+        history = normal["next_history"]
+        later = golem.run_golem(state, {"elapsed_ms": 18_000}, history=history)
+        self.assertEqual(later["golem_meta"]["flavor"]["aroma_intensity"], 40)
+        fresh = golem.run_golem(state, {"senses": {"taste": {"intensity": 30, "quality": "salty"}}}, history=history)
+        self.assertNotIn("flavor", fresh["golem_meta"])
+        self.assertIn("smell", fresh["golem_meta"]["senses"])
+        with self.assertRaisesRegex(ValueError, "senses.taste.aroma"):
+            golem.run_golem(state, {"senses": {"taste": {"intensity": 0, "aroma": {"intensity": True}}}})
+
 
 class TestHormoneRegulation(unittest.TestCase):
     """The seven regulatory hormones: dynamics and their behavioral gates."""

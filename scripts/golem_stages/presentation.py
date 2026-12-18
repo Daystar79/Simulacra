@@ -75,8 +75,13 @@ def stage_presentation(t):
     t.feels = f"{t.cue_text} ({t.zone_text})." if t.cue_text else "No salient localized cue."
     t.sensory_cues = []
     for sense, perception in t.sensory_perception.items():
-        detail = f" ({perception['quality']})" if "quality" in perception else ""
+        names = perception.get("cues") or ([perception["quality"]] if "quality" in perception else [])
+        detail = f" ({', '.join(names)})" if names else ""
         t.sensory_cues.append(f"{sense.capitalize()}{detail}: {perception['intensity']}/100")
+    if t.flavor and t.flavor["aroma_intensity"] >= 5:
+        aroma = ", ".join(t.flavor.get("aroma_cues", ())) or t.flavor.get("aroma_quality")
+        detail = f" ({aroma} aroma)" if aroma else ""
+        t.sensory_cues.append(f"Flavor{detail}: {t.flavor['intensity']}/100")
     if t.sensory_cues:
         t.feels += " " + "; ".join(t.sensory_cues) + "."
     if hunger_cue:

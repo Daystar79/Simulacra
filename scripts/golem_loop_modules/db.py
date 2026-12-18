@@ -302,6 +302,7 @@ def compact_event_requests(connection, *, apply=False):
             # Keep the evidence used by recalculate_expectations and recent_events.
             slim = {key: data[key] for key in (
                 "at", "assessment", "body_response", "physical_intensity", "behavior_resolution", "behavior_model_ms",
+                "sensory_memory_cues",
             ) if key in data}
             intensity = data.get("tick", {}).get("psychosomatic_snapshot", {}).get("affective_state", {}).get("emotional_intensity")
             if intensity is not None:

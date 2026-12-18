@@ -870,17 +870,20 @@ def decision_context(request):
     if event.get("trigger") == "behavior_timer" and event["kind"] == "idle":
         guidance = [
             "Use current needs, goals, activity, and behavior_context. Use behavior.choice=select with "
-            "a branch ID, continue, interrupt, defer, or choose inactive. Doing nothing is valid.",
+            "a branch ID, continue, interrupt, defer, or choose inactive. Consider listed interests and projects. "
+            "Doing nothing is valid.",
             "Use timed activity for sleep, meals, or ongoing work. Check available food and recent meals. "
             "Address pressing needs or give need_deferral. Record actual outcomes and experience.stimulus.",
             'Every decision must include body_check with ate and slept booleans and sensation "none" or "felt". '
             "Use the prepared IDs.",
+            "To deliberately recall something private, give experience.stimulus.memory_cues for the next turn.",
         ]
         if context.get("current_goals") or context.get("motivations"):
             guidance.append("Record changes through goal_events or motivation_events when the experience warrants them.")
         if context.get("recalled_memories"):
             guidance.append(
-                "Use relevant recall privately. Treat episodes as approximate. Save a separate remember entry "
+                "Use relevant recall privately, including remembered images or sounds. Treat episodes as approximate. "
+                "Save a separate remember entry "
                 "with the source ID and new evidence if an interpretation changes."
             )
         if context.get("dream_opportunity"):

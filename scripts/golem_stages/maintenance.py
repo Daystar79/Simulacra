@@ -29,7 +29,7 @@ def stage_maintenance(t):
     t.activity = t.stimulus.get("activity", t.history.get("activity", "awake"))
     if t.activity not in ("awake", "resting", "sleeping"):
         raise ValueError("Activity must be awake, resting, or sleeping")
-    t.sensory_history, t.sensory_perception = advance_senses(
+    t.sensory_history, t.sensory_perception, t.flavor, t.sensory_memory_cues = advance_senses(
         t.stimulus.get("senses", {}), t.history.get("senses", {}), t.elapsed_ms / 1000,
         t.state.get("sensory_sensitivity", {}), asleep=t.activity == "sleeping",
     )

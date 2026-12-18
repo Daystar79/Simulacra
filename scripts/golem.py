@@ -88,7 +88,8 @@ def finalize_tick(t):
     if t.schema_errors:
         raise RuntimeError(f"Golem produced invalid snapshot: {t.schema_errors}")
 
-    t.recalled = recall_memories(t.state.get("memories", {}), t.stimulus.get("memory_cues", []))
+    cues = cue_keys(t.stimulus.get("memory_cues", [])) | set(t.sensory_memory_cues)
+    t.recalled = recall_memories(t.state.get("memories", {}), sorted(cues))
     t.recent_inquiries = t.history.get("recent_inquiries", [])
     t.guarded = t.cognitive_regime == "reactive" or t.stress >= 40
     t.intent = conversation_intent(
@@ -105,6 +106,8 @@ def finalize_tick(t):
             "stimulus_warnings": t.stimulus_warnings,
             "emitted_cues": [*t.somatic_cues, *t.sensory_cues],
             **({"senses": t.sensory_perception} if t.sensory_perception else {}),
+            **({"flavor": t.flavor} if t.flavor else {}),
+            **({"sensory_memory_cues": t.sensory_memory_cues} if t.sensory_memory_cues else {}),
             "pressure_tier": t.pressure_tier,
             "time_pressure": t.time_pressure,
             "response_time_ms": t.response_time_ms,

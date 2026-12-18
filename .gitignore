@@ -29,6 +29,9 @@ tmp/
 __pycache__/
 *.pyc
 .venv*/
+/build/
+/dist/
+/*.egg-info/
 
 # Backup files
 backups_*/

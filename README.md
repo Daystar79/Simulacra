@@ -129,6 +129,8 @@ python3 -m venv .venv
 .venv/bin/python scripts/run.py validate
 ```
 
+To install the Python tools and framework data with a `simulacra` command, run `python -m pip install .` from the checkout. In an installed environment, run `simulacra validate` or import the runtime from `simulacra.scripts.golem_loop`.
+
 Downstream applications can extend the pipeline through documented module hooks. The project scope describes the contract between Simulacra and its hosts. [Module registry](Framework/modules.yaml) · [Project scope](PROJECT_SCOPE.md) · [Changelog](CHANGELOG.md)
 
 Maintainers should also see [MAINTENANCE.md](MAINTENANCE.md) for an audit of unused and doc-only paths, plus guidance on calibrating behavior and physiology toward more human-like responses.

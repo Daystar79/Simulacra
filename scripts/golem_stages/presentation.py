@@ -73,6 +73,12 @@ def stage_presentation(t):
     t.cue_text = "; ".join(t.somatic_cues)
     t.zone_text = ", ".join(t.zones)
     t.feels = f"{t.cue_text} ({t.zone_text})." if t.cue_text else "No salient localized cue."
+    t.sensory_cues = []
+    for sense, perception in t.sensory_perception.items():
+        detail = f" ({perception['quality']})" if "quality" in perception else ""
+        t.sensory_cues.append(f"{sense.capitalize()}{detail}: {perception['intensity']}/100")
+    if t.sensory_cues:
+        t.feels += " " + "; ".join(t.sensory_cues) + "."
     if hunger_cue:
         t.feels += f" Hunger: {t.hunger}/100."
     if fatigue_cue:

@@ -101,6 +101,7 @@ from golem_loop_modules.lifecycle import (  # noqa: E402, F401
     operator_flags,
     recent_events,
     resolve,
+    wake_status,
 )
 from golem_loop_modules.projection import (  # noqa: E402, F401
     compact_recent_events,
@@ -228,7 +229,31 @@ def maintain_character(db, *, character_id):
         return maintain_scheduled_sleep(connection, config, datetime.now(timezone.utc))
 
 
+def check_character_wake(db, *, character_id=None, require_profile=False):
+    """Read scheduling metadata on a trusted route before starting a model host."""
+    database = Path(db).resolve(strict=True)
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as connection:
+        connection.row_factory = sqlite3.Row
+        # Use one snapshot for the runtime, queue and delivery checks. Avoid
+        # runtime_config here because it may migrate or adopt the profile.
+        connection.execute("BEGIN")
+        row = connection.execute("SELECT data FROM runtime WHERE id=1").fetchone()
+        if row is None:
+            raise ValueError("Initialize the character database first")
+        config = json.loads(row["data"])
+        if config.get("character_id") != character_id:
+            raise ValueError("Character ID does not match the selected database")
+        if require_profile and not config.get("profile") and not config.get("lifecycle"):
+            raise ValueError("Use --db for this legacy runtime or import it into a new character directory")
+        if config.get("profile") and database.parent.name != character_id:
+            raise ValueError("Profile database must stay in its character's directory")
+        return wake_status(connection, config, datetime.now(timezone.utc))
+
+
 def execute(db, args):
+    if args.command == "wake-status":
+        return check_character_wake(db, character_id=getattr(args, "character_id", None),
+                                    require_profile=bool(getattr(args, "characters_dir", None)))
     if args.command == "maintenance":
         return maintain_character(db, character_id=getattr(args, "character_id", None))
     with transaction(db, mirror=args.command not in {
@@ -718,6 +743,7 @@ def main(argv):
     prepare = commands.add_parser("prepare", help="Prepare or resume one compact host decision")
     prepare.add_argument("--event", type=Path, help="Queue this event first (use - for stdin)")
     prepare.add_argument("--split-cache", action="store_true", help="Split output into static_prefix + dynamic_turn for KV caching")
+    commands.add_parser("wake-status", help="Check for due work without opening a character turn")
     commands.add_parser("maintenance", help="Finish an already scheduled sleep without preparing a character turn")
     commands.add_parser("configure-behavior", help="Configure the timer and host-authorized behavior capabilities").add_argument(
         "settings", type=Path, help="Host settings JSON, or - for stdin")

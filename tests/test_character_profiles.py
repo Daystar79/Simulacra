@@ -92,11 +92,16 @@ class TestCharacterProfiles(unittest.TestCase):
         bound = ("--context-file", str(manifest))
         self.cli(who, *bound, "prepare", "--event", "-",
                  payload={"id": "bed", "kind": "world", "at": start.isoformat()})
+        readiness = self.cli(who, "wake-status")
+        self.assertEqual(readiness, {"status": "ready", "wake": True,
+                                     "reason": "pending_decision", "delivery_due": False})
         self.assertEqual(self.cli(who, "maintenance"), {"status": "waiting_for_host"})
         self.cli(who, *bound, "resolve", "-", payload={"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "bed", "character_id": who, "activity": {
             "op": "start", "id": "sleep", "kind": "sleep", "state": "sleeping", "duration_seconds": 3600,
         }})
         earlier = {"id": "earlier", "kind": "world", "at": (start + timedelta(minutes=30)).isoformat()}
+        self.assertNotIn("maintenance_due", self.cli(who, "wake-status"))
+        self.assertEqual(self.cli(who, "maintenance"), {"status": "waiting_for_host"})
         self.cli(who, *bound, "enqueue", "-", payload=earlier)
         self.assertEqual(self.cli(who, "maintenance"), {"status": "waiting_for_host"})
         self.cli(who, *bound, "prepare")
@@ -109,6 +114,9 @@ class TestCharacterProfiles(unittest.TestCase):
         db = loop.character_database(self.profiles, who)
         with self.assertRaisesRegex(ValueError, "Character ID does not match"):
             loop.maintain_character(db, character_id="rowan_chen")
+        readiness = self.cli(who, "wake-status")
+        self.assertEqual(readiness["reason"], "scheduled_event")
+        self.assertTrue(readiness["maintenance_due"])
         self.assertEqual(self.cli(who, "maintenance"), {"status": "woke"})
         self.assertEqual(loop.maintain_character(db, character_id=who), {"status": "idle"})
         self.assertIn("requires a host context file", self.cli(who, "prepare", check=False))

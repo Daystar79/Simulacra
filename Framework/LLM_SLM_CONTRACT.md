@@ -308,7 +308,7 @@ Note: `psychosomatic_snapshot.autonomic_state.primary_somatic_zones` always cont
 
 - `character_id` is **required** whenever the request includes `character_id` (all multi-character profiles).
 - `reply` is **optional** on `idle`/`plan` turns (omit it when acting privately).
-- `body_check` is **always required** with exact keys `{"ate": bool, "slept": bool, "sensation": "none"|"felt"}`.
+- Include `body_check` with exact keys `{"ate": bool, "slept": bool, "sensation": "none"|"felt"}`. A completed scheduled meal or sleep turn with no newly reported bodily effects can omit the object. Golem derives it from the recorded transition.
 
 ### 4.2 Full Optional Decision Fields
 
@@ -316,9 +316,10 @@ Note: `psychosomatic_snapshot.autonomic_state.primary_somatic_zones` always cont
 |---|---|---|
 | `id` | `string` (required) | Must exactly match `event.id`. |
 | `character_id` | `string` | Required when `request.character_id` is present. |
-| `body_check` | `object` (required) | Exact keys `ate` (bool), `slept` (bool), `sensation` (`"none"` \| `"felt"`). `ate: false` fails if `food_intake` was recorded; `slept: true` fails without a sleeping activity; `sensation: "felt"` fails without a body field in `experience.stimulus`. |
+| `body_check` | `object` | Exact keys `ate` (bool), `slept` (bool), `sensation` (`"none"` \| `"felt"`). Required except when Golem derives it from a completed scheduled meal or sleep with no new bodily report. Explicit assertions still need to match the recorded event. |
 | `reply` | `string` | Use separate marked opening lines for observable action, visible emotion, and a bodily tell. Include only what the listener could perceive. Put any spoken words on their own lines afterward. See [live reply formatting](formatting_rules.md#live-reply-formatting). |
 | `action` / `outcome` | `string` | Private/bookkeeping action taken and observed result (especially for `idle` / `plan` turns or unobserved background work). |
+| `experience.stimulus.senses` | `object` | Physical observations by modality. Each observation has an integer `intensity` from 0 to 100, an optional `quality`, and an optional `sustained` boolean. The incoming event can also supply it under `stimulus.senses`. Golem projects noticeable observations through the existing `current_cues`. [Sensory inputs](../scripts/README.md#five-sense-perception) |
 | `experience` | `object` | Post-turn feedback: `stimulus` (put `food_intake`, `exertion`, `physical_pain`, `emotional_distress`, `physical_pleasure`, `social_comfort`, `playful_stimulation`, `visceral_comfort`, `sexual_pleasure`, `tactile_contact` (int `0..100`), `thermal_contact` (signed int `-100..100`), `musculoskeletal_soreness`, `ocular_fatigue`, `headache`, `somatic_map` (dict), `emotions` (dict) here — **never at top level**), `appraisal` (`interest`, `attraction`, `disgust`, `unease`, `uncertainty`, `anticipation`, `loss`, `frustration`, `delight`, `relief`), `benefit` / `cost`, `relationship_change`. |
 | `activity` | `object` | Duration lifecycle: `{"op": "start"\|"complete"\|"extend"\|"interrupt"\|"resume", "id": "...", "kind": "...", "state": "awake"\|"resting"\|"sleeping", "duration_seconds": 1800, "data": {...}}`. |
 | `need_deferral` | `object` or `list` | Required on `idle` turns if any `pressing_needs` item is not addressed: `{"need": "hunger"\|"fatigue"\|"sleep_debt", "reason": "Finishing the wiring first."}`. |

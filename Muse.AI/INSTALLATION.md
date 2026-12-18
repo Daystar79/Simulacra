@@ -42,6 +42,14 @@ The importer copies the SQLite ledger, pending work, current card and durable lo
 
 ## 4. Configure scheduled agent jobs
 
+Run the readiness check in a local Muse hook or external scheduler before starting a Muse agent. Keep the existing day and night checks in that local scheduler so each character keeps their own cadence and profile. A Muse agent job that runs the check after loading its prompt has already incurred the startup cost.
+
+```bash
+python3 "$SIMULACRA_DIR/scripts/run.py" golem loop --characters-dir "$CHARACTERS_DIR" --character-id "$CHARACTER_ID" wake-status
+```
+
+When `maintenance_due` is true, the scheduler can run `maintenance` locally and check readiness again. This closes a sleep timer the character already authorized. Golem leaves a pending decision, a due behavior evaluation that comes first, or a fresh dream opportunity for the bound host. Start the bound agent for remaining work when `wake` is true. If `wake` is false, the scheduler may wait until `next_wake_at` or poll at its usual interval. Route `delivery_due` to the trusted delivery worker. New incoming messages use the normal incoming path immediately. If the local check errors, report it to the operator and use the existing heartbeat while investigating.
+
 Schedule the host job at the desired cadence. The commands below assume the profile is bound. Omit `--context-file` on unbound profiles. It prepares one due event and follows the decision and receipt contract in the [Muse host guide](SKILL.md#prepare-and-resolve-one-turn).
 
 ```bash

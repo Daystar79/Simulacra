@@ -187,6 +187,46 @@ class TestStressAndEnduranceFidelity(unittest.TestCase):
         self.assertLess(response["sexual_arousal"], resting["psychosomatic_snapshot"]["autonomic_state"]["sexual_arousal"])
 
 
+class TestFiveSenses(unittest.TestCase):
+    def test_all_channels_have_independent_traces_and_neutral_physiology(self):
+        state, _ = golem.overlay_log({"age": 30, "sensory_sensitivity": {"smell": 50}}, None)
+        senses = {
+            "sight": {"intensity": 60, "quality": "motion"},
+            "hearing": {"intensity": 60, "quality": "rhythm"},
+            "smell": {"intensity": 60, "quality": "earthy"},
+            "taste": {"intensity": 60, "quality": "bitter"},
+            "touch": {"intensity": 60, "quality": "texture"},
+        }
+        baseline = golem.run_golem(state, {})
+        noticed = golem.run_golem(state, {"senses": senses})
+        self.assertEqual(set(noticed["golem_meta"]["senses"]), set(senses))
+        self.assertEqual(noticed["golem_meta"]["senses"]["smell"]["intensity"], 30)
+        self.assertIn("Taste (bitter): 60/100", noticed["golem_meta"]["emitted_cues"])
+        self.assertEqual(baseline["psychosomatic_snapshot"]["affective_state"],
+                         noticed["psychosomatic_snapshot"]["affective_state"])
+        history = noticed["next_history"]
+        later = golem.run_golem(state, {"elapsed_ms": 20_000}, history=history)["golem_meta"]["senses"]
+        self.assertNotIn("sight", later)
+        self.assertNotIn("hearing", later)
+        self.assertGreater(later["taste"]["intensity"], later["touch"]["intensity"])
+
+    def test_sustained_input_adapts_and_sleep_attenuates_detection(self):
+        state, _ = golem.overlay_log({}, None)
+        sound = {"hearing": {"intensity": 80, "quality": "rumble", "sustained": True}}
+        arrival = golem.run_golem(state, {"senses": sound})
+        history = arrival["next_history"]
+        later = golem.run_golem(state, {"senses": sound, "elapsed_ms": 30_000}, history=history)
+        self.assertEqual(later["golem_meta"]["senses"]["hearing"]["intensity"], 50)
+        asleep = golem.run_golem(
+            state, {"activity": "sleeping", "senses": {"sight": {"intensity": 100}}}, history=later["next_history"])
+        self.assertNotIn("sight", asleep["golem_meta"]["senses"])
+        self.assertLess(asleep["golem_meta"]["senses"]["hearing"]["intensity"], 50)
+        cleared = golem.run_golem(state, {"senses": {"hearing": {"intensity": 0}}}, history=later["next_history"])
+        self.assertNotIn("senses", cleared["next_history"])
+        with self.assertRaisesRegex(ValueError, "quality"):
+            golem.run_golem(state, {"senses": {"smell": {"intensity": 50, "quality": "umami"}}})
+
+
 class TestHormoneRegulation(unittest.TestCase):
     """The seven regulatory hormones: dynamics and their behavioral gates."""
 

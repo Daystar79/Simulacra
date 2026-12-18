@@ -36,6 +36,30 @@ class TestSubjectiveTime(unittest.TestCase):
 
 
 class TestGolemLoop(unittest.TestCase):
+    def test_sensory_input_and_feedback_reach_the_live_runtime(self):
+        with TemporaryDirectory() as directory:
+            card = Path(directory) / "card.yaml"
+            card.write_text("name: Mira\n", encoding="utf-8")
+            db = Path(directory) / "runtime.sqlite3"
+            now = datetime.now(timezone.utc) - timedelta(seconds=10)
+            golem_loop.initialize_character(db, card, history_at=now.isoformat())
+
+            def decide(request):
+                self.assertIn("Smell (earthy): 55/100", request["current_cues"])
+                return {"id": request["event"]["id"],
+                        "body_check": {"ate": False, "slept": False, "sensation": "felt"},
+                        "experience": {"stimulus": {
+                            "senses": {"taste": {"intensity": 30, "quality": "salty"}}}}}
+
+            result = golem_loop.wake_character(
+                db, decide, event={"id": "sense", "kind": "world", "at": now.isoformat(),
+                                    "stimulus": {"senses": {"smell": {"intensity": 55, "quality": "earthy"}}}},
+                max_events=1,
+            )
+            response = result["events"][0]["body_response"]
+            self.assertEqual(response["after"]["senses"]["taste"]["intensity"], 30)
+            self.assertEqual(response["after"]["senses"]["smell"], response["before"]["senses"]["smell"])
+
     def test_authored_pleasure_source_and_felt_enjoyment_are_distinct(self):
         with TemporaryDirectory() as directory:
             card = Path(directory) / "music.yaml"
@@ -818,11 +842,11 @@ class TestGolemLoop(unittest.TestCase):
                 config = stored
                 event = golem_loop.advance(connection, config, due)
                 request = golem_loop.pending_request(connection)
-                decision = {"id": event["id"], "body_check": {"ate": True, "slept": False, "sensation": "none"},
-                            "activity": {"op": "complete", "id": "meal-1"}}
+                decision = {"id": event["id"], "activity": {"op": "complete", "id": "meal-1"}}
                 self.assertEqual(request["tick"]["next_history"]["hormones"]["dopamine"], resting_dopamine)
                 self.assertIn("applies the stored food intake", golem_loop.decision_context(request)["goal_guidance"])
-                golem_loop.resolve(connection, decision, request["tick"]["next_history"], due)
+                result = golem_loop.resolve(connection, decision, request["tick"]["next_history"], due)
+                self.assertEqual(result["body_check_stats"]["ate"], 1)
                 after = json.loads(connection.execute("SELECT data FROM runtime").fetchone()["data"])
                 value = after["history"]["hunger"]
                 self.assertAlmostEqual(value, 50 + 4 * 0.5 - 30)

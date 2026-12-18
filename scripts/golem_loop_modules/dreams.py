@@ -5,16 +5,18 @@ from golem_time import sleep_stage
 from golem_loop_modules.projection import message_text, resolve_relationship_target
 
 
+def opportunity_due(config, minutes_asleep):
+    return "sleep_dream" not in config and minutes_asleep >= 20
+
+
 def opportunity(connection, config, tick, authored):
     """Offer one scene per sustained sleep, including a sparsely sampled wake."""
-    if "sleep_dream" in config:
-        return None
     history = tick["next_history"]
     minutes = history["minutes_asleep"]
     previous = config["history"]
     if history["activity"] != "sleeping" and previous.get("activity") == "sleeping":
         minutes = previous.get("minutes_asleep", 0) + tick["golem_meta"]["elapsed_ms"] / 60000
-    if minutes < 20:
+    if not opportunity_due(config, minutes):
         return None
     # A prior conversation can matter long after it leaves the active memory window.
     row = connection.execute("""SELECT input FROM events WHERE status='resolved'

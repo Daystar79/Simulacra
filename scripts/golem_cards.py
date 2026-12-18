@@ -25,6 +25,7 @@ from golem_physiology import (DEFAULT_PHYSIOLOGY_CALIBRATION, arousal_regions,
                               card_age, clamp, physiology_calibration,
                               somatic_profile)
 from goal_evolution import current_goals
+from golem_somatic import sensory_sensitivity
 
 
 # Only persist defaults that are character-neutral or already used by the runtime.
@@ -179,6 +180,7 @@ def overlay_durable(
         "skills": list(card.get("skills") or []),
         "physiology_calibration": physiology_calibration(card),
         "somatic_profile": somatic_profile(card),
+        "sensory_sensitivity": sensory_sensitivity(card),
         "arousal_regions": arousal_regions(card),
     }
     snap = log_data.get("snapshot") or {}

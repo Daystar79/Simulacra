@@ -58,12 +58,16 @@ def schedule_activity_due(connection, activity_id, kind, at, revision):
     return due_id
 
 
-def recover_missed_activity_completion(connection, history):
-    """Requeue a legacy activity whose due turn resolved without closing it."""
-    row = connection.execute("""SELECT a.id, a.kind, a.due_at, a.revision
+def missed_activity_completion(connection):
+    return connection.execute("""SELECT a.id, a.kind, a.due_at, a.revision
         FROM activities a JOIN events e ON e.id = a.due_event_id
         WHERE a.status='due' AND e.status='resolved'
         ORDER BY a.started_at LIMIT 1""").fetchone()
+
+
+def recover_missed_activity_completion(connection, history):
+    """Requeue a legacy activity whose due turn resolved without closing it."""
+    row = missed_activity_completion(connection)
     if row is None:
         return
     at = golem.parse_event_time(row["due_at"])

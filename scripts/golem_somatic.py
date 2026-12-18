@@ -25,6 +25,63 @@ ZONE_MAP = {
     "Z6": "Z6_Peripheral_Grounding",
 }
 
+# Seconds of residual noticeability, seconds of adaptation to a steady source,
+# perception gain during sleep, and neutral physical descriptors.
+SENSE_PROFILES = {
+    "sight": (2, 20, 0.0, {"light", "darkness", "contrast", "color", "motion", "pattern"}),
+    "hearing": (4, 30, 0.35, {"tone", "voice", "rhythm", "rumble", "sharp", "muffled"}),
+    "smell": (18, 25, 0.15, {"floral", "earthy", "smoky", "pungent", "sweet", "sour"}),
+    "taste": (35, 60, 0.0, {"sweet", "sour", "salty", "bitter", "umami"}),
+    "touch": (8, 45, 0.3, {"pressure", "vibration", "texture", "warmth", "cold", "movement"}),
+}
+
+
+def sensory_sensitivity(card):
+    settings = card.get("sensory_sensitivity", {})
+    if (not isinstance(settings, dict) or settings.keys() - SENSE_PROFILES.keys()
+            or any(type(value) is not int or not 0 <= value <= 200 for value in settings.values())):
+        raise ValueError("sensory_sensitivity must map known senses to integer gains from 0 to 200")
+    return dict(settings)
+
+
+def advance_senses(observations, previous, elapsed_seconds, sensitivity, *, asleep=False):
+    """Advance sensory traces before applying observations at this tick."""
+    if not isinstance(observations, dict) or observations.keys() - SENSE_PROFILES.keys():
+        raise ValueError("senses must map sight, hearing, smell, taste, or touch to observations")
+    traces, perceptions = {}, {}
+    for sense, (decay, adaptation, sleep_gain, qualities) in SENSE_PROFILES.items():
+        old = previous.get(sense, {})
+        source = old.get("source", 0)
+        quality = old.get("quality")
+        sustained = old.get("sustained", False)
+        floor = source * 0.25 if sustained else 0
+        half_life = adaptation if sustained else decay
+        level = floor + (old.get("level", 0) - floor) * 2 ** (-elapsed_seconds / half_life)
+        if sense in observations:
+            observation = observations[sense]
+            if not isinstance(observation, dict) or observation.keys() - {"intensity", "quality", "sustained"}:
+                raise ValueError(f"senses.{sense} requires intensity and accepts quality and sustained")
+            intensity = observation.get("intensity")
+            new_quality = observation.get("quality")
+            continuous = observation.get("sustained", False)
+            if type(intensity) is not int or not 0 <= intensity <= 100:
+                raise ValueError(f"senses.{sense}.intensity must be an integer from 0 to 100")
+            if new_quality is not None and (not isinstance(new_quality, str) or new_quality not in qualities):
+                raise ValueError(f"senses.{sense}.quality must be one of {', '.join(sorted(qualities))}")
+            if type(continuous) is not bool:
+                raise ValueError(f"senses.{sense}.sustained must be a boolean")
+            if not (sustained and continuous and intensity == source and new_quality == quality):
+                level = intensity
+            source, quality, sustained = intensity, new_quality, continuous
+        if level < 0.5:
+            continue
+        traces[sense] = {"source": source, "level": level, "quality": quality, "sustained": sustained}
+        gain = sensitivity.get(sense, 100) / 100 * (sleep_gain if asleep else 1)
+        intensity = clamp(level * gain)
+        if intensity >= 5:
+            perceptions[sense] = {"intensity": intensity, **({"quality": quality} if quality else {})}
+    return traces, perceptions
+
 
 def parse_realm_num(focus_str: str) -> str:
     m = re.search(r"\b(I|II|III|IV|V|VI|VII|VIII|IX|X)\b", str(focus_str))

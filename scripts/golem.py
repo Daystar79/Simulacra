@@ -103,7 +103,8 @@ def finalize_tick(t):
         "golem_meta": {
             "triggered_rules": t.rules,
             "stimulus_warnings": t.stimulus_warnings,
-            "emitted_cues": t.somatic_cues,
+            "emitted_cues": [*t.somatic_cues, *t.sensory_cues],
+            **({"senses": t.sensory_perception} if t.sensory_perception else {}),
             "pressure_tier": t.pressure_tier,
             "time_pressure": t.time_pressure,
             "response_time_ms": t.response_time_ms,
@@ -125,6 +126,7 @@ def finalize_tick(t):
             "exertion": t.exertion,
             "hunger": t.hunger_level,
             **t.exposure_history,
+            **({"senses": t.sensory_history} if t.sensory_history else {}),
             "physical_pain": t.physical_pain_level,
             "emotional_distress": t.emotional_distress_level,
             "recent_cues": (t.recent_cues + t.somatic_cues)[-10:],

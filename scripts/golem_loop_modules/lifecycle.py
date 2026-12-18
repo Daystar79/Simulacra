@@ -19,7 +19,9 @@ import golem_voice  # noqa: E402
 import goal_evolution  # noqa: E402
 import relationship_memory  # noqa: E402
 from golem_loop_modules import behavior, db as db_mod, dreams, reading, recall, residue
-from golem_loop_modules.activities import active_activity, apply_activity_decision, recover_missed_activity_completion  # noqa: E402
+from golem_loop_modules.activities import (  # noqa: E402
+    active_activity, apply_activity_decision, missed_activity_completion, recover_missed_activity_completion,
+)
 from golem_loop_modules.cache import (  # noqa: E402
     build_identity_anchor,
     cached_identity,
@@ -87,7 +89,7 @@ BODY_STIMULUS_FIELDS = {
     "threat_level", "social_pressure", "somatic_map", "emotions",
     "physical_pleasure", "sexual_pleasure", "sexual_arousal",
     "social_comfort", "playful_stimulation", "visceral_comfort",
-    "tactile_contact", "thermal_contact",
+    "tactile_contact", "thermal_contact", "senses",
     "musculoskeletal_soreness", "ocular_fatigue", "headache",
 }
 SLEEP_ONSET = re.compile(
@@ -521,7 +523,7 @@ def apply_appraisal(connection, request, appraisal, experience=None, *, decision
     # Appraise at the same instant, retaining the scene without replaying one-time effects.
     stimulus = dict(event.get("stimulus", {}))
     for field in ("food_intake", "conversation", "memory_cues", "sexual_arousal", "urge", "emotions",
-                  "physical_pleasure", "sexual_pleasure"):
+                  "physical_pleasure", "sexual_pleasure", "senses"):
         stimulus.pop(field, None)
     stimulus.update(event_label=event["id"], event_at=request["at"], appraisal=appraisal)
     if isinstance(experience, dict):
@@ -557,6 +559,7 @@ def apply_appraisal(connection, request, appraisal, experience=None, *, decision
                   "physical_pleasure", "sexual_pleasure", "orgasm", "orgasm_recovery", "fatigue",
                   "somatic_telemetry", "endocrine_state")
         return {**{key: body[key] for key in fields if key in body},
+                **({"senses": tick["golem_meta"]["senses"]} if tick.get("golem_meta", {}).get("senses") else {}),
                 "somatic_map": body.get("somatic_map", {}),
                 "emotions": tick["psychosomatic_snapshot"]["affective_state"].get("emotions", {}),
                 "interest": tick["next_history"]["appraisal_effects"]["interest"]}
@@ -713,7 +716,10 @@ def resolve(connection, decision, history, now):
         if owner:
             accepted.setdefault("character_id", owner)  # Pre-profile delivery retry.
         if accepted == decision:
-            return {"id": event_id, "resolved": False}
+            receipt = db_mod.completed_event(connection, event_id)
+            return {"id": event_id, "resolved": False, **(
+                {"next_wake_at": receipt["next_wake_at"]} if "next_wake_at" in receipt else {}
+            )}
     if not row or row["status"] != "pending":
         raise ValueError("Decision must refer to the pending event")
     top_level_stimulus = decision.get("stimulus")
@@ -765,12 +771,14 @@ def resolve(connection, decision, history, now):
     result = {"id": event_id, "resolved": True}
     activity_transition = None
     activity = decision.get("activity")
+    due_sleep = False
     if request["event"].get("activity_due"):
         due = connection.execute(
             "SELECT id, state FROM activities WHERE due_event_id=? AND status='due'", (event_id,)
         ).fetchone()
         if due:
-            if activity is None and due["state"] == "sleeping":
+            due_sleep = due["state"] == "sleeping"
+            if activity is None and due_sleep:
                 activity = {"op": "complete", "id": due["id"]}
             if not activity or activity.get("id") != due["id"] or activity.get("op") not in (
                 "complete", "extend", "interrupt"
@@ -789,17 +797,25 @@ def resolve(connection, decision, history, now):
             and states_sleep_onset(decision)
             and (activity_transition or {}).get("state") != "sleeping"):
         raise ValueError("If the character falls asleep, include a timed sleeping activity in the decision")
-    body_check = validated_body_check(decision)
     # Cross-checks compare structured fields against structured records only;
     # the host never grades her feelings, only the paperwork and its contradictions.
     experience_fields = decision.get("experience") if isinstance(decision.get("experience"), dict) else {}
     observed_fields = experience_fields.get("stimulus") if isinstance(experience_fields.get("stimulus"), dict) else {}
-    meal_recorded = ("food_intake" in ((activity_transition or {}).get("effects") or {})
-                     or "food_intake" in experience_fields or "food_intake" in observed_fields)
+    scheduled_intake = "food_intake" in ((activity_transition or {}).get("effects") or {})
+    meal_recorded = scheduled_intake or "food_intake" in experience_fields or "food_intake" in observed_fields
+    slept_during_tick = request["tick"]["next_history"].get("activity") == "sleeping"
+    completed_bodily_activity = (
+        request["event"].get("activity_due") and (activity_transition or {}).get("op") == "complete"
+        and (scheduled_intake or due_sleep)
+    )
+    if ("body_check" not in decision and completed_bodily_activity
+            and not ("food_intake" in experience_fields or BODY_STIMULUS_FIELDS & observed_fields.keys())):
+        body_check = {"ate": scheduled_intake, "slept": slept_during_tick, "sensation": "none"}
+    else:
+        body_check = validated_body_check(decision)
     if meal_recorded and body_check["ate"] is False:
         raise ValueError("Food intake is recorded this turn; body_check.ate contradicts the record")
-    sleeping_now = ((activity_transition or {}).get("state") == "sleeping"
-                    or request["tick"]["next_history"].get("activity") == "sleeping")
+    sleeping_now = (activity_transition or {}).get("state") == "sleeping" or slept_during_tick
     if body_check["slept"] and not sleeping_now:
         raise ValueError("body_check.slept is asserted without a sleeping activity this turn")
     if body_check["sensation"] == "felt" and not (BODY_STIMULUS_FIELDS & observed_fields.keys()):
@@ -973,6 +989,12 @@ def resolve(connection, decision, history, now):
             elif op == "complete" or decision.get("outcome"):
                 resolution["status"] = "completed"
         result["behavior_status"] = resolution["status"]
+        if resolution["status"] == "inactive" and request["event"].get("trigger") == "behavior_timer":
+            queued = connection.execute("SELECT min(due) FROM events WHERE status='queued'").fetchone()[0]
+            timer = config.get("behavior_due_at", config["idle_at"])
+            due = min(timer, queued) if queued is not None else timer
+            resolution["next_wake_at"] = datetime.fromtimestamp(due, timezone.utc).isoformat()
+            result["next_wake_at"] = resolution["next_wake_at"]
         connection.execute("UPDATE events SET request=? WHERE id=?", (json.dumps(request), event_id))
     if request["event"]["kind"] != "idle":
         ensure_episode_index(connection)
@@ -996,27 +1018,88 @@ def next_queued_event(connection, now):
     ).fetchone()
 
 
-def maintain_scheduled_sleep(connection, config, now):
-    """Complete an accepted sleep timer without preparing a character decision."""
+def behavior_deadline(config):
+    deadline = config.get("behavior_due_at")
+    if deadline is not None and config["history"].get("last_event_at"):
+        deadline = max(deadline, golem.parse_event_time(config["history"]["last_event_at"]).timestamp())
+    return deadline
+
+
+def wake_status(connection, config, now):
+    """Report scheduler readiness without running a tick or preparing a turn."""
+    status = config.get("lifecycle")
+    if status:
+        return {"status": status, "wake": status == "deleting"}
+    tables = {row[0] for row in connection.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('activities','behavior_delivery')"
+    )}
+    delivery_due = "behavior_delivery" in tables and connection.execute(
+        "SELECT 1 FROM behavior_delivery WHERE status='pending' LIMIT 1"
+    ).fetchone() is not None
+    if connection.execute("SELECT 1 FROM events WHERE status='pending' LIMIT 1").fetchone():
+        return {"status": "ready", "wake": True, "reason": "pending_decision", "delivery_due": delivery_due}
+    if (config.get("character_id") and "behavior_settings" not in config
+            and not config.get("behavior_opt_out")):
+        # The regular runtime seeds new timers. A read-only preflight cannot.
+        return {"status": "ready", "wake": True, "reason": "schedule_setup", "delivery_due": delivery_due}
+    if "activities" in tables and missed_activity_completion(connection):
+        return {"status": "ready", "wake": True, "reason": "activity_recovery", "delivery_due": delivery_due}
+
+    deadline = behavior_deadline(config)
+    if deadline is None:
+        deadline = config["idle_at"]
+        reason = "idle_timer"
+    else:
+        reason = "behavior_timer"
+    queued = connection.execute("SELECT min(due) FROM events WHERE status='queued'").fetchone()[0]
+    if queued is not None and (queued < deadline or (queued == deadline and reason == "idle_timer")):
+        deadline, reason = queued, "scheduled_event"
+    if deadline <= now.timestamp():
+        result = {"status": "ready", "wake": True, "reason": reason, "delivery_due": delivery_due}
+        if reason == "scheduled_event" and "activities" in tables:
+            status, _, _ = scheduled_sleep_maintenance(connection, config, now)
+            if status == "ready":
+                result["maintenance_due"] = True
+        return result
+    return {"status": "idle", "wake": False, "delivery_due": delivery_due,
+            "next_wake_at": datetime.fromtimestamp(deadline, timezone.utc).isoformat()}
+
+
+def scheduled_sleep_maintenance(connection, config, now):
+    """Check whether a sleep completion can run before the next character decision."""
     if connection.execute("SELECT 1 FROM events WHERE status='pending'").fetchone():
-        return {"status": "waiting_for_host"}
+        return "waiting_for_host", None, None
     sleep = active_activity(connection)
     if (config["history"].get("activity") != "sleeping" or not sleep
             or sleep["state"] != "sleeping" or sleep["status"] != "active"):
-        return {"status": "idle"}
+        return "idle", None, None
     event = next_queued_event(connection, now)
     if event is None:
-        return {"status": "idle"}
+        return "idle", None, None
     if event["id"] != sleep["due_event_id"]:
-        return {"status": "waiting_for_host"}
+        return "waiting_for_host", None, None
     if sleep["data"].get("effects") or sleep["data"].get("topic"):
-        return {"status": "waiting_for_host"}
+        return "waiting_for_host", None, None
+    timer = behavior_deadline(config)
+    if timer is not None and timer <= event["due"]:
+        return "waiting_for_host", None, None
 
     at = datetime.fromtimestamp(event["due"], timezone.utc)
-    if config["history"].get("last_event_at"):
-        at = max(at, golem.parse_event_time(config["history"]["last_event_at"]))
+    last_at = golem.parse_event_time(config["history"].get("last_event_at") or sleep["started_at"])
+    at = max(at, last_at)
     if at > now:
-        return {"status": "idle"}
+        return "idle", None, None
+    minutes = config["history"].get("minutes_asleep", 0) + (at - last_at).total_seconds() / 60
+    if dreams.opportunity_due(config, minutes):
+        return "waiting_for_host", None, None
+    return "ready", {**dict(event), "activity_id": sleep["id"]}, at
+
+
+def maintain_scheduled_sleep(connection, config, now):
+    """Complete an accepted sleep timer without preparing a character decision."""
+    status, event, at = scheduled_sleep_maintenance(connection, config, now)
+    if status != "ready":
+        return {"status": status}
     # Only the accepted timer drives this transition. No input from the
     # maintenance caller becomes a stimulus, a reply, or a memory.
     tick, _, _, _ = body_tick(config, {"activity": "awake", "event_at": at.isoformat(),
@@ -1025,8 +1108,9 @@ def maintain_scheduled_sleep(connection, config, now):
     dream = dreams.recollection(config.get("sleep_dream", {}))
     if dream:
         config["waking_dream"] = {**dream, "at": at.isoformat()}
-    connection.execute("UPDATE activities SET status='due' WHERE id=?", (sleep["id"],))
-    apply_activity_decision(connection, {"op": "complete", "id": sleep["id"]}, event["id"], at.isoformat())
+    activity_id = event["activity_id"]
+    connection.execute("UPDATE activities SET status='due' WHERE id=?", (activity_id,))
+    apply_activity_decision(connection, {"op": "complete", "id": activity_id}, event["id"], at.isoformat())
     connection.execute("UPDATE events SET status='maintained' WHERE id=?", (event["id"],))
     connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     return {"status": "woke"}
@@ -1038,9 +1122,7 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True):
         return {"status": "waiting_for_host"}
     recover_missed_activity_completion(connection, config["history"])
     row = next_queued_event(connection, now)
-    deadline = config.get("behavior_due_at")
-    if deadline is not None and config["history"].get("last_event_at"):
-        deadline = max(deadline, golem.parse_event_time(config["history"]["last_event_at"]).timestamp())
+    deadline = behavior_deadline(config)
     autonomous = (allow_autonomous and deadline is not None and deadline <= now.timestamp()
                   and (row is None or deadline <= row["due"]))
     if row and not autonomous:

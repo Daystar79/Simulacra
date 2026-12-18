@@ -120,6 +120,7 @@ class TestEndogenousBehavior(unittest.TestCase):
 
         result = self.turn(second, decide)
         self.assertNotIn("reply", result)
+        self.assertEqual(result["next_wake_at"], second["at"])
         self.assertEqual(self.status()["last_event_at"], second["at"])
         loop.wake_character(self.db, lambda req: self.resolve(req), max_events=1)
         with loop.transaction(self.db) as conn:
@@ -129,6 +130,29 @@ class TestEndogenousBehavior(unittest.TestCase):
         metrics = self.operation("behavior-metrics")
         self.assertEqual(metrics["timer_evaluations"], 1)
         self.assertEqual(metrics["inactive_evaluations"], 1)
+
+    def test_wake_status_checks_due_work_without_preparing_or_changing_the_body(self):
+        self.configure(interval_seconds=600)
+        future = self.event("appointment", 450, kind="plan")
+        with loop.transaction(self.db) as conn:
+            config = loop.runtime_config(conn)
+            loop.enqueue(conn, future, config["history"], self.start)
+            before = conn.execute("SELECT data FROM runtime").fetchone()[0]
+        idle = loop.check_character_wake(self.db, character_id="mira")
+        self.assertEqual(idle, {"status": "idle", "wake": False, "delivery_due": False,
+                                "next_wake_at": future["at"]})
+        with loop.transaction(self.db) as conn:
+            config = loop.runtime_config(conn)
+            loop.enqueue(conn, self.event("alarm", 60), config["history"], self.start)
+        ready = loop.check_character_wake(self.db, character_id="mira")
+        self.assertEqual(ready, {"status": "ready", "wake": True, "reason": "scheduled_event", "delivery_due": False})
+        with loop.transaction(self.db) as conn:
+            self.assertEqual(conn.execute("SELECT data FROM runtime").fetchone()[0], before)
+            self.assertEqual(conn.execute("SELECT status FROM events WHERE id='alarm'").fetchone()[0], "queued")
+            loop.advance(conn, loop.runtime_config(conn), self.start + timedelta(seconds=60))
+        self.assertEqual(loop.check_character_wake(self.db, character_id="mira")["reason"], "pending_decision")
+        with self.assertRaisesRegex(ValueError, "Character ID does not match"):
+            loop.check_character_wake(self.db, character_id="rowan")
 
     def test_private_acquisition_and_refusal_survive_restart(self):
         incoming = {"kind": "incoming", "relationship_target": "ari", "request_id": "company"}
@@ -162,6 +186,7 @@ class TestEndogenousBehavior(unittest.TestCase):
 
     def test_outbound_contact_is_a_private_choice_and_a_single_public_dispatch(self):
         self.configure(interval_seconds=30)
+        self.assertEqual(loop.check_character_wake(self.db, character_id="mira")["reason"], "behavior_timer")
 
         def decide(request):
             self.assertEqual(request["event"]["trigger"], "behavior_timer")
@@ -173,6 +198,9 @@ class TestEndogenousBehavior(unittest.TestCase):
         result = loop.wake_character(self.db, decide, max_events=1)["events"][0]
         self.assertEqual(result["behavior_status"], "pending")
         self.assertNotIn("reply", result)
+        readiness = loop.check_character_wake(self.db, character_id="mira")
+        self.assertTrue(readiness["delivery_due"])
+        self.assertFalse(readiness["wake"])
         with ThreadPoolExecutor(2) as pool:
             receipts = list(pool.map(lambda _: self.operation("behavior-claim")["delivery"], range(2)))
         delivery, = [receipt for receipt in receipts if receipt]
@@ -186,6 +214,7 @@ class TestEndogenousBehavior(unittest.TestCase):
         self.assertEqual(self.operation("behavior-result", result=confirmation),
                          self.operation("behavior-result", result=confirmation))
         self.assertEqual(self.operation("behavior-claim"), {"delivery": None})
+        self.assertFalse(loop.check_character_wake(self.db, character_id="mira")["delivery_due"])
         with loop.transaction(self.db) as conn:
             saved = json.loads(conn.execute("SELECT decision FROM events").fetchone()[0])
             self.assertEqual(saved["behavior"]["reason"], "She misses him.")
@@ -275,3 +304,28 @@ class TestEndogenousBehavior(unittest.TestCase):
         self.assertEqual(metrics["resolved_evaluations"], 96)
         self.assertEqual(metrics["inactive_evaluations"], 96)
         self.assertEqual(metrics["delivery_statuses"], {})
+
+    def test_inactive_timer_uses_a_short_prompt_and_preserves_its_next_wake_on_retry(self):
+        self.configure(interval_seconds=60)
+        at = self.start + timedelta(seconds=60)
+        with loop.transaction(self.db) as conn:
+            config = loop.runtime_config(conn)
+            loop.advance(conn, config, at)
+            full = loop.pending_request(conn)
+            packet = loop.prompt_cache_split(full)["dynamic_turn"]
+            guidance = packet["goal_guidance"]
+            self.assertLess(len(guidance), len(full["goal_guidance"]) / 2)
+            self.assertIn("choose inactive", guidance)
+            self.assertIn("body_check", guidance)
+            self.assertIn("must_respect", packet["packet_tiers"])
+            decision = self.resolve(packet, behavior={"choice": "inactive"})
+            expected = (at + timedelta(seconds=60)).isoformat()
+            self.assertEqual(loop.resolve(conn, decision, full["tick"]["next_history"], at)["next_wake_at"],
+                             expected)
+        with loop.transaction(self.db) as conn:
+            self.assertEqual(loop.completed_event(conn, decision["id"])["next_wake_at"], expected)
+            retry = loop.resolve(conn, decision, full["tick"]["next_history"], at)
+            self.assertEqual(retry, {"id": decision["id"], "resolved": False, "next_wake_at": expected})
+            self.assertEqual(loop.advance(conn, loop.runtime_config(conn), at), {"status": "idle"})
+            self.assertEqual(loop.advance(conn, loop.runtime_config(conn), at + timedelta(seconds=60))["status"],
+                             "pending")

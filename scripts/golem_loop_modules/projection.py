@@ -34,7 +34,8 @@ BODY_FEEDBACK_GUIDANCE = (
     "playful_stimulation (tickling, light play), and visceral_comfort (warmth from food or drink); none of "
     "them raise sexual arousal. Localized touch uses tactile_contact, a contact event can carry "
     "thermal_contact as a signed delta (-100 to 100), and physical strain uses musculoskeletal_soreness, "
-    "ocular_fatigue, or headache. Choose scores from what the character experienced. Omit body input on a turn with no new "
+    "ocular_fatigue, or headache. Use senses for direct sight, hearing, smell, taste, and touch observations. "
+    "Choose scores from what the character experienced. Omit body input on a turn with no new "
     "bodily effect. Send these fields even when the character has no outward reply. Every decision must "
     "include body_check: {\"ate\": true or false, \"slept\": true or false, \"sensation\": \"none\" or \"felt\"} "
     "- asserted from what actually happened to the character's body this turn, even when all negative. "
@@ -117,7 +118,8 @@ def compact_recent_events(events, older_limit=None):
             item["text"] = utterance[:limit]
         resolution = entry.get("behavior_resolution")
         if resolution:
-            item["behavior_resolution"] = resolution
+            item["behavior_resolution"] = {key: value for key, value in resolution.items()
+                                           if key != "next_wake_at"}
             selected = decision.get("behavior", {})
             item["behavior"] = {key: selected[key] for key in ("choice", "branch", "reason") if key in selected}
         blocked = resolution and resolution["status"] in ("blocked", "unavailable", "pending")
@@ -567,7 +569,18 @@ def pending_request(connection):
         if follow_up:
             request["goal_guidance"] = " ".join([request.get("goal_guidance", ""), *follow_up]).strip()
     if request["event"]["kind"] != "incoming":
-        request["goal_guidance"] = " ".join(filter(None, (request.get("goal_guidance"), BODY_FEEDBACK_GUIDANCE)))
+        activity = request.get("activity") or {}
+        recorded_bodily_activity = request["event"].get("activity_due") and (
+            activity.get("state") == "sleeping" or "food_intake" in activity.get("data", {}).get("effects", {})
+        )
+        body_guidance = BODY_FEEDBACK_GUIDANCE
+        if recorded_bodily_activity:
+            body_guidance = (
+                "Golem can supply body_check for a completed scheduled meal or sleep without new body observations. "
+                "For any other decision, include body_check with ate and slept booleans and sensation none or felt. "
+                "Report any new bodily effects in experience.stimulus."
+            )
+        request["goal_guidance"] = " ".join(filter(None, (request.get("goal_guidance"), body_guidance)))
     if request.get("behavior_context"):
         request["goal_guidance"] = " ".join(filter(None, (request.get("goal_guidance"), (
             "Use behavior_context as a list of possibilities. Choose by the character's feelings, priorities, and "
@@ -854,6 +867,30 @@ def decision_context(request):
     voice_drift = guidance.get("voice_drift")
     if isinstance(voice_drift, dict) and voice_drift:
         context["voice_drift"] = voice_drift
+    if event.get("trigger") == "behavior_timer" and event["kind"] == "idle":
+        guidance = [
+            "Use current needs, goals, activity, and behavior_context. Use behavior.choice=select with "
+            "a branch ID, continue, interrupt, defer, or choose inactive. Doing nothing is valid.",
+            "Use timed activity for sleep, meals, or ongoing work. Check available food and recent meals. "
+            "Address pressing needs or give need_deferral. Record actual outcomes and experience.stimulus.",
+            'Every decision must include body_check with ate and slept booleans and sensation "none" or "felt". '
+            "Use the prepared IDs.",
+        ]
+        if context.get("current_goals") or context.get("motivations"):
+            guidance.append("Record changes through goal_events or motivation_events when the experience warrants them.")
+        if context.get("recalled_memories"):
+            guidance.append(
+                "Use relevant recall privately. Treat episodes as approximate. Save a separate remember entry "
+                "with the source ID and new evidence if an interpretation changes."
+            )
+        if context.get("dream_opportunity"):
+            guidance.append("Use dream for any private dream and preserve sleep until an eligible wake.")
+        if any(contact["available"] for contact in (context.get("behavior_context") or {}).get("contacts", [])):
+            guidance.append(
+                "For authorized contact use behavior select with branch=contact, recipient and message. "
+                "Wait for the actual delivery or response before recording an outcome."
+            )
+        context["goal_guidance"] = " ".join(guidance)
     context["packet_tiers"] = build_packet_tiers(request, context)
     return context
 

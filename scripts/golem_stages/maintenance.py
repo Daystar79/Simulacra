@@ -19,6 +19,7 @@ import math
 
 from golem_physiology import DEFAULT_PHYSIOLOGY_CALIBRATION, EXPOSURE_RESPONSES, PLEASURE_HALF_LIFE_MINUTES, PLEASURE_SUBCHANNELS, SOMATIC_BASELINES, THERMAL_BASELINE, THERMAL_HALF_LIFE_MINUTES, advance_hormone, canon_adult, clamp, felt_pleasure
 from golem_time import parse_event_time
+from golem_somatic import advance_senses
 
 
 
@@ -28,6 +29,10 @@ def stage_maintenance(t):
     t.activity = t.stimulus.get("activity", t.history.get("activity", "awake"))
     if t.activity not in ("awake", "resting", "sleeping"):
         raise ValueError("Activity must be awake, resting, or sleeping")
+    t.sensory_history, t.sensory_perception = advance_senses(
+        t.stimulus.get("senses", {}), t.history.get("senses", {}), t.elapsed_ms / 1000,
+        t.state.get("sensory_sensitivity", {}), asleep=t.activity == "sleeping",
+    )
     previous_activity = t.history.get("activity", "awake")
     at = t.clock_state.get("last_event_at")
     # A timestamped event changes activity at the end of the elapsed interval.

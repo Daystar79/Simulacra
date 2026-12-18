@@ -110,7 +110,7 @@ class TestDreams(unittest.TestCase):
         def decide(req):
             self.assertEqual(req["activity"]["status"], "due")
             self.assertIn("Process this due event", req["goal_guidance"])
-            return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": req["event"]["id"], "dream": {"scene": "An empty harbor", "mood": {"wonder": 30}}}
+            return {"id": req["event"]["id"], "dream": {"scene": "An empty harbor", "mood": {"wonder": 30}}}
         loop.wake_character(self.db, decide, max_events=1)
         with loop.transaction(self.db) as connection:
             state = loop.runtime_config(connection)["history"]

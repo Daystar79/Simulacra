@@ -7,6 +7,7 @@ emotional_distress_tolerance: 50
 biological_sex: unspecified  # female, male, intersex, or unspecified
 arousal_regions: null  # Optional list of genital sites. [] uses shared regions only.
 somatic_baselines: {}  # Optional independent 0–100 estradiol, testosterone, resting_register indices
+sensory_sensitivity: {}  # Optional 0–200 gain per sense. Each defaults to 100.
 pleasure_sources: []  # General enjoyment, e.g. solving a puzzle with a friend
 physical_pleasure_sources: []  # Bodily comfort, e.g. warm water on tired hands
 sexual_pleasure_sources: []  # Optional private preferences for a confirmed adult

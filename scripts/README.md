@@ -459,6 +459,26 @@ Body states are not a single threshold. Pleasure and arousal cues are graded int
 
 The decision packet also carries a `body_echo`: the last few self-reported sensations from the character's own resolved decisions (field, value, band, how long ago, newest first). Sourced only from her decision record; nothing host-authored enters it. A state can build across a scene instead of restarting at zero each turn — and a quiet decision adds nothing to it.
 
+### Five-sense perception
+
+The trusted host can supply `event.stimulus.senses` for a stimulus the character encounters. Simulacra can record a new observation under `experience.stimulus.senses` when its chosen action exposes the character to something. For example, an ordinary sound and a lingering taste can be recorded together.
+
+```json
+{"senses":{"hearing":{"intensity":45,"quality":"rumble","sustained":true},"taste":{"intensity":30,"quality":"bitter"}}}
+```
+
+| Sense | Optional qualities | Transient half-life |
+| --- | --- | --- |
+| Sight | `light`, `darkness`, `contrast`, `color`, `motion`, `pattern` | 2 seconds |
+| Hearing | `tone`, `voice`, `rhythm`, `rumble`, `sharp`, `muffled` | 4 seconds |
+| Smell | `floral`, `earthy`, `smoky`, `pungent`, `sweet`, `sour` | 18 seconds |
+| Taste | `sweet`, `sour`, `salty`, `bitter`, `umami` | 35 seconds |
+| Touch | `pressure`, `vibration`, `texture`, `warmth`, `cold`, `movement` | 8 seconds |
+
+An instantaneous observation fades on its own. A sustained observation stays in effect until it changes or the host reports intensity zero. Its noticeability eases toward a quarter of its original strength as the character adapts. Repeating an identical sustained observation preserves that adaptation. Sleep reduces or suppresses sensory noticeability. A card can set individual `sensory_sensitivity` gains from 0 to 200, where 100 is the default. These rates and gains model noticeability for simulation.
+
+Noticeable perceptions appear in the existing `current_cues` and in private `golem_meta.senses` diagnostics. Fractional traces persist in `next_history.senses`. Use the existing exposure and pain inputs for physical strain, `somatic_map` for localized bodily reports, and pleasure and appraisal inputs for what the character felt about an experience. Simulacra determines the meaning and response.
+
 ### Time since waking
 
 A timestamped transition out of sleep saves `last_wake_at` and `last_wake_event_id` in the character’s history. The host can read both and `hours_since_wake` in `maintenance_needs`. The runtime calculates elapsed scene time from the recorded wake across midnight and restarts. The next actual wake resets the anchor. A scheduled sleep wakes the character when the due event resolves unless the host explicitly extends it. Existing histories get a wake anchor at their next recorded transition out of sleep. If an older runtime resolved a scheduled sleep event without closing the activity, the next background tick queues a recovery wake at the original due time or the latest processed scene timestamp, whichever is later.
@@ -514,6 +534,14 @@ Pass `--context-file` for subsequent access to a bound profile, including backgr
 The GUID is an identity check between the trusted loader and the database. Keep the desk and character retrieval and write paths isolated, and keep manifest selection under host control. The host still owns delivery routing and verification before sending a receipt to a room.
 
 For host-only continuity and Daylight notes, use `context-notes` on a private bound profile. These records travel with the profile database. [Muse scoped memory charter](../Muse.AI/MEMORY.md)
+
+### Check for due work before loading a model
+
+Run `golem loop --characters-dir DIR --character-id ID wake-status` from a local scheduler. For a legacy database, use `--db PATH` and supply its character ID if it has one. The check reads the queue and timers without preparing a decision. A trusted bound-profile scheduler can check readiness before loading the context manifest. The normal prepare, resolve, and delivery commands apply their existing access checks.
+
+A ready result returns `wake: true` and the reason. An idle result returns `wake: false` and the next deadline. A pending delivery sets `delivery_due` for the delivery worker independently of whether a model turn is due. Wake on new incoming events through the ordinary host input path.
+
+When `maintenance_due` is true, run `maintenance` on the same route and check readiness again before waking the host. This lets Golem complete an accepted sleep timer locally while preserving earlier decisions and fresh dream opportunities.
 
 ### Run scheduled sleep maintenance
 

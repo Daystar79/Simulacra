@@ -88,7 +88,7 @@ At the due event, the character decides whether to complete or extend it. Comple
 
 Give completed activities a concrete `action` and `outcome` so the event ledger reflects what happened. For a meal that happens immediately, report both the action and its bodily effect in the same decision.
 
-Every decision carries a signed `body_check` — `{"ate": bool, "slept": bool, "sensation": "none"|"felt"}` — asserted every turn, even when all negative. `ate` is true when food intake is recorded this turn (a completed meal activity or `experience.stimulus.food_intake`); `slept` is true only on a turn with a sleeping activity; `sensation` is `"felt"` when the decision also reports a bodily field in `experience.stimulus`. A missing or contradictory `body_check` raises and leaves the event pending for a corrected decision.
+Include `body_check` — `{"ate": bool, "slept": bool, "sensation": "none"|"felt"}` — asserted every turn, even when all negative. `ate` is true when food intake is recorded this turn (a completed meal activity or `experience.stimulus.food_intake`); `slept` is true only on a turn with a sleeping activity; `sensation` is `"felt"` when the decision also reports a bodily field in `experience.stimulus`. A completed scheduled meal or sleep without new bodily effects can omit it. Golem derives it from the recorded transition.
 
 ```json
 {"character_id":"rowan","id":"PENDING_EVENT_ID","body_check":{"ate":true,"slept":false,"sensation":"none"},"action":"Eats the soup left from lunch.","outcome":"Finishes the bowl and puts it in the sink.","experience":{"stimulus":{"food_intake":25}}}

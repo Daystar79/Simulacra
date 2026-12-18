@@ -29,9 +29,14 @@ def stage_maintenance(t):
     t.activity = t.stimulus.get("activity", t.history.get("activity", "awake"))
     if t.activity not in ("awake", "resting", "sleeping"):
         raise ValueError("Activity must be awake, resting, or sleeping")
+    provenance = {"source": t.sensory_source}
+    if "event_label" in t.stimulus:
+        provenance["event_id"] = t.event_label
+    if t.clock_state.get("last_event_at"):
+        provenance["at"] = t.clock_state["last_event_at"]
     t.sensory_history, t.sensory_perception, t.flavor, t.sensory_memory_cues = advance_senses(
         t.stimulus.get("senses", {}), t.history.get("senses", {}), t.elapsed_ms / 1000,
-        t.state.get("sensory_sensitivity", {}), asleep=t.activity == "sleeping",
+        t.state.get("sensory_sensitivity", {}), provenance=provenance, asleep=t.activity == "sleeping",
     )
     previous_activity = t.history.get("activity", "awake")
     at = t.clock_state.get("last_event_at")

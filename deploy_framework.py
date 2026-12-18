@@ -55,6 +55,7 @@ FRAMEWORK_FILES = [
     "Framework/rules_index.yaml",
     "Framework/Psychology/realm_data.yaml",
     "Framework/Schemas/psychosomatic_state.json",
+    "Framework/Schemas/sensory_provenance.json",
     "Framework/natural_prose.md",
     "Framework/Drafting_Workflow.md",     # stub → Main
     "Framework/formatting_rules.md",

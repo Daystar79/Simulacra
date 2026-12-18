@@ -213,10 +213,18 @@ class TestFiveSenses(unittest.TestCase):
     def test_sustained_input_adapts_and_sleep_attenuates_detection(self):
         state, _ = golem.overlay_log({}, None)
         sound = {"hearing": {"intensity": 80, "quality": "rumble", "sustained": True}}
-        arrival = golem.run_golem(state, {"senses": sound})
+        arrival = golem.run_golem(state, {"event_label": "first", "senses": sound})
         history = arrival["next_history"]
-        later = golem.run_golem(state, {"senses": sound, "elapsed_ms": 30_000}, history=history)
+        later = golem.run_golem(state, {"event_label": "repeat", "senses": sound, "elapsed_ms": 30_000}, history=history)
         self.assertEqual(later["golem_meta"]["senses"]["hearing"]["intensity"], 50)
+        origin = later["golem_meta"]["senses"]["hearing"]["provenance"]
+        self.assertEqual(origin, {"source": "standalone", "event_id": "first"})
+        legacy = {"senses": {"hearing": {key: value for key, value in history["senses"]["hearing"].items()
+                                          if key != "provenance"}}}
+        carried = golem.run_golem(state, {"elapsed_ms": 1000}, history=legacy)
+        self.assertNotIn("provenance", carried["golem_meta"]["senses"]["hearing"])
+        with self.assertRaisesRegex(ValueError, "documented observation"):
+            golem.run_golem(state, {"senses": {"hearing": {"intensity": 50, "provenance": origin}}})
         asleep = golem.run_golem(
             state, {"activity": "sleeping", "senses": {"sight": {"intensity": 100}}}, history=later["next_history"])
         self.assertNotIn("sight", asleep["golem_meta"]["senses"])

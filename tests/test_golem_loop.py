@@ -104,6 +104,7 @@ class TestGolemLoop(unittest.TestCase):
 
             def decide(request):
                 self.assertIn("Smell (earthy): 55/100", request["current_cues"])
+                self.assertNotIn("world_event", " ".join(request["current_cues"]))
                 return {"id": request["event"]["id"],
                         "body_check": {"ate": False, "slept": False, "sensation": "felt"},
                         "experience": {"stimulus": {
@@ -116,9 +117,18 @@ class TestGolemLoop(unittest.TestCase):
                 max_events=1,
             )
             response = result["events"][0]["body_response"]
+            event_stamp = {"event_id": "sense", "at": now.isoformat()}
+            self.assertEqual(response["before"]["senses"]["smell"]["provenance"],
+                             {"source": "world_event", **event_stamp})
             self.assertEqual(response["after"]["senses"]["taste"]["intensity"], 30)
+            report = {"source": "character_report", **event_stamp}
+            self.assertEqual(response["after"]["senses"]["taste"]["provenance"], report)
             self.assertEqual(response["after"]["flavor"]["aroma_quality"], "smoky")
+            self.assertEqual(response["after"]["flavor"]["provenance"], {"taste": report, "aroma": report})
             self.assertEqual(response["after"]["senses"]["smell"], response["before"]["senses"]["smell"])
+            with golem_loop.transaction(db) as connection:
+                traces = golem_loop.runtime_config(connection)["history"]["senses"]
+                self.assertEqual(traces["food_aroma"]["provenance"], report)
 
     def test_authored_pleasure_source_and_felt_enjoyment_are_distinct(self):
         with TemporaryDirectory() as directory:

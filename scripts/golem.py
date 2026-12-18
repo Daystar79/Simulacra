@@ -65,9 +65,12 @@ def run_golem(
     stimulus: dict[str, Any],
     realm_data: dict[str, Any] | None = None,
     history: dict[str, Any] | None = None,
+    *,
+    sensory_source: str = "standalone",
 ) -> dict[str, Any]:
     """Orchestrate a deterministic tick. Older hosts may still pass realm_data."""
     t = TickContext(state=state, stimulus=stimulus, history={} if history is None else history)
+    t.sensory_source = sensory_source
     stage_intake(t)
     stage_maintenance(t)
     stage_autonomic(t)

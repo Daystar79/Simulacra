@@ -483,7 +483,7 @@ def recent_events(connection, limit=RECENT_LIMIT, since_timestamp=None):
     ]
 
 
-def body_tick(config, stimulus, event=None, connection=None, *, relationship_target=None):
+def body_tick(config, stimulus, event=None, connection=None, *, relationship_target=None, sensory_source="world_event"):
     state, card, durable = load_cached_character(config, connection)
     effective_stimulus = dict(stimulus)
     if (config["history"].get("activity") == "sleeping"
@@ -515,7 +515,8 @@ def body_tick(config, stimulus, event=None, connection=None, *, relationship_tar
             effective_stimulus["memory_cues"] = cues
     # The persistent loop ranks YAML and SQLite memories together after the body tick.
     body_state = {**state, "memories": {}} if connection is not None else state
-    return golem.run_golem(body_state, effective_stimulus, history=config["history"]), card, durable, state
+    tick = golem.run_golem(body_state, effective_stimulus, history=config["history"], sensory_source=sensory_source)
+    return tick, card, durable, state
 
 
 def apply_appraisal(connection, request, appraisal, experience=None, *, decision=None):
@@ -540,7 +541,8 @@ def apply_appraisal(connection, request, appraisal, experience=None, *, decision
     prior_sequence = config["history"].get("event_sequence")
     prior_cues = config["history"].get("recent_cues")
     target = resolve_relationship_target(event) or resolve_relationship_target(event, stimulus)
-    after, card, durable, state = body_tick(config, stimulus, connection=connection, relationship_target=target)
+    after, card, durable, state = body_tick(config, stimulus, connection=connection, relationship_target=target,
+                                           sensory_source="character_report")
     if decision and "reply" in decision:
         require_consistent_reply(after, decision["reply"], request=request, card=card)
     # The event's initial tick has already advanced persisted history. Apply

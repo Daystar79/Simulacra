@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Golem sensory observation provenance",
+  "description": "Origin of a sensory observation in private telemetry or carried history.",
+  "type": "object",
+  "required": ["source"],
+  "properties": {
+    "source": { "enum": ["world_event", "character_report", "standalone"] },
+    "event_id": { "type": "string", "minLength": 1 },
+    "at": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}

@@ -6,8 +6,9 @@
 //! the Python duck-typed dicts.
 //!
 //! Note: `recall::compress_old_memories` archives full summaries into the
-//! `memory_archive` BLOB column as raw UTF-8 bytes. The Python original
-//! zlib-compresses them; compression is omitted here because no compression
+//! `memory_archive` BLOB column as raw zlib streams at level 9 (C1), matching
+//! the Python original byte-for-byte in format; legacy RAW1 blobs remain
+//! readable.
 //! crate is among the workspace dependencies. Recall behavior is unchanged.
 
 use std::collections::{BTreeSet, HashSet};
@@ -873,7 +874,31 @@ pub mod recall {
     }
 
     /// Gist stored memories older than the recent window, archiving the full
-    /// text (stored raw in `memory_archive`; see crate docs).
+    /// text (stored zlib-compressed in `memory_archive`; see crate docs).
+    /// C1: compress with zlib at level 9, matching Python byte-format.
+    pub fn zlib_compress(data: &[u8]) -> Vec<u8> {
+        use flate2::{write::ZlibEncoder, Compression};
+        use std::io::Write;
+        let mut enc = ZlibEncoder::new(Vec::new(), Compression::best());
+        enc.write_all(data).expect("zlib write to Vec cannot fail");
+        enc.finish().expect("zlib finish")
+    }
+
+    /// C1: decompress a memory_archive blob; accepts raw zlib (Python and
+    /// current Rust) and legacy RAW1-framed plain bytes from earlier Rust.
+    pub fn zlib_decompress(blob: &[u8]) -> Result<Vec<u8>> {
+        use flate2::read::ZlibDecoder;
+        use std::io::Read;
+        if blob.starts_with(b"RAW1") {
+            return Ok(blob[4..].to_vec());
+        }
+        let mut out = Vec::new();
+        ZlibDecoder::new(blob)
+            .read_to_end(&mut out)
+            .map_err(|e| invalid(format!("archive blob is neither zlib nor RAW1: {e}")))?;
+        Ok(out)
+    }
+
     pub fn compress_old_memories(db: &Connection, at: Option<&str>, days: i64) -> Result<CompressReport> {
         db.execute(
             "CREATE TABLE IF NOT EXISTS memory_archive (
@@ -917,9 +942,11 @@ pub mod recall {
             if point == summary {
                 continue;
             }
+            // C1: raw zlib stream at level 9, matching Python's
+            // zlib.compress(summary.encode("utf-8"), level=9).
             db.execute(
                 "INSERT OR REPLACE INTO memory_archive VALUES (?, ?)",
-                rusqlite::params![id, summary.clone().into_bytes()],
+                rusqlite::params![id, zlib_compress(summary.as_bytes())],
             )?;
             db.execute("UPDATE recall_cards SET summary=?, point=? WHERE id=?", rusqlite::params![point, point, id])?;
             if has_memories {
@@ -2008,8 +2035,13 @@ pub mod residue {
         let Some(moment) = parse_iso_utc(at) else {
             return Ok(());
         };
-        let cutoff = (moment - chrono::Duration::seconds(RETAIN_SECONDS as i64))
-            .to_rfc3339_opts(SecondsFormat::Secs, false);
+        let moment = moment - chrono::Duration::seconds(RETAIN_SECONDS as i64);
+        // Match Python's plain isoformat(): +00:00 offset, microseconds when nonzero.
+        let cutoff = if chrono::Timelike::nanosecond(&moment) == 0 {
+            moment.format("%Y-%m-%dT%H:%M:%S+00:00").to_string()
+        } else {
+            moment.format("%Y-%m-%dT%H:%M:%S.%6f+00:00").to_string()
+        };
         db.execute("DELETE FROM decision_residue WHERE at < ?", [&cutoff])?;
         db.execute(
             "DELETE FROM decision_residue WHERE id NOT IN (
@@ -2361,7 +2393,8 @@ mod tests {
         let blob: Vec<u8> = db
             .query_row("SELECT compressed FROM memory_archive WHERE memory_id='old1'", [], |r| r.get(0))
             .expect("blob");
-        assert_eq!(String::from_utf8(blob).expect("utf8"), long_summary);
+        let text = recall::zlib_decompress(&blob).expect("zlib");
+        assert_eq!(String::from_utf8(text).expect("utf8"), long_summary);
     }
 
     #[test]

@@ -12,6 +12,8 @@ rusqlite.workspace = true
 chrono.workspace = true
 regex.workspace = true
 lazy_static.workspace = true
+flate2.workspace = true
+libc.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true
 simulacra-physiology = { path = "../simulacra-physiology" }

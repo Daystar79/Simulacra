@@ -203,7 +203,10 @@ fn initialize_profile_inner(
         Some(l) => std::fs::read_to_string(l)?,
         None => String::new(),
     };
-    let mut durable: Json = if log_text.trim().is_empty() {
+    // Parse for validation only; like Python, the original log text is
+    // written back verbatim so comments, formatting, and YAML scalars that
+    // don't survive a JSON round-trip are preserved byte-identical.
+    let durable: Json = if log_text.trim().is_empty() {
         Json::Object(Map::new())
     } else {
         serde_yaml::from_str(&log_text)?
@@ -211,13 +214,17 @@ fn initialize_profile_inner(
     if !durable.is_object() {
         return Err(LoopError::invalid("Character log must be a YAML mapping"));
     }
-    if durable.get("character_id").is_none() {
+    let log_out = if durable.get("character_id").is_none() {
+        let mut durable = durable;
         durable.as_object_mut().unwrap().insert("character_id".to_string(), json!(character_id));
-    }
+        serde_yaml::to_string(&durable)?
+    } else {
+        log_text
+    };
     let local_card = profile.join("character.yaml");
     let local_log = profile.join("character_log.yaml");
     std::fs::write(&local_card, &source)?;
-    std::fs::write(&local_log, serde_yaml::to_string(&durable)?)?;
+    std::fs::write(&local_log, log_out)?;
     if from_db.is_none() {
         super::initialize_character(
             staged_db, &local_card, Some(&local_log), slug.as_deref(), idle_seconds, import_history, history_at, &[], Some(character_id),

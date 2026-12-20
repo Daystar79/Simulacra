@@ -573,6 +573,20 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         crate::dreams::finish_turn(&mut config, &request, &decision, &mut remember_entries)?;
         conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&config)?])?;
     }
+    // B8: waking from sleep ends the frozen-prefix day — bump the sleep epoch
+    // so the next split latches a fresh goals prefix (morning reload).
+    {
+        let prev_sleeping = get_s(&config["history"], "activity") == Some("sleeping");
+        let now_sleeping = get_s(&request["tick"]["next_history"], "activity") == Some("sleeping");
+        if prev_sleeping && !now_sleeping {
+            config = runtime_config(conn, None)?;
+            if let Some(h) = config.pointer_mut("/history").and_then(Value::as_object_mut) {
+                let n = h.get("sleep_epochs").and_then(Value::as_u64).unwrap_or(0) + 1;
+                h.insert("sleep_epochs".to_string(), json!(n));
+            }
+            conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&config)?])?;
+        }
+    }
     for plan in arr(&plans_val) {
         let mut follow_up = plan.as_object().cloned().unwrap_or_default();
         follow_up.insert("kind".to_string(), json!("plan"));
@@ -670,7 +684,7 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
                 .entry("physical_intensity".to_string())
                 .or_insert(json!(physical_default));
             entry.as_object_mut().unwrap().insert("at".to_string(), json!(created_at));
-            recall::index_entry(conn, &entry, "stored", Some(crate::parse_event_time_str(&created_at)?.timestamp() as f64))?;
+            recall::index_entry(conn, &entry, "stored", Some(crate::py_timestamp(crate::parse_event_time_str(&created_at)?)))?;
             new_entries.push(entry);
         }
         for entry in &new_entries {
@@ -718,8 +732,8 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
                 Some(q) => timer.min(q),
                 None => timer,
             };
-            let next_wake = DateTime::<Utc>::from_timestamp_millis((due * 1000.0) as i64)
-                .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+            let next_wake = DateTime::<Utc>::from_timestamp_micros(((due * 1_000_000.0).round() as i64))
+                .map(|d| crate::py_isoformat(d))
                 .unwrap_or_default();
             res.as_object_mut().unwrap().insert("next_wake_at".to_string(), json!(next_wake));
             result.as_object_mut().unwrap().insert("next_wake_at".to_string(), json!(next_wake));

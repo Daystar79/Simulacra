@@ -29,18 +29,23 @@ lazy_static! {
 }
 
 /// Split a book into word-bounded chunks (cached by path/mtime/size/words).
-fn book_chunks(path: &str, mtime_ns: u64, size: u64, chunk_words: usize) -> (Vec<String>, usize) {
+/// A missing or unreadable file and a non-UTF-8 file are hard errors — never
+/// silently treated as an empty book.
+fn book_chunks(path: &str, mtime_ns: u64, size: u64, chunk_words: usize) -> Result<(Vec<String>, usize)> {
     let cache_key = (path.to_string(), mtime_ns, size, chunk_words);
     if let Some(hit) = CHUNK_CACHE.lock().unwrap().get(&cache_key) {
-        return hit.clone();
+        return Ok(hit.clone());
     }
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let bytes = std::fs::read(path).map_err(|e| LoopError::invalid(format!("reading book file unreadable at {path}: {e}")))?;
+    let text = String::from_utf8(bytes)
+        .map_err(|_| LoopError::invalid(format!("reading book file is not valid UTF-8: {path}")))?;
     lazy_static! {
         static ref TOKEN: Regex = Regex::new(r"\S+").unwrap();
     }
     let tokens: Vec<(usize, usize)> = TOKEN.find_iter(&text).map(|m| (m.start(), m.end())).collect();
     if tokens.is_empty() {
-        return (vec![], 0);
+        // Present and readable but empty: an explicit zero-chunk book, not an error.
+        return Ok((vec![], 0));
     }
     let mut chunks = Vec::new();
     let mut start = 0;
@@ -51,24 +56,26 @@ fn book_chunks(path: &str, mtime_ns: u64, size: u64, chunk_words: usize) -> (Vec
     }
     let words = tokens.len();
     CHUNK_CACHE.lock().unwrap().insert(cache_key, (chunks.clone(), words));
-    (chunks, words)
+    Ok((chunks, words))
 }
 
 fn chunk_words(book: &Json) -> usize {
     book.get("chunk_words").and_then(|v| v.as_u64()).unwrap_or(DEFAULT_CHUNK_WORDS as u64) as usize
 }
 
-fn chunks_for_book(book: &Json) -> (Vec<String>, usize) {
+fn chunks_for_book(book: &Json) -> Result<(Vec<String>, usize)> {
     let path = get_s(book, "path").unwrap_or("");
-    let meta = std::fs::metadata(path).ok();
-    let (mtime_ns, size) = meta
-        .map(|m| {
-            (
-                m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos() as u64).unwrap_or(0),
-                m.len(),
-            )
-        })
-        .unwrap_or((0, 0));
+    let label = {
+        let id = get_s(book, "id").unwrap_or("");
+        let title = get_s(book, "title").unwrap_or("");
+        if title.is_empty() { id.to_string() } else { format!("{title} ({id})") }
+    };
+    let meta = std::fs::metadata(path)
+        .map_err(|e| LoopError::invalid(format!("reading book '{label}' missing at {path}: {e}")))?;
+    let (mtime_ns, size) = (
+        meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos() as u64).unwrap_or(0),
+        meta.len(),
+    );
     book_chunks(path, mtime_ns, size, chunk_words(book))
 }
 
@@ -151,18 +158,24 @@ pub fn shelf_payload(config: &Json) -> Option<Json> {
     let progress = reading.get("progress").and_then(|p| p.as_object()).cloned().unwrap_or_default();
     let mut listing = Vec::new();
     for book in books.values() {
-        let (chunks, words) = chunks_for_book(book);
         let book_id = get_s(book, "id").unwrap_or("");
         let state = progress.get(book_id).cloned().unwrap_or(Json::Object(Map::new()));
         let next_chunk = state.get("next_chunk").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-        listing.push(json!({
-            "id": book_id,
-            "title": get_s(book, "title").unwrap_or(""),
-            "words_total": words,
-            "chunks_total": chunks.len(),
-            "next_chunk": next_chunk,
+        match chunks_for_book(book) {
+            Ok((chunks, words)) => listing.push(json!({
+                "id": book_id,
+                "title": get_s(book, "title").unwrap_or(""),
+                "words_total": words,
+                "chunks_total": chunks.len(),
+                "next_chunk": next_chunk,
             "finished": state.get("finished").and_then(|v| v.as_bool()).unwrap_or(false) || next_chunk >= chunks.len(),
-        }));
+            })),
+            Err(e) => listing.push(json!({
+                "id": book_id,
+                "title": get_s(book, "title").unwrap_or(""),
+                "unavailable": e.to_string(),
+            })),
+        }
     }
     Some(json!({"books": listing, "guidance": SHELF_GUIDANCE}))
 }
@@ -207,28 +220,30 @@ pub fn book_for_activity(config: &Json, activity: Option<&Json>) -> Option<Json>
     None
 }
 
-/// The next passage for a live reading activity, or None.
-pub fn chunk_for(config: &Json, activity: Option<&Json>, sleeping: bool) -> Option<Json> {
+/// The next passage for a live reading activity, or None. A book that is
+/// missing or not UTF-8 is an error (the bookmark must not advance on it);
+/// a present-but-empty book reports `finished: true` with zero chunks.
+pub fn chunk_for(config: &Json, activity: Option<&Json>, sleeping: bool) -> Result<Option<Json>> {
     if sleeping {
-        return None;
+        return Ok(None);
     }
-    let book = book_for_activity(config, activity)?;
-    let (chunks, words) = chunks_for_book(&book);
+    let Some(book) = book_for_activity(config, activity) else { return Ok(None) };
+    let (chunks, words) = chunks_for_book(&book)?;
     let book_id = get_s(&book, "id").unwrap_or("");
     let state = config.pointer(&format!("/reading/progress/{book_id}")).cloned().unwrap_or(Json::Object(Map::new()));
     let next_chunk = state.get("next_chunk").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
     if next_chunk >= chunks.len() {
-        return Some(json!({
+        return Ok(Some(json!({
             "book": book_id, "title": get_s(&book, "title").unwrap_or(""),
             "finished": true, "chunks_total": chunks.len(), "words_total": words,
-        }));
+        })));
     }
-    Some(json!({
+    Ok(Some(json!({
         "book": book_id, "title": get_s(&book, "title").unwrap_or(""),
         "chunk_index": next_chunk, "chunks_total": chunks.len(), "words_total": words,
         "position": format!("passage {} of {}", next_chunk + 1, chunks.len()),
         "text": chunks[next_chunk],
-    }))
+    })))
 }
 
 /// Move the bookmark past a passage whose turn has resolved.
@@ -248,7 +263,7 @@ pub fn advance_progress(conn: &Connection, config: &mut Json, request: &Json, no
     state.insert("next_chunk".to_string(), json!(next_chunk));
     let chunks_total = carried.get("chunks_total").and_then(|v| v.as_u64()).unwrap_or(next_chunk);
     state.insert("finished".to_string(), json!(next_chunk >= chunks_total));
-    state.insert("updated_at".to_string(), json!(now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
+    state.insert("updated_at".to_string(), json!(crate::py_isoformat(now)));
     progress.insert(book_id.to_string(), Json::Object(state));
     let cfg = config.as_object_mut().unwrap();
     let reading_obj = cfg.entry("reading".to_string()).or_insert(Json::Object(Map::new()));
@@ -275,7 +290,7 @@ mod tests {
     #[test]
     fn chunks_split_on_word_boundaries() {
         let (dir, book) = test_book();
-        let (chunks, words) = chunks_for_book(&book);
+        let (chunks, words) = chunks_for_book(&book).unwrap();
         assert_eq!(words, 500);
         assert_eq!(chunks.len(), 5);
         assert!(chunks[0].starts_with("word0"));
@@ -296,11 +311,11 @@ mod tests {
         // not a reading activity
         assert!(book_for_activity(&config, Some(&json!({"kind": "sleep", "data": {}}))).is_none());
         // chunk_for gives passage 1
-        let chunk = chunk_for(&config, Some(&activity), false).unwrap();
+        let chunk = chunk_for(&config, Some(&activity), false).unwrap().unwrap();
         assert_eq!(chunk["chunk_index"], json!(0));
         assert_eq!(chunk["position"], json!("passage 1 of 5"));
         // sleeping suppresses
-        assert!(chunk_for(&config, Some(&activity), true).is_none());
+        assert!(chunk_for(&config, Some(&activity), true).unwrap().is_none());
         std::fs::remove_dir_all(&dir).ok();
         let _ = &mut config;
     }
@@ -315,5 +330,40 @@ mod tests {
         assert!(configure(&conn, &mut config, &json!({"bogus": 1}), Utc::now()).is_err());
         let mut no_id = json!({});
         assert!(configure(&conn, &mut no_id, &json!({"books": [{"id": "x", "title": "t", "path": "/nonexistent"}]}), Utc::now()).is_err());
+    }
+
+    #[test]
+    fn missing_non_utf8_and_empty_books_behave_distinctly() {
+        let dir = std::env::temp_dir().join(format!("simulacra-reading-c4-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let activity = json!({"kind": "reading", "data": {"book": "b1"}});
+
+        // missing file: hard error naming the book and path
+        let missing = json!({"id": "b1", "title": "Ghost Book", "path": dir.join("nope.txt").to_string_lossy()});
+        let config = json!({"reading": {"books": {"b1": missing}, "progress": {}}});
+        let err = chunk_for(&config, Some(&activity), false).unwrap_err().to_string();
+        assert!(err.contains("Ghost Book (b1)"), "err: {err}");
+        assert!(err.contains("nope.txt"), "err: {err}");
+
+        // non-UTF-8 file: hard error, distinct from missing
+        let bin_path = dir.join("bin.txt");
+        std::fs::write(&bin_path, [0xffu8, 0xfe, 0x00, 0x41]).unwrap();
+        let bin_book = json!({"id": "b1", "title": "Binary Book", "path": bin_path.to_string_lossy()});
+        let config = json!({"reading": {"books": {"b1": bin_book}, "progress": {}}});
+        let err = chunk_for(&config, Some(&activity), false).unwrap_err().to_string();
+        assert!(err.contains("not valid UTF-8"), "err: {err}");
+
+        // present but empty: explicit zero-chunk finished, not an error
+        let empty_path = dir.join("empty.txt");
+        std::fs::write(&empty_path, "").unwrap();
+        let empty_book = json!({"id": "b1", "title": "Empty Book", "path": empty_path.to_string_lossy()});
+        let config = json!({"reading": {"books": {"b1": empty_book}, "progress": {}}});
+        let chunk = chunk_for(&config, Some(&activity), false).unwrap().unwrap();
+        assert_eq!(chunk["finished"], json!(true));
+        assert_eq!(chunk["chunks_total"], json!(0));
+        assert_eq!(chunk["words_total"], json!(0));
+        assert!(chunk.get("text").is_none());
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -211,7 +211,7 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
                 ));
             }
             "compress-memories" => {
-                let out = recall::compress_old_memories(conn, Some(&now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)), RECENT_MEMORY_DAYS)?;
+                let out = recall::compress_old_memories(conn, Some(&crate::py_isoformat(now)), RECENT_MEMORY_DAYS)?;
                 return Ok(merge_tag_json(&tag_json, serde_json::to_value(out)?));
             }
             "enqueue" | "prepare" => {

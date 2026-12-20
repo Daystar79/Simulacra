@@ -92,7 +92,7 @@ pub fn ensure_default(config: &mut Json, now: DateTime<Utc>) -> Result<bool> {
         );
         config.as_object_mut().unwrap().insert(
             "behavior_due_at".to_string(),
-            json!(now.timestamp() as f64 + DEFAULT_INTERVAL_SECONDS as f64),
+            json!(crate::py_timestamp(now) + DEFAULT_INTERVAL_SECONDS as f64),
         );
         return Ok(true);
     }
@@ -201,7 +201,7 @@ pub fn configure(db: &Connection, config: &mut Json, settings: &Json, now: DateT
     );
     config.as_object_mut().unwrap().insert(
         "behavior_due_at".to_string(),
-        json!(now.timestamp() as f64 + interval as f64),
+        json!(crate::py_timestamp(now) + interval as f64),
     );
     db.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&*config)?])?;
     Ok(json!({"status": "configured"}))
@@ -234,7 +234,7 @@ pub fn delivery_policy(
     let recent = db
         .query_row(
             "SELECT 1 FROM behavior_delivery WHERE recipient=? AND (status IN ('in_flight','unknown') OR (? AND status='pending') OR (status='sent' AND changed>?)) LIMIT 1",
-            params![recipient, check_pending, now.timestamp() as f64 - min_interval as f64],
+            params![recipient, check_pending, crate::py_timestamp(now) - min_interval as f64],
             |r| r.get::<_, i64>(0),
         )
         .is_ok();
@@ -352,7 +352,7 @@ pub fn context(
     let mut seen = HashSet::new();
     targets.retain(|t| seen.insert(t.clone()));
     for target in targets {
-        let entry = relationships::state_at(db, &target, Some(&now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)), baselines.unwrap_or(&Json::Object(Map::new())))?;
+        let entry = relationships::state_at(db, &target, Some(&crate::py_isoformat(now)), baselines.unwrap_or(&Json::Object(Map::new())))?;
         let values = entry.get("values").cloned().unwrap_or(Json::Object(Map::new()));
         let mut rounded = Map::new();
         if let Some(values_obj) = values.as_object() {
@@ -506,7 +506,7 @@ pub fn record_choice(
     if let Some(_delivery_id) = choice.get("delivery_id") {
         let updated = db.execute(
             "UPDATE behavior_delivery SET status='withdrawn', changed=? WHERE id=? AND status='pending'",
-            params![now.timestamp() as f64, get_s(choice, "delivery_id").unwrap_or("")],
+            params![crate::py_timestamp(now), get_s(choice, "delivery_id").unwrap_or("")],
         )?;
         result.insert("status".to_string(), json!(if updated > 0 { "withdrawn" } else { "unavailable" }));
         return Ok(Json::Object(result));
@@ -526,7 +526,7 @@ pub fn record_choice(
         let delivery_id = format!("{}:{}", get_s(config, "character_id").unwrap_or(""), get_s(event, "id").unwrap_or(""));
         db.execute(
             "INSERT INTO behavior_delivery VALUES (?, ?, ?, ?, ?, ?)",
-            params![&delivery_id, get_s(event, "id").unwrap_or(""), recipient, get_s(choice, "message").unwrap_or(""), &status, now.timestamp() as f64],
+            params![&delivery_id, get_s(event, "id").unwrap_or(""), recipient, get_s(choice, "message").unwrap_or(""), &status, crate::py_timestamp(now)],
         )?;
         result.insert("status".to_string(), json!(status));
         result.insert("delivery_id".to_string(), json!(delivery_id));
@@ -581,11 +581,11 @@ pub fn claim(db: &Connection, config: &Json, now: DateTime<Utc>) -> Result<Optio
 fn update_delivery(db: &Connection, id: &str, event_id: &str, status: &str, now: DateTime<Utc>) -> Result<()> {
     db.execute(
         "UPDATE behavior_delivery SET status=?, changed=? WHERE id=?",
-        params![status, now.timestamp() as f64, id],
+        params![status, crate::py_timestamp(now), id],
     )?;
     db.execute(
         "UPDATE events SET request=json_set(request, '$.behavior_resolution.delivery_status', ?, '$.behavior_resolution.delivery_at', ?) WHERE id=?",
-        params![status, now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true), event_id],
+        params![status, crate::py_isoformat(now), event_id],
     )?;
     Ok(())
 }

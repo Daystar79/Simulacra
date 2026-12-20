@@ -11,7 +11,6 @@ use serde_json::{json, Map};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
 lazy_static::lazy_static! {
     /// db file -> mtime stamp when the activity schema was last ensured.
@@ -22,11 +21,17 @@ lazy_static::lazy_static! {
 // Locking and connections
 // ---------------------------------------------------------------------------
 
-/// Cross-platform exclusive lock file, held until dropped. Implemented with
-/// O_EXCL create + retry (plus stale-lock reclaim) so it works without libc.
+/// Exclusive advisory lock on a lock file, held until dropped (C2).
+///
+/// This is the *same* OS-level `flock(LOCK_EX)` Python takes in
+/// `golem_loop_modules/db.py::file_lock` on the same `{db}.wake.lock` path,
+/// so a Python-held lock blocks Rust and vice versa. A killed holder releases
+/// immediately — there is no stale-reclaim window. The lock file itself is
+/// left in place, as Python does; only the advisory lock is dropped.
 pub struct FileLock {
+    file: std::fs::File,
+    #[allow(dead_code)]
     path: PathBuf,
-    acquired: bool,
 }
 
 impl FileLock {
@@ -34,35 +39,23 @@ impl FileLock {
         if let Some(parent) = lock_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(lock_path) {
-                Ok(_) => return Ok(FileLock { path: lock_path.to_path_buf(), acquired: true }),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    // Reclaim a stale lock left behind by a dead process.
-                    if let Ok(meta) = std::fs::metadata(lock_path) {
-                        if let Ok(modified) = meta.modified() {
-                            if modified.elapsed().map(|e| e > Duration::from_secs(300)).unwrap_or(false) {
-                                let _ = std::fs::remove_file(lock_path);
-                                continue;
-                            }
-                        }
-                    }
-                    if Instant::now() >= deadline {
-                        return Err(LoopError::invalid(format!("Timed out waiting for lock {}", lock_path.display())));
-                    }
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(e) => return Err(e.into()),
-            }
+        use std::os::unix::io::AsRawFd;
+        let file = std::fs::OpenOptions::new().read(true).write(true).create(true).open(lock_path)?;
+        // Blocking exclusive advisory lock — identical to Python's
+        // fcntl.flock(lock, fcntl.LOCK_EX). The OS releases it on process death.
+        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+        if rc != 0 {
+            return Err(std::io::Error::last_os_error().into());
         }
+        Ok(FileLock { file, path: lock_path.to_path_buf() })
     }
 }
 
 impl Drop for FileLock {
     fn drop(&mut self) {
-        if self.acquired {
-            let _ = std::fs::remove_file(&self.path);
+        use std::os::unix::io::AsRawFd;
+        unsafe {
+            libc::flock(self.file.as_raw_fd(), libc::LOCK_UN);
         }
     }
 }
@@ -487,6 +480,31 @@ pub fn table_exists(conn: &Connection, name: &str) -> Result<bool> {
 }
 
 /// Losslessly archive resolved/failed requests; never touch active or queued work.
+/// C1: compress with zlib at level 9, matching Python's
+/// `zlib.compress(data, level=9)` byte-for-byte in format (raw zlib stream).
+pub fn zlib_compress(data: &[u8]) -> Vec<u8> {
+    use flate2::{write::ZlibEncoder, Compression};
+    use std::io::Write;
+    let mut enc = ZlibEncoder::new(Vec::new(), Compression::best());
+    enc.write_all(data).expect("zlib write to Vec cannot fail");
+    enc.finish().expect("zlib finish")
+}
+
+/// C1: decompress an archive blob. Accepts a raw zlib stream (Python and
+/// current Rust) and legacy `RAW1`-framed plain bytes written by earlier Rust.
+pub fn zlib_decompress(blob: &[u8]) -> Result<Vec<u8>> {
+    use flate2::read::ZlibDecoder;
+    use std::io::Read;
+    if blob.starts_with(b"RAW1") {
+        return Ok(blob[4..].to_vec());
+    }
+    let mut out = Vec::new();
+    ZlibDecoder::new(blob)
+        .read_to_end(&mut out)
+        .map_err(|e| LoopError::invalid(format!("archive blob is neither zlib nor RAW1: {e}")))?;
+    Ok(out)
+}
+
 pub fn compact_event_requests(conn: &Connection, apply: bool) -> Result<Json> {
     conn.execute(
         "CREATE TABLE IF NOT EXISTS request_archive (event_id TEXT PRIMARY KEY, compressed BLOB NOT NULL, FOREIGN KEY(event_id) REFERENCES events(id))",
@@ -502,9 +520,9 @@ pub fn compact_event_requests(conn: &Connection, apply: bool) -> Result<Json> {
     if apply {
         for (id, request) in &collected {
             let data: Json = serde_json::from_str(request)?;
-            // Lossless archive: zlib level 9 in Python; RAW1-framed copy here.
-            let mut blob = b"RAW1".to_vec();
-            blob.extend_from_slice(request.as_bytes());
+            // C1: lossless archive is a raw zlib stream at level 9, identical
+            // to Python's zlib.compress(..., 9) — no framing prefix.
+            let blob = zlib_compress(request.as_bytes());
             conn.execute("INSERT INTO request_archive VALUES (?, ?)", params![id, blob])?;
             // Keep the evidence used by recalculate_expectations and recent_events.
             let slim_keys = ["at", "assessment", "body_response", "physical_intensity", "behavior_resolution", "behavior_model_ms", "sensory_memory_cues"];
@@ -549,12 +567,12 @@ pub fn maybe_compact_database(conn: &Connection, config: &mut Json, now: DateTim
     }
     let result = compact_event_requests(conn, true)?;
     let record = json!({
-        "at": now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        "at": crate::py_isoformat(now),
         "archived": result["eligible"],
         "request_bytes": result["request_bytes"],
         "interval_hours": interval,
     });
-    config.as_object_mut().unwrap().insert("last_compaction_at".to_string(), json!(now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
+    config.as_object_mut().unwrap().insert("last_compaction_at".to_string(), json!(crate::py_isoformat(now)));
     config.as_object_mut().unwrap().insert("last_compaction".to_string(), record.clone());
     let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
     Ok(Some(record))

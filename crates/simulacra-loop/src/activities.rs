@@ -99,7 +99,7 @@ pub fn schedule_activity_due(conn: &Connection, activity_id: &str, kind: &str, a
     } else {
         conn.execute(
             "INSERT INTO events (id,due,input) VALUES (?,?,?)",
-            params![&due_id, crate::parse_event_time_str(at)?.timestamp() as f64, serde_json::to_string(&event_json)?],
+            params![&due_id, crate::py_timestamp(crate::parse_event_time_str(at)?), serde_json::to_string(&event_json)?],
         )?;
     }
     conn.execute("UPDATE activities SET due_event_id=? WHERE id=?", params![&due_id, activity_id])?;
@@ -137,9 +137,9 @@ pub fn recover_missed_activity_completion(conn: &Connection, history: &Json) -> 
     let revision = get_i(&row, "revision").unwrap_or(1) + 1;
     conn.execute(
         "UPDATE activities SET status='active',due_at=?,revision=? WHERE id=?",
-        params![at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true), revision, get_s(&row, "id").unwrap_or("")],
+        params![crate::py_isoformat(at), revision, get_s(&row, "id").unwrap_or("")],
     )?;
-    schedule_activity_due(conn, get_s(&row, "id").unwrap_or(""), get_s(&row, "kind").unwrap_or(""), &at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true), revision)?;
+    schedule_activity_due(conn, get_s(&row, "id").unwrap_or(""), get_s(&row, "kind").unwrap_or(""), &crate::py_isoformat(at), revision)?;
     Ok(())
 }
 
@@ -153,7 +153,7 @@ pub fn apply_activity_decision(conn: &Connection, activity: &Json, event_id: &st
         return Err(LoopError::invalid("Activity op must be start, complete, interrupt, resume, or extend"));
     }
     let at_dt = crate::parse_event_time_str(at)?;
-    let at_iso = at_dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let at_iso = crate::py_isoformat(at_dt);
     if op == "start" {
         let activity_id = get_s(activity, "id").unwrap_or("");
         let kind = get_s(activity, "kind").unwrap_or("");
@@ -174,7 +174,7 @@ pub fn apply_activity_decision(conn: &Connection, activity: &Json, event_id: &st
         {
             return Err(LoopError::invalid("An activity is already active; interrupt or complete it first"));
         }
-        let due_at = (at_dt + chrono::Duration::seconds(seconds.unwrap())).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let due_at = crate::py_isoformat(at_dt + chrono::Duration::seconds(seconds.unwrap()));
         let data = activity.get("data").cloned().unwrap_or(Json::Object(Map::new()));
         if !data.is_object() {
             return Err(LoopError::invalid("Activity data must be an object"));
@@ -292,7 +292,7 @@ pub fn apply_activity_decision(conn: &Connection, activity: &Json, event_id: &st
     if let Some(due_id) = &due_event_id {
         conn.execute("UPDATE events SET status='cancelled' WHERE id=? AND status='queued'", params![due_id])?;
     }
-    let due_at = (at_dt + chrono::Duration::seconds(seconds.unwrap())).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let due_at = crate::py_isoformat(at_dt + chrono::Duration::seconds(seconds.unwrap()));
     let revision = revision + 1;
     conn.execute(
         "UPDATE activities SET status='active',state=?,due_at=?,duration_seconds=?, ended_at=NULL,end_event_id=NULL,revision=? WHERE id=?",

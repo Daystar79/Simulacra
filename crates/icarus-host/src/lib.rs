@@ -12,11 +12,18 @@ pub mod contract;
 pub mod decision;
 pub mod loop_host;
 pub mod slm_client;
+pub mod stream;
 
 pub use config::IcarusConfig;
 pub use contract::{render_golem_decision_gbnf, GOLEM_DECISION_GBNF};
 pub use decision::{
     build_messages, compact_request, parse_decision, ParseDecisionOptions,
 };
-pub use loop_host::{build_client, format_chat_reply, validate_init_files, DecideCallback};
-pub use slm_client::{ChatCompletionOptions, ChatMessage, OpenAICompatibleSlmClient, SlmError};
+pub use loop_host::{
+    build_client, format_chat_reply, issue_category, validate_init_files, AttemptStats, DecideCallback,
+    LoopHost, TurnStats,
+};
+pub use slm_client::{
+    ChatCompletionOptions, ChatCompletionResult, ChatMessage, OpenAICompatibleSlmClient, SlmError, Timings,
+    Usage,
+};

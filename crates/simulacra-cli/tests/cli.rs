@@ -247,5 +247,17 @@ fn local_helper_commands_still_work() {
     let err = run(&["validate-decision", "--event-id", "evt_1", bad.to_str().unwrap()]);
     assert!(!err.status.success(), "invalid decision must exit non-zero");
     assert_eq!(stdout_json(&err)["valid"], false);
+
+    // B5: validate-decision never prints private reasoning, even when present.
+    let thinky = dir.join("think.json");
+    std::fs::write(
+        &thinky,
+        "[THINK] secret private reasoning about evt_1 [/THINK] {\"id\": \"evt_1\", \"reply\": \"Hi.\", \"body_check\": {\"ate\": false, \"slept\": false, \"sensation\": \"none\"}}",
+    )
+    .unwrap();
+    let tk = run(&["validate-decision", "--event-id", "evt_1", thinky.to_str().unwrap()]);
+    let out = String::from_utf8_lossy(&tk.stdout).to_string();
+    assert!(!out.contains("think"), "no think key in output: {out}");
+    assert!(!out.contains("secret private reasoning"), "reasoning text must not be printed: {out}");
     let _ = std::fs::remove_dir_all(&dir);
 }

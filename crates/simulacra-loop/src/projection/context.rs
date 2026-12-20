@@ -99,7 +99,7 @@ pub fn enrich_request(mut request: Json, profile: bool) -> Result<Json> {
         if get_s(&event, "kind") != Some("incoming") {
             guidance += " Take a concrete feasible step on a goal when the opportunity fits. Use action for work done now and plans with a scene timestamp for a later step. If resting, waiting, or changing course better serves the character, choose that. Private work can proceed with an empty outward response.";
         }
-        guidance += " Use scene_time and the dated evidence to judge whether priorities have changed since earlier events; trust its elapsed/subjective_elapsed readings over your own duration arithmetic. Use goal_events for goal choices and progress. Use motivation_events when experience changes a motivation's strength, reason, or status. Base changes on what the character experienced.";
+        guidance += " Use scene_time and the dated evidence to judge whether priorities have changed since earlier events; trust its elapsed/subjective_elapsed readings over your own duration arithmetic. Use goal_events for goal choices and progress. Use motivation_events when experience changes a motivation's strength, reason, or status: each entry maps a motivation ID to an object with a required non-empty \"evidence\" string plus at least one change field — \"reason\" (non-empty text), \"strength\" (integer 0..100), or \"status\" — and no other keys. Base changes on what the character experienced.";
         request.as_object_mut().unwrap().insert("goal_guidance".to_string(), json!(guidance));
     }
     let event = request["event"].clone();
@@ -590,16 +590,30 @@ pub fn decision_context(request: &Json) -> Json {
     Json::Object(context)
 }
 
+/// B8: core prefix keys — always fresh, so an identity or voice change moves
+/// the prefix hash immediately.
+pub const CORE_PREFIX_KEYS: [&str; 5] = [
+    "character_id", "identity_anchor", "voice_contract", "character", "dialect",
+];
+
+/// B8: goal-ish keys frozen into the core prefix at the morning reload and
+/// held until sleep (Rob's call: frozen, not dynamic all day).
+pub const FROZEN_GOAL_KEYS: [&str; 3] = ["motivations", "incentives", "current_goals"];
+
 pub const STATIC_PREFIX_KEYS: [&str; 8] = [
     "character_id", "identity_anchor", "voice_contract", "character", "dialect", "motivations", "incentives", "current_goals",
 ];
 
-/// Partition a decision context into an immutable KV-cache prefix and per-turn suffix.
-///
-/// `static_prefix` holds only slow-changing identity/config fields, so its
-/// canonical JSON and `prefix_hash` stay byte-identical across turns. The hash
-/// is a stable FNV-1a pair rendered as hex (a cache key, not a security hash).
-pub fn prompt_cache_split(request: &Json) -> Json {
+/// B8: prefix hash is SHA-256 of the canonical (deep-sorted) prefix JSON, so
+/// hashes agree with Python's `hashlib.sha256` across runtimes when caches
+/// ever cross. (The earlier FNV-1a pair did not.) A cache key, not a
+/// security hash.
+fn prefix_hash(static_prefix: &Map<String, Json>) -> String {
+    let canonical = serde_json::to_string(&sort_keys_deep(&Json::Object(static_prefix.clone()))).unwrap_or_default();
+    crate::wake::sha256_hex(canonical.as_bytes())
+}
+
+fn split_context(request: &Json) -> (Map<String, Json>, Map<String, Json>) {
     let context = if request.get("tick").is_some() { decision_context(request) } else { request.clone() };
     let mut static_prefix = Map::new();
     let mut dynamic_turn = Map::new();
@@ -612,20 +626,74 @@ pub fn prompt_cache_split(request: &Json) -> Json {
             }
         }
     }
-    let canonical = serde_json::to_string(&sort_keys_deep(&Json::Object(static_prefix.clone()))).unwrap_or_default();
-    let mut h1: u64 = 0xcbf29ce484222325;
-    let mut h2: u64 = 0x9e3779b97f4a7c15;
-    for b in canonical.bytes() {
-        h1 ^= b as u64;
-        h1 = h1.wrapping_mul(0x100000001b3);
-        h2 = h2.rotate_left(5) ^ b as u64;
-        h2 = h2.wrapping_mul(0x100000001b3);
-    }
+    (static_prefix, dynamic_turn)
+}
+
+/// Partition a decision context into an immutable KV-cache prefix and per-turn suffix.
+pub fn prompt_cache_split(request: &Json) -> Json {
+    let (static_prefix, dynamic_turn) = split_context(request);
     json!({
-        "prefix_hash": format!("{:016x}{:016x}", h1, h2),
+        "prefix_hash": prefix_hash(&static_prefix),
         "static_prefix": Json::Object(static_prefix),
         "dynamic_turn": Json::Object(dynamic_turn),
     })
+}
+
+/// B8: split with the goals prefix latched per sleep epoch. The runtime
+/// stores `static_prefix_latch = {sleep_epoch, goals}`; while the epoch is
+/// unchanged, the frozen goal keys come from the latch (byte-identical hash
+/// all day even as goals change), and the next wake after sleep re-latches.
+pub fn prompt_cache_split_latched(conn: &rusqlite::Connection, request: &Json) -> crate::Result<Json> {
+    let (mut static_prefix, dynamic_turn) = split_context(request);
+    let config = crate::cache::runtime_config(conn, None)?;
+    let epoch = config
+        .pointer("/history/sleep_epochs")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let latch = config.get("static_prefix_latch").cloned();
+    let latched_goals = latch
+        .as_ref()
+        .filter(|l| l.get("sleep_epoch").and_then(|v| v.as_u64()) == Some(epoch))
+        .and_then(|l| l.get("goals").cloned());
+    match latched_goals {
+        Some(goals) => {
+            if let Some(g) = goals.as_object() {
+                for k in FROZEN_GOAL_KEYS {
+                    match g.get(k) {
+                        Some(v) => {
+                            static_prefix.insert(k.to_string(), v.clone());
+                        }
+                        None => {
+                            static_prefix.remove(k);
+                        }
+                    }
+                }
+            }
+        }
+        None => {
+            // morning reload: latch the current goals until the next sleep
+            let mut goals = Map::new();
+            for k in FROZEN_GOAL_KEYS {
+                if let Some(v) = static_prefix.get(k) {
+                    goals.insert(k.to_string(), v.clone());
+                }
+            }
+            let mut config = config;
+            config.as_object_mut().unwrap().insert(
+                "static_prefix_latch".to_string(),
+                json!({"sleep_epoch": epoch, "goals": Json::Object(goals)}),
+            );
+            conn.execute(
+                "UPDATE runtime SET data=? WHERE id=1",
+                rusqlite::params![serde_json::to_string(&config)?],
+            )?;
+        }
+    }
+    Ok(json!({
+        "prefix_hash": prefix_hash(&static_prefix),
+        "static_prefix": Json::Object(static_prefix),
+        "dynamic_turn": Json::Object(dynamic_turn),
+    }))
 }
 
 fn sort_keys_deep(v: &Json) -> Json {
@@ -688,6 +756,51 @@ mod tests {
         assert!(a["static_prefix"].as_object().unwrap().contains_key("identity_anchor"));
         assert!(a["dynamic_turn"].as_object().unwrap().contains_key("event"));
         assert!(!a["static_prefix"].as_object().unwrap().contains_key("event"));
+    }
+
+    #[test]
+    fn latched_prefix_holds_goals_until_sleep_and_tracks_identity() {
+        // B8: one prefix hash across a simulated day even as goals change;
+        // identity change busts it immediately; waking re-latches.
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE runtime (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL);").unwrap();
+        let cfg = json!({"character_id": "ava", "history": {"activity": "awake", "sleep_epochs": 0}});
+        conn.execute("INSERT INTO runtime VALUES (1, ?)", rusqlite::params![cfg.to_string()]).unwrap();
+
+        let req = |goals: Value, name: &str| json!({
+            "tick": {"psychosomatic_snapshot": {"autonomic_state": {"activity": "awake"}}},
+            "event": {"id": "e1", "kind": "incoming"},
+            "character_id": "ava",
+            "identity_anchor": {"name": name},
+            "voice_contract": {"tone": "calm"},
+            "current_goals": goals,
+            "motivations": {"m1": {"status": "active"}},
+        });
+
+        let day1 = prompt_cache_split_latched(&conn, &req(json!({"g1": {"status": "active"}}), "Ava")).unwrap();
+        let day2 = prompt_cache_split_latched(&conn, &req(json!({"g1": {"status": "completed"}, "g2": {"status": "active"}}), "Ava")).unwrap();
+        assert_eq!(day1["prefix_hash"], day2["prefix_hash"], "goals frozen until sleep: same hash across a day of goal changes");
+        assert_eq!(
+            day2["static_prefix"]["current_goals"],
+            json!({"g1": {"status": "active"}}),
+            "latched goals, not the moved ones"
+        );
+
+        let renamed = prompt_cache_split_latched(&conn, &req(json!({"g1": {"status": "completed"}}), "Ava-Marie")).unwrap();
+        assert_ne!(day1["prefix_hash"], renamed["prefix_hash"], "identity change busts the prefix hash");
+
+        // wake from sleep: epoch bumps, prefix re-latches with the new goals
+        conn.execute(
+            "UPDATE runtime SET data=json_set(data, '$.history.sleep_epochs', 1) WHERE id=1",
+            [],
+        )
+        .unwrap();
+        let morning = prompt_cache_split_latched(&conn, &req(json!({"g1": {"status": "completed"}, "g2": {"status": "active"}}), "Ava")).unwrap();
+        assert_ne!(day1["prefix_hash"], morning["prefix_hash"], "morning reload after sleep re-latches goals");
+        assert_eq!(morning["static_prefix"]["current_goals"], json!({"g1": {"status": "completed"}, "g2": {"status": "active"}}));
+
+        // hash is SHA-256 hex (64 chars), agreeing with Python's hashlib
+        assert_eq!(day1["prefix_hash"].as_str().unwrap().len(), 64);
     }
 
     #[test]

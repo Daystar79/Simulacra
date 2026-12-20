@@ -121,12 +121,12 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     match cli.command {
         Commands::ValidateDecision { event_id, decision } => {
             let raw = std::fs::read_to_string(&decision)?;
-            let opts = icarus_host::decision::ParseDecisionOptions::new();
-            let (decision_val, think, issues) = icarus_host::decision::parse_decision(&raw, &event_id, &opts);
+            let opts = icarus_host::decision::ParseDecisionOptions { strict_ids: true, ..icarus_host::decision::ParseDecisionOptions::new() };
+            let (decision_val, _think, issues) = icarus_host::decision::parse_decision(&raw, &event_id, &opts);
+            // B5: private reasoning is never printed, even in validate-decision.
             let report = serde_json::json!({
                 "valid": issues.is_empty(),
                 "decision": decision_val,
-                "think": think,
                 "issues": issues,
             });
             println!("{}", serde_json::to_string_pretty(&report)?);

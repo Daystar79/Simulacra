@@ -1,14 +1,19 @@
 # GBNF grammar for llama.cpp constrained decoding of Simulacra resolve() decisions.
 # Generated from icarus.contract.render_golem_decision_gbnf().
-# Allows an optional leading [THINK]...[/THINK] block (including `[` characters inside)
-# followed by a top-level Simulacra decision JSON object with typed valid decision keys.
+# A top-level Simulacra decision JSON object with typed valid decision keys.
+# No think invitation: live turns never ask for private reasoning (B5);
+# split_think_and_body still parses it for offline teacher-model data.
 
-root           ::= think? ws decision-obj ws
-think          ::= "[THINK]" think-char* "[/THINK]"
-think-char     ::= [^[] | "[" [^/] | "[/" [^T] | "[/T" [^H] | "[/TH" [^I] | "[/THI" [^N] | "[/THIN" [^K] | "[/THINK" [^\]]
+root           ::= ws ( presentation-decision | plain-decision ) ws
 
-decision-obj   ::= "{" ws "\"id\"" ws ":" ws string ( ws "," ws decision-pair )* ws "}"
-decision-pair  ::= "\"character_id\"" ws ":" ws string | "\"action\"" ws ":" ws string | "\"outcome\"" ws ":" ws string | "\"reply\"" ws ":" ws string | "\"body_check\"" ws ":" ws body-check-obj | "\"appraisal\"" ws ":" ws appraisal-obj | "\"experience\"" ws ":" ws object | "\"activity\"" ws ":" ws activity-obj | "\"behavior\"" ws ":" ws behavior-obj | "\"goal_events\"" ws ":" ws object | "\"motivation_events\"" ws ":" ws object | "\"plans\"" ws ":" ws array | "\"learning\"" ws ":" ws object | "\"remember\"" ws ":" ws ( object | array ) | "\"dialect\"" ws ":" ws value | "\"dream\"" ws ":" ws value | "\"notebook\"" ws ":" ws value | "\"need_deferral\"" ws ":" ws ( object | array )
+# A decision uses either "presentation" (never together with legacy "reply").
+presentation-decision ::= "{" ws "\"id\"" ws ":" ws string ( ws "," ws core-pair )* ( ws "," ws "\"presentation\"" ws ":" ws presentation-obj ) ( ws "," ws core-pair )* ws "}"
+plain-decision        ::= "{" ws "\"id\"" ws ":" ws string ( ws "," ws plain-pair )* ws "}"
+core-pair  ::= "\"character_id\"" ws ":" ws string | "\"action\"" ws ":" ws string | "\"outcome\"" ws ":" ws string | "\"body_check\"" ws ":" ws body-check-obj | "\"appraisal\"" ws ":" ws appraisal-obj | "\"experience\"" ws ":" ws object | "\"activity\"" ws ":" ws activity-obj | "\"behavior\"" ws ":" ws behavior-obj | "\"goal_events\"" ws ":" ws object | "\"motivation_events\"" ws ":" ws object | "\"plans\"" ws ":" ws array | "\"learning\"" ws ":" ws object | "\"remember\"" ws ":" ws ( object | array ) | "\"dialect\"" ws ":" ws value | "\"dream\"" ws ":" ws value | "\"notebook\"" ws ":" ws value | "\"need_deferral\"" ws ":" ws ( object | array )
+plain-pair ::= core-pair | "\"reply\"" ws ":" ws string
+
+presentation-obj  ::= "{" ws ( presentation-pair ( ws "," ws presentation-pair )* )? ws "}"
+presentation-pair ::= "\"does\"" ws ":" ws string | "\"emotion\"" ws ":" ws string | "\"tell\"" ws ":" ws string | "\"says\"" ws ":" ws string
 
 body-check-obj ::= "{" ws "\"ate\"" ws ":" ws boolean ws "," ws "\"slept\"" ws ":" ws boolean ws "," ws "\"sensation\"" ws ":" ws sensation-val ws "}"
 sensation-val  ::= "\"none\"" | "\"felt\""

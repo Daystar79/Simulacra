@@ -67,6 +67,9 @@ pub struct IcarusConfig {
     pub check_repetition: bool,
     pub grammar_path: PathBuf,
     pub max_retries: i64,
+    /// B9b: compaction trigger in bytes — where quality bends, not where the
+    /// 64K ceiling ends.
+    pub stream_compaction_trigger_bytes: usize,
 }
 
 impl Default for IcarusConfig {
@@ -79,10 +82,12 @@ impl IcarusConfig {
     /// Builds a config from environment variables with the same defaults as
     /// the Python `IcarusConfig` dataclass.
     pub fn from_env() -> Self {
+        // B1: only the explicitly configured key is used. An ambient provider
+        // key (XAI_API_KEY) is never picked up, so it can never be sent as a
+        // Bearer token to an arbitrary ICARUS_SLM_BASE_URL.
         let api_key = env::var("ICARUS_SLM_API_KEY")
             .ok()
             .filter(|v| !v.is_empty())
-            .or_else(|| env::var("XAI_API_KEY").ok())
             .unwrap_or_default();
         IcarusConfig {
             simulacra_path: default_simulacra_path(),
@@ -97,12 +102,13 @@ impl IcarusConfig {
             max_tokens: env_int("ICARUS_MAX_TOKENS", 768),
             timeout_seconds: env_float("ICARUS_TIMEOUT_SECONDS", 120.0),
             compact_request: env_bool_default_true("ICARUS_COMPACT_REQUEST"),
-            split_cache: env_bool_on("ICARUS_SPLIT_CACHE"),
+            split_cache: env_bool_default_true("ICARUS_SPLIT_CACHE"), // B8: split-cache is the default host path
             use_grammar: env_bool_on("ICARUS_USE_GRAMMAR"),
             check_repetition: env_bool_on("ICARUS_CHECK_REPETITION"),
             grammar_path: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("gbnf/golem_decision.gbnf"),
             max_retries: env_int("ICARUS_MAX_RETRIES", 2),
+            stream_compaction_trigger_bytes: env_int("ICARUS_STREAM_COMPACTION_TRIGGER_BYTES", 48 * 1024) as usize,
         }
     }
 
@@ -176,6 +182,7 @@ mod tests {
             "ICARUS_USE_GRAMMAR",
             "ICARUS_CHECK_REPETITION",
             "ICARUS_MAX_RETRIES",
+            "ICARUS_STREAM_COMPACTION_TRIGGER_BYTES",
         ] {
             env::remove_var(key);
         }
@@ -191,10 +198,11 @@ mod tests {
         assert_eq!(cfg.max_tokens, 768);
         assert!((cfg.timeout_seconds - 120.0).abs() < 1e-9);
         assert!(cfg.compact_request);
-        assert!(!cfg.split_cache);
+        assert!(cfg.split_cache, "B8: split-cache is the default host path");
         assert!(!cfg.use_grammar);
         assert!(!cfg.check_repetition);
         assert_eq!(cfg.max_retries, 2);
+        assert_eq!(cfg.stream_compaction_trigger_bytes, 48 * 1024);
         assert!(cfg.grammar_path.ends_with("gbnf/golem_decision.gbnf"));
 
         env::set_var("ICARUS_SLM_BASE_URL", "http://localhost:9999/v1");
@@ -210,6 +218,19 @@ mod tests {
         assert!((cfg.temperature - 0.1).abs() < 1e-9);
         assert!(cfg.use_grammar);
         assert_eq!(cfg.max_retries, 5);
+
+        // B1: an ambient XAI_API_KEY is never picked up, even with a local base
+        // URL; only an explicit ICARUS_SLM_API_KEY is used. Fake values only.
+        env::set_var("XAI_API_KEY", "sk-fake-ambient-xai-key");
+        env::set_var("ICARUS_SLM_BASE_URL", "http://127.0.0.1:8080/v1");
+        let cfg = IcarusConfig::from_env();
+        assert!(cfg.slm_api_key.is_empty(), "ambient XAI_API_KEY must not leak into the config");
+        env::set_var("ICARUS_SLM_API_KEY", "sk-fake-explicit-key");
+        let cfg = IcarusConfig::from_env();
+        assert_eq!(cfg.slm_api_key, "sk-fake-explicit-key", "explicit key still works");
+        env::remove_var("XAI_API_KEY");
+        env::remove_var("ICARUS_SLM_API_KEY");
+        env::remove_var("ICARUS_SLM_BASE_URL");
     }
 
     #[test]

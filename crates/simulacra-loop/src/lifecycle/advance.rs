@@ -32,7 +32,7 @@ pub fn next_queued_event(conn: &Connection, now: DateTime<Utc>) -> Result<Option
         .query_row(
             "SELECT id, due, input, status, request, decision FROM events WHERE status = 'queued' AND due <= ?
              ORDER BY due, CASE WHEN json_extract(input, '$.kind') = 'incoming' THEN 0 ELSE 1 END, rowid LIMIT 1",
-            params![now.timestamp() as f64],
+            params![crate::py_timestamp(now)],
             |r| {
                 Ok(json!({
                     "id": r.get::<_, String>(0)?,
@@ -54,7 +54,7 @@ pub fn behavior_deadline(config: &Json) -> Option<f64> {
     if deadline.is_some() {
         if let Some(last) = get_s(&config["history"], "last_event_at") {
             if let Ok(last_dt) = parse_event_time_str(last) {
-                deadline = Some(deadline.unwrap().max(last_dt.timestamp() as f64));
+                deadline = Some(deadline.unwrap().max(crate::py_timestamp(last_dt)));
             }
         }
     }
@@ -80,10 +80,8 @@ pub fn wake_status(conn: &Connection, config: &Json, now: DateTime<Utc>) -> Resu
     {
         return Ok(json!({"status": "ready", "wake": true, "reason": "pending_decision", "delivery_due": delivery_due}));
     }
-    if config.get("character_id").is_some() && config.get("behavior_settings").is_none() && !get(config, "behavior_opt_out").and_then(|v| v.as_bool()).unwrap_or(false) {
-        // The regular runtime seeds new timers. A read-only preflight cannot.
-        return Ok(json!({"status": "ready", "wake": true, "reason": "schedule_setup", "delivery_due": delivery_due}));
-    }
+    // C3: an unconfigured (dormant) profile reports no setup work; seeding
+    // happens only through init or an explicit configure/migrate.
     if tables.contains("activities") && missed_activity_completion(conn)?.is_some() {
         return Ok(json!({"status": "ready", "wake": true, "reason": "activity_recovery", "delivery_due": delivery_due}));
     }
@@ -101,7 +99,7 @@ pub fn wake_status(conn: &Connection, config: &Json, now: DateTime<Utc>) -> Resu
             reason = "scheduled_event".to_string();
         }
     }
-    if deadline <= now.timestamp() as f64 {
+    if deadline <= crate::py_timestamp(now) {
         let mut result = json!({"status": "ready", "wake": true, "reason": reason, "delivery_due": delivery_due});
         if reason == "scheduled_event" && tables.contains("activities") {
             let (status, _, _) = scheduled_sleep_maintenance(conn, config, now)?;
@@ -111,8 +109,8 @@ pub fn wake_status(conn: &Connection, config: &Json, now: DateTime<Utc>) -> Resu
         }
         return Ok(result);
     }
-    let next_wake = DateTime::<Utc>::from_timestamp_millis((deadline * 1000.0) as i64)
-        .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+    let next_wake = DateTime::<Utc>::from_timestamp_micros(((deadline * 1_000_000.0).round() as i64))
+        .map(|d| crate::py_isoformat(d))
         .unwrap_or_default();
     Ok(json!({"status": "idle", "wake": false, "delivery_due": delivery_due, "next_wake_at": next_wake}))
 }
@@ -152,7 +150,7 @@ pub fn scheduled_sleep_maintenance(
             return Ok(("waiting_for_host".to_string(), None, None));
         }
     }
-    let mut at = DateTime::<Utc>::from_timestamp_millis((event["due"].as_f64().unwrap_or(0.0) * 1000.0) as i64).unwrap_or(now);
+    let mut at = DateTime::<Utc>::from_timestamp_micros((event["due"].as_f64().unwrap_or(0.0) * 1_000_000.0).round() as i64).unwrap_or(now);
     let last_str = get_s(&config["history"], "last_event_at").map(|s| s.to_string())
         .unwrap_or_else(|| get_s(&sleep, "started_at").unwrap_or("").to_string());
     let last_at = parse_event_time_str(&last_str)?;
@@ -179,7 +177,7 @@ pub fn maintain_scheduled_sleep(conn: &Connection, config: &mut Json, now: DateT
     }
     let event = event.unwrap();
     let at = at.unwrap();
-    let at_iso = at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let at_iso = crate::py_isoformat(at);
     // Only the accepted timer drives this transition. No input from the
     // maintenance caller becomes a stimulus, a reply, or a memory.
     let stimulus = json!({"activity": "awake", "event_at": at_iso, "event_label": get_s(&event, "id").unwrap_or("")});
@@ -212,16 +210,16 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
     let row = next_queued_event(conn, now)?;
     let deadline = behavior_deadline(config);
     let row_due = row.as_ref().and_then(|r| r.get("due")).and_then(|d| d.as_f64());
-    let autonomous = allow_autonomous && deadline.is_some() && deadline.unwrap() <= now.timestamp() as f64 && (row_due.is_none() || deadline.unwrap() <= row_due.unwrap());
+    let autonomous = allow_autonomous && deadline.is_some() && deadline.unwrap() <= crate::py_timestamp(now) && (row_due.is_none() || deadline.unwrap() <= row_due.unwrap());
     let (event, at) = if let Some(row) = &row {
         if !autonomous {
             let event: Json = serde_json::from_str(get_s(row, "input").unwrap_or("{}"))?;
-            let at = DateTime::<Utc>::from_timestamp_millis((row_due.unwrap_or(0.0) * 1000.0) as i64).unwrap_or(now);
+            let at = DateTime::<Utc>::from_timestamp_micros((row_due.unwrap_or(0.0) * 1_000_000.0).round() as i64).unwrap_or(now);
             (event, at)
         } else {
             idle_event(conn, config, row_due, now, true)?
         }
-    } else if autonomous || (allow_idle && deadline.is_none() && now.timestamp() as f64 >= get_f(config, "idle_at").unwrap_or(f64::MAX)) {
+    } else if autonomous || (allow_idle && deadline.is_none() && crate::py_timestamp(now) >= get_f(config, "idle_at").unwrap_or(f64::MAX)) {
         idle_event(conn, config, row_due, now, autonomous)?
     } else {
         return Ok(json!({"status": "idle"}));
@@ -230,7 +228,7 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
     let mut stimulus = event.get("stimulus").cloned().unwrap_or(Json::Object(Map::new()));
     if stimulus.is_object() {
         stimulus.as_object_mut().unwrap().insert("event_label".to_string(), json!(get_s(&event, "id").unwrap_or("")));
-        stimulus.as_object_mut().unwrap().insert("event_at".to_string(), json!(at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
+        stimulus.as_object_mut().unwrap().insert("event_at".to_string(), json!(crate::py_isoformat(at)));
     }
     let tick_result = (|| -> Result<(Json, Json, Json, Option<Json>, Json)> {
         let current_dimensions = expectation_dimensions(&event, None)?;
@@ -252,7 +250,7 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
         Err(e) => return Err(e),
     };
 
-    let full_recent = recent_events(conn, RECENT_LIMIT, Some(at.timestamp() as f64 - ACTIVE_MEMORY_WINDOW_SECONDS))?;
+    let full_recent = recent_events(conn, RECENT_LIMIT, Some(crate::py_timestamp(at) - ACTIVE_MEMORY_WINDOW_SECONDS))?;
     let recent = compact_recent_events(&full_recent, None);
     // The full tick remains available for the physiology/appraisal contract.
     // Recalled memories and current goals already appear at top level.
@@ -375,14 +373,14 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
         Some(&recall_stimulus),
         if reflecting { 3 } else { 8 },
         state.get("memories").zip(get_s(&state, "_memory_version")),
-        Some(&at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+        Some(&crate::py_isoformat(at)),
         &search_sensory_cues,
     )?);
     recall_parts.extend(recall_past_episodes(
         conn,
         &recall_event,
-        at.timestamp() as f64 - ACTIVE_MEMORY_WINDOW_SECONDS,
-        Some((at - Duration::days(RECENT_MEMORY_DAYS as i64)).timestamp() as f64),
+        crate::py_timestamp(at) - ACTIVE_MEMORY_WINDOW_SECONDS,
+        Some(crate::py_timestamp(at - Duration::days(RECENT_MEMORY_DAYS as i64))),
         rel_target.as_deref(),
         if reflecting { 2 } else { 4 },
         500,
@@ -396,33 +394,33 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
         }
         merged_memories.push(mem);
     }
-    let last_contact = last_incoming(conn, at.timestamp() as f64, None)?;
+    let last_contact = last_incoming(conn, crate::py_timestamp(at), None)?;
     let elapsed_seconds = tick.pointer("/golem_meta/elapsed_ms").and_then(|v| v.as_f64()).unwrap_or(0.0) / 1000.0;
     // Exact seconds plus a humanized reading and a subjective estimate: models
     // misjudge raw durations, so the packet carries both ("5 minutes" vs "an hour").
     let time_scale = subjective_time_scale(&tick["psychosomatic_snapshot"]);
-    let at_iso = at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let at_iso = crate::py_isoformat(at);
     let mut scene_time = Map::new();
     scene_time.insert("elapsed_seconds".to_string(), json!(elapsed_seconds));
     scene_time.insert("elapsed".to_string(), json!(human_duration(elapsed_seconds)));
     scene_time.insert("subjective_elapsed".to_string(), json!(human_duration(elapsed_seconds * time_scale)));
     scene_time.insert("time_scale".to_string(), json!(time_scale));
     if let Some(last) = &last_contact {
-        let gap = at.timestamp() as f64 - last["due"].as_f64().unwrap_or(0.0);
+        let gap = crate::py_timestamp(at) - last["due"].as_f64().unwrap_or(0.0);
         scene_time.insert("seconds_since_last_incoming".to_string(), json!(gap));
         scene_time.insert("since_last_incoming".to_string(), json!(human_duration(gap)));
         scene_time.insert("subjective_since_last_incoming".to_string(), json!(human_duration(gap * time_scale)));
     }
     if get_s(&event, "kind") == Some("incoming") {
         if let Some(target) = &rel_target {
-            if let Some(previous) = last_incoming(conn, at.timestamp() as f64, Some(target))? {
-                let gap = at.timestamp() as f64 - previous["due"].as_f64().unwrap_or(0.0);
+            if let Some(previous) = last_incoming(conn, crate::py_timestamp(at), Some(target))? {
+                let gap = crate::py_timestamp(at) - previous["due"].as_f64().unwrap_or(0.0);
                 let mut prev = Map::new();
                 prev.insert("event_id".to_string(), previous["id"].clone());
                 prev.insert(
                     "at".to_string(),
-                    DateTime::<Utc>::from_timestamp_millis((previous["due"].as_f64().unwrap_or(0.0) * 1000.0) as i64)
-                        .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+                    DateTime::<Utc>::from_timestamp_micros((previous["due"].as_f64().unwrap_or(0.0) * 1_000_000.0).round() as i64)
+                        .map(|d| crate::py_isoformat(d))
                         .unwrap_or_default()
                         .into(),
                 );
@@ -692,7 +690,7 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
     if let Some(shelf) = crate::reading::shelf_payload(config) {
         request.insert("reading_shelf".to_string(), shelf);
     }
-    let passage = crate::reading::chunk_for(config, request.get("activity"), get_s(&tick["next_history"], "activity") == Some("sleeping"));
+    let passage = crate::reading::chunk_for(config, request.get("activity"), get_s(&tick["next_history"], "activity") == Some("sleeping"))?;
     if let Some(passage) = passage {
         request.insert("reading".to_string(), passage);
     }
@@ -706,7 +704,7 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
     }
     config.as_object_mut().unwrap().insert("history".to_string(), tick["next_history"].clone());
     let idle_seconds = get_f(config, "idle_seconds").unwrap_or(900.0);
-    config.as_object_mut().unwrap().insert("idle_at".to_string(), json!((now + Duration::seconds(idle_seconds as i64)).timestamp() as f64));
+    config.as_object_mut().unwrap().insert("idle_at".to_string(), json!(crate::py_timestamp(now + Duration::seconds(idle_seconds as i64))));
     // Periodic database compression: archive resolved requests at most once per
     // compaction interval (default 48h) and checkpoint the WAL.
     maybe_compact_database(conn, config, at)?;
@@ -722,10 +720,10 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
 /// Build and insert the idle/behavior-timer event; returns (event, at).
 fn idle_event(conn: &Connection, config: &mut Json, row_due: Option<f64>, now: DateTime<Utc>, autonomous: bool) -> Result<(Json, DateTime<Utc>)> {
     let at = match row_due {
-        Some(due) => DateTime::<Utc>::from_timestamp_millis((due * 1000.0) as i64).unwrap_or(now),
+        Some(due) => DateTime::<Utc>::from_timestamp_micros((due * 1_000_000.0).round() as i64).unwrap_or(now),
         None => now,
     };
-    let at_iso = at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let at_iso = crate::py_isoformat(at);
     let mut event = json!({"id": format!("idle:{at_iso}"), "kind": "idle"});
     if autonomous {
         event.as_object_mut().unwrap().insert("trigger".to_string(), json!("behavior_timer"));
@@ -733,11 +731,11 @@ fn idle_event(conn: &Connection, config: &mut Json, row_due: Option<f64>, now: D
             .pointer("/behavior_settings/interval_seconds")
             .and_then(|v| v.as_i64())
             .unwrap_or(crate::behavior::DEFAULT_INTERVAL_SECONDS as i64);
-        config.as_object_mut().unwrap().insert("behavior_due_at".to_string(), json!((now.timestamp() as f64) + interval as f64));
+        config.as_object_mut().unwrap().insert("behavior_due_at".to_string(), json!((crate::py_timestamp(now)) + interval as f64));
     }
     conn.execute(
         "INSERT INTO events (id, due, input) VALUES (?, ?, ?)",
-        params![get_s(&event, "id").unwrap_or(""), at.timestamp() as f64, serde_json::to_string(&event)?],
+        params![get_s(&event, "id").unwrap_or(""), crate::py_timestamp(at), serde_json::to_string(&event)?],
     )?;
     Ok((event, at))
 }

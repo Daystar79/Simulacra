@@ -209,6 +209,25 @@ pub fn now_utc() -> chrono::DateTime<chrono::Utc> {
     chrono::Utc::now()
 }
 
+/// Seconds since the epoch as a float with microsecond precision, matching
+/// Python's `datetime.timestamp()` (chrono's `timestamp()` truncates to whole
+/// seconds).
+pub fn py_timestamp(dt: chrono::DateTime<chrono::Utc>) -> f64 {
+    dt.timestamp_micros() as f64 / 1_000_000.0
+}
+
+/// Format a UTC time exactly like Python's `datetime.isoformat()` for aware
+/// UTC datetimes: `+00:00` offset (not `Z`), microseconds only when nonzero.
+/// Used wherever a timestamp is stored or compared across runtimes, so Rust
+/// and Python produce identical strings.
+pub fn py_isoformat(dt: chrono::DateTime<chrono::Utc>) -> String {
+    if chrono::Timelike::nanosecond(&dt) == 0 {
+        dt.format("%Y-%m-%dT%H:%M:%S+00:00").to_string()
+    } else {
+        dt.format("%Y-%m-%dT%H:%M:%S.%6f+00:00").to_string()
+    }
+}
+
 /// Parse an ISO 8601 timestamp with a timezone into UTC (golem_time.parse_event_time).
 pub fn parse_event_time(value: &Json) -> Result<chrono::DateTime<chrono::Utc>> {
     let text = s(value).ok_or_else(|| LoopError::invalid("event_at must be an ISO 8601 timestamp with a timezone"))?;

@@ -101,16 +101,67 @@ struct ChatCompletionRequest<'a> {
 #[derive(Deserialize)]
 struct ChatCompletionResponse {
     choices: Vec<Choice>,
+    #[serde(default)]
+    finish_reason: Option<String>,
+    #[serde(default)]
+    usage: Option<Usage>,
+    /// llama.cpp-specific timing block; absent on plain OpenAI-compatible servers.
+    #[serde(default)]
+    timings: Option<Timings>,
 }
 
 #[derive(Deserialize)]
 struct Choice {
     message: ChoiceMessage,
+    #[serde(default)]
+    finish_reason: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct ChoiceMessage {
     content: Option<String>,
+}
+
+/// Token accounting from the response `usage` block (optional in the wild).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Usage {
+    #[serde(default)]
+    pub prompt_tokens: Option<i64>,
+    #[serde(default)]
+    pub completion_tokens: Option<i64>,
+    #[serde(default)]
+    pub total_tokens: Option<i64>,
+}
+
+/// llama.cpp `timings` block: prefill (prompt) and decode (predicted) phases.
+/// Missing fields degrade to `None` (unknown), never to zeros.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+pub struct Timings {
+    #[serde(default)]
+    pub prompt_n: Option<i64>,
+    #[serde(default)]
+    pub prompt_ms: Option<f64>,
+    #[serde(default)]
+    pub prompt_per_second: Option<f64>,
+    #[serde(default)]
+    pub predicted_n: Option<i64>,
+    #[serde(default)]
+    pub predicted_ms: Option<f64>,
+    #[serde(default)]
+    pub predicted_per_second: Option<f64>,
+}
+
+/// Full result of one chat completion: content plus the measurement data
+/// that used to be discarded at the boundary (B4).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ChatCompletionResult {
+    pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timings: Option<Timings>,
 }
 
 /// Minimal async HTTP client for `/v1/chat/completions` endpoints.
@@ -221,6 +272,17 @@ impl OpenAICompatibleSlmClient {
         messages: &[ChatMessage],
         opts: &ChatCompletionOptions,
     ) -> Result<String, SlmError> {
+        Ok(self.chat_completion_full(messages, opts).await?.content)
+    }
+
+    /// Like [`chat_completion`](Self::chat_completion), but also returns
+    /// `finish_reason`, `usage`, and llama.cpp `timings` when the server
+    /// provides them (B4). Absent fields are `None`, not zeros.
+    pub async fn chat_completion_full(
+        &self,
+        messages: &[ChatMessage],
+        opts: &ChatCompletionOptions,
+    ) -> Result<ChatCompletionResult, SlmError> {
         let url = format!("{}/chat/completions", self.base_url);
         let body = ChatCompletionRequest {
             model: &self.model,
@@ -260,11 +322,18 @@ impl OpenAICompatibleSlmClient {
                             url: url.clone(),
                             detail: e.to_string(),
                         })?;
-                        let first = data.choices.into_iter().next().ok_or_else(|| {
+                        let ChatCompletionResponse { choices, finish_reason, usage, timings } = data;
+                        let first = choices.into_iter().next().ok_or_else(|| {
                             SlmError::NoChoices(format!("{raw:.400}"))
                         })?;
-                        return first.message.content.ok_or_else(|| {
+                        let content = first.message.content.ok_or_else(|| {
                             SlmError::MissingContent(raw.chars().take(400).collect())
+                        })?;
+                        return Ok(ChatCompletionResult {
+                            content,
+                            finish_reason: first.finish_reason.or(finish_reason),
+                            usage,
+                            timings,
                         });
                     }
                     let err = SlmError::HttpStatus {
@@ -370,6 +439,53 @@ mod tests {
         let urls = c.health_urls();
         assert!(urls.contains(&"http://127.0.0.1:8080/health".to_string()));
         assert!(urls.contains(&"http://127.0.0.1:8080/v1/models".to_string()));
+    }
+
+    #[test]
+    fn headers_omit_authorization_without_key_and_use_it_with_key() {
+        // B1: no key held means no Authorization header — on any endpoint,
+        // health checks included (health_check uses headers(false)).
+        let no_key = OpenAICompatibleSlmClient::new("http://127.0.0.1:8080/v1", "m", "", 1.0, 0, 0.0);
+        assert!(no_key.headers(false).get(reqwest::header::AUTHORIZATION).is_none());
+        assert!(no_key.headers(true).get(reqwest::header::AUTHORIZATION).is_none());
+
+        // An explicitly configured key still authenticates (fake value only;
+        // never printed).
+        let with_key = OpenAICompatibleSlmClient::new("http://127.0.0.1:8080/v1", "m", "sk-fake", 1.0, 0, 0.0);
+        let headers = with_key.headers(false);
+        let auth = headers.get(reqwest::header::AUTHORIZATION).unwrap().to_str().unwrap();
+        assert!(auth.starts_with("Bearer sk-fake"));
+        assert!(with_key.headers(true).get(reqwest::header::AUTHORIZATION).is_some());
+    }
+
+    #[test]
+    fn response_parses_llamacpp_usage_timings_finish_reason() {
+        // B4: a llama.cpp-shaped response round-trips all measurement fields.
+        let raw = r#"{
+            "choices": [{"message": {"content": "{\"id\": \"e\"}"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 512, "completion_tokens": 40, "total_tokens": 552},
+            "timings": {"prompt_n": 512, "prompt_ms": 120.5, "prompt_per_second": 4248.5,
+                        "predicted_n": 40, "predicted_ms": 900.0, "predicted_per_second": 44.4}
+        }"#;
+        let parsed: ChatCompletionResponse = serde_json::from_str(raw).unwrap();
+        assert_eq!(parsed.choices[0].finish_reason.as_deref(), Some("stop"));
+        let u = parsed.usage.unwrap();
+        assert_eq!(u.prompt_tokens, Some(512));
+        assert_eq!(u.total_tokens, Some(552));
+        let t = parsed.timings.unwrap();
+        assert_eq!(t.prompt_ms, Some(120.5));
+        assert_eq!(t.predicted_per_second, Some(44.4));
+    }
+
+    #[test]
+    fn response_without_measurement_fields_degrades_to_none() {
+        // B4: a plain OpenAI-compatible response has no usage/timings; they
+        // must be unknown (None), not zeros pretending to be measurements.
+        let raw = r#"{"choices": [{"message": {"content": "hi"}}]}"#;
+        let parsed: ChatCompletionResponse = serde_json::from_str(raw).unwrap();
+        assert!(parsed.usage.is_none());
+        assert!(parsed.timings.is_none());
+        assert!(parsed.choices[0].finish_reason.is_none());
     }
 
     #[test]

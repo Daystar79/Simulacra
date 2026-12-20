@@ -14,7 +14,7 @@ use crate::db::{
     self, clear_activity_and_archive, completed_event, ensure_activity_schema, staged_transaction,
 };
 use crate::lifecycle::{advance, enqueue, maintain_scheduled_sleep, resolve, wake_status};
-use crate::projection::{decision_context, pending_request, prompt_cache_split};
+use crate::projection::{decision_context, pending_request, prompt_cache_split_latched};
 use crate::{arr, Json, LoopError, Result};
 use chrono::Utc;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
@@ -613,7 +613,7 @@ fn wake_with_connection(conn: &Connection, db: &Path, decide: &mut dyn FnMut(&Js
         // The event and body tick are durable before host work starts.
         let event_id = get_str(&request["event"], "id").unwrap_or("").to_string();
         evaluated |= get_str(&request["event"], "trigger") == Some("behavior_timer");
-        let payload = if options.split_cache { prompt_cache_split(&request) } else { decision_context(&request) };
+        let payload = if options.split_cache { prompt_cache_split_latched(conn, &request)? } else { decision_context(&request) };
         let started = std::time::Instant::now();
         let decision = decide(&payload)?;
         let elapsed_ms = started.elapsed().as_millis() as i64;

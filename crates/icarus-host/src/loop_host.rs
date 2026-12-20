@@ -12,7 +12,7 @@ use thiserror::Error;
 use crate::config::IcarusConfig;
 use crate::decision::{
     build_messages, extract_event_id, extract_event_kind, extract_identity_anchor,
-    extract_recent_replies, parse_decision, ParseDecisionOptions,
+    extract_recent_replies, parse_decision, parse_decision_with_repairs, ParseDecisionOptions,
 };
 use crate::slm_client::{ChatCompletionOptions, ChatMessage, OpenAICompatibleSlmClient};
 
@@ -28,6 +28,8 @@ pub enum LoopHostError {
     Io(#[from] std::io::Error),
     #[error("YAML error: {0}")]
     Yaml(#[from] serde_yaml::Error),
+    #[error("loop error: {0}")]
+    Loop(#[from] simulacra_loop::LoopError),
 }
 
 /// Character IDs discovered by [`validate_init_files`].
@@ -169,17 +171,89 @@ pub fn format_chat_reply(reply: &str, action: Option<&str>, width: usize) -> Str
         .join("\n\n")
 }
 
+/// B4: coarse category for one validation issue, used for retry-by-reason
+/// counts. Categories only — never the issue text, which can quote model output.
+pub fn issue_category(issue: &str) -> &'static str {
+    if issue.contains("does not match expected") || issue.contains("\"id\"") {
+        "id_mismatch"
+    } else if issue.contains("body_check") {
+        "body_check"
+    } else if issue.contains("truncated") {
+        "truncation"
+    } else if issue.contains("Jargon") || issue.contains("off_page") {
+        "jargon"
+    } else if issue.contains("repeats phrase") || issue.contains("repeats opener") {
+        "repetition"
+    } else if issue.contains("requires a presentation") || issue.contains("reply string") {
+        "missing_response"
+    } else if issue.contains("must not speak") || issue.contains("behavior contact") {
+        "behavior_timer"
+    } else if issue.contains("not both") {
+        "presentation_and_reply"
+    } else if issue.contains("presentation") {
+        "presentation"
+    } else if issue.contains("senses") || issue.contains("somatic") {
+        "senses"
+    } else {
+        "other"
+    }
+}
+
+/// B4: measurement record for one SLM attempt. Token/timing fields are `None`
+/// when the server didn't report them (unknown, not zero). Never contains
+/// private reasoning text.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct AttemptStats {
+    pub attempt: i64,
+    pub valid: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_tokens: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completion_tokens: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_tokens: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefill_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decode_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decode_tokens_per_second: Option<f64>,
+    pub elapsed_ms: i64,
+    pub retry_reasons: Vec<&'static str>,
+}
+
+/// B4: per-turn summary accumulated from its attempts.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct TurnStats {
+    pub event_id: String,
+    pub first_try_valid: bool,
+    /// B6: deterministic repairs applied by the host (ids, misplaced stimulus,
+    /// dropped legacy reply) — counted, not retried.
+    pub repairs: Vec<String>,
+    pub attempts: Vec<AttemptStats>,
+    pub retries_by_reason: std::collections::BTreeMap<String, u64>,
+    pub prompt_tokens: i64,
+    pub completion_tokens: i64,
+    pub total_tokens: i64,
+    pub prefill_ms: f64,
+    pub decode_ms: f64,
+    pub total_elapsed_ms: i64,
+}
+
 /// A Simulacra `wake_character()` `decide(request)` callback backed by an SLM.
 ///
 /// Mirrors `make_decide_callback()` in `loop_host.py`: builds chat messages,
 /// retries with adjusted sampling parameters on validation failures, and
-/// appends the failed output + error as follow-up messages.
+/// appends the failed output + error as follow-up messages. Records B4 stats.
 pub struct DecideCallback {
     client: OpenAICompatibleSlmClient,
     config: IcarusConfig,
     character_id: Option<String>,
     on_think: Option<Arc<dyn Fn(String) + Send + Sync>>,
     grammar_text: Option<String>,
+    turn_stats: Arc<std::sync::Mutex<Vec<TurnStats>>>,
 }
 
 impl DecideCallback {
@@ -196,14 +270,34 @@ impl DecideCallback {
             character_id,
             on_think,
             grammar_text,
+            turn_stats: Arc::new(std::sync::Mutex::new(Vec::new())),
         }
+    }
+
+    /// B4: per-turn measurement records so far (attempts, retries by reason
+    /// category, tokens, prefill/decode ms). Reasoning text is never included.
+    pub fn stats(&self) -> Vec<TurnStats> {
+        self.turn_stats.lock().unwrap().clone()
+    }
+
+    /// B4: the same records as a JSON value, for collection across a run.
+    pub fn stats_json(&self) -> Value {
+        serde_json::to_value(self.stats()).unwrap_or(Value::Null)
+    }
+
+    pub fn character_id(&self) -> Option<String> {
+        self.character_id.clone()
     }
 
     /// Runs one decide turn against the SLM, retrying up to `config.max_retries` times.
     pub async fn decide(&self, payload: &Value) -> Result<Value, LoopHostError> {
         let event_id = extract_event_id(payload)
             .map_err(LoopHostError::Message)?;
-        let require_reply = extract_event_kind(payload).as_deref() == Some("incoming");
+        let require_response = extract_event_kind(payload).as_deref() == Some("incoming");
+        // B6: the turn type comes from the packet, and selects the schema
+        // (grammar + allowed keys), never from the model.
+        let turn_type = crate::contract::turn_type_of(payload);
+        let turn_grammar = self.grammar_text.as_ref().map(|_| crate::contract::render_turn_gbnf(turn_type));
         let identity_anchor = extract_identity_anchor(payload);
         let recent_replies = if self.config.check_repetition {
             Some(extract_recent_replies(payload, 6))
@@ -212,8 +306,21 @@ impl DecideCallback {
         };
         let mut messages = build_messages(payload, self.config.compact_request);
         let mut last_issues: Vec<String> = Vec::new();
+        let mut turn = TurnStats { event_id: event_id.clone(), ..Default::default() };
+        let turn_started = std::time::Instant::now();
+        // B5: one total bound across nested HTTP retries x decision retries, so
+        // a down model admits it within config.timeout_seconds, not minutes.
+        let deadline = turn_started + std::time::Duration::from_secs_f64(self.config.timeout_seconds);
 
         for attempt in 0..=self.config.max_retries {
+            if std::time::Instant::now() >= deadline {
+                turn.total_elapsed_ms = turn_started.elapsed().as_millis() as i64;
+                self.turn_stats.lock().unwrap().push(turn);
+                return Err(LoopHostError::DecisionFailed {
+                    attempts: attempt,
+                    issues: format!("deadline of {}s exceeded before attempt {attempt}", self.config.timeout_seconds),
+                });
+            }
             let repetition_retry = attempt > 0
                 && !last_issues.is_empty()
                 && last_issues.iter().all(|i| {
@@ -238,7 +345,7 @@ impl DecideCallback {
             let opts = ChatCompletionOptions {
                 temperature: Some(temperature),
                 max_tokens: Some(self.config.max_tokens),
-                grammar: self.grammar_text.clone(),
+                grammar: turn_grammar.clone().or_else(|| self.grammar_text.clone()),
                 cache_prompt: if self.config.split_cache { Some(true) } else { None },
                 frequency_penalty: Some(freq_pen.min(2.0)),
                 presence_penalty: Some(pres_pen.min(2.0)),
@@ -250,8 +357,11 @@ impl DecideCallback {
                 },
             };
 
-            let raw = self.client.chat_completion(&messages, &opts).await?;
-            let (decision, think, issues) = parse_decision(
+            let attempt_started = std::time::Instant::now();
+            let full = self.client.chat_completion_full(&messages, &opts).await?;
+            let attempt_elapsed_ms = attempt_started.elapsed().as_millis() as i64;
+            let raw = full.content;
+            let (decision, think, mut issues, attempt_repairs) = parse_decision_with_repairs(
                 &raw,
                 &event_id,
                 &ParseDecisionOptions {
@@ -259,12 +369,50 @@ impl DecideCallback {
                     identity_anchor: identity_anchor.as_ref(),
                     recent_replies: recent_replies.as_deref(),
                     request_payload: Some(payload),
-                    require_reply,
+                    require_response,
                     require_body_check: true,
+                    turn: Some(turn_type),
                     ..ParseDecisionOptions::new()
                 },
             );
+            turn.repairs.extend(attempt_repairs);
+            // B5: a length-truncated output is blamed on truncation, not JSON.
+            if full.finish_reason.as_deref() == Some("length") && decision.is_none() {
+                issues.push(
+                    "output truncated (finish_reason=length); emit a shorter, complete decision".to_string(),
+                );
+            }
+            // B4: record the attempt (measurement only, never reasoning text).
+            let reasons: Vec<&'static str> = issues.iter().map(|i| issue_category(i)).collect();
+            for r in &reasons {
+                *turn.retries_by_reason.entry(r.to_string()).or_insert(0) += 1;
+            }
+            turn.attempts.push(AttemptStats {
+                attempt,
+                valid: decision.is_some(),
+                finish_reason: full.finish_reason.clone(),
+                prompt_tokens: full.usage.and_then(|u| u.prompt_tokens),
+                completion_tokens: full.usage.and_then(|u| u.completion_tokens),
+                total_tokens: full.usage.and_then(|u| u.total_tokens),
+                prefill_ms: full.timings.and_then(|t| t.prompt_ms),
+                decode_ms: full.timings.and_then(|t| t.predicted_ms),
+                decode_tokens_per_second: full.timings.and_then(|t| t.predicted_per_second),
+                elapsed_ms: attempt_elapsed_ms,
+                retry_reasons: reasons,
+            });
+            if let Some(u) = &full.usage {
+                turn.prompt_tokens += u.prompt_tokens.unwrap_or(0);
+                turn.completion_tokens += u.completion_tokens.unwrap_or(0);
+                turn.total_tokens += u.total_tokens.unwrap_or(0);
+            }
+            if let Some(t) = &full.timings {
+                turn.prefill_ms += t.prompt_ms.unwrap_or(0.0);
+                turn.decode_ms += t.predicted_ms.unwrap_or(0.0);
+            }
+            turn.total_elapsed_ms = turn_started.elapsed().as_millis() as i64;
             if let Some(decision) = decision {
+                turn.first_try_valid = attempt == 0;
+                self.turn_stats.lock().unwrap().push(turn);
                 if let (Some(think), Some(on_think)) = (&think, &self.on_think) {
                     on_think(think.clone());
                 }
@@ -287,13 +435,15 @@ impl DecideCallback {
                         identity_anchor: identity_anchor.as_ref(),
                         recent_replies: None,
                         request_payload: Some(payload),
-                        require_reply,
+                        require_response,
                         require_body_check: true,
                         ..ParseDecisionOptions::new()
                     },
                 );
                 if let Some(fallback_decision) = fallback_decision {
                     if fallback_issues.is_empty() {
+                        turn.first_try_valid = false;
+                        self.turn_stats.lock().unwrap().push(turn);
                         if let (Some(think), Some(on_think)) = (&fallback_think, &self.on_think) {
                             on_think(think.clone());
                         }
@@ -310,6 +460,7 @@ impl DecideCallback {
             )));
         }
 
+        self.turn_stats.lock().unwrap().push(turn);
         Err(LoopHostError::DecisionFailed {
             attempts: self.config.max_retries + 1,
             issues: last_issues.join("; "),
@@ -329,15 +480,139 @@ pub fn build_client(config: &IcarusConfig) -> OpenAICompatibleSlmClient {
     )
 }
 
-// TODO(simulacra-loop): the daemon/CLI entry points below depend on the
-// `simulacra-loop` crate (port of golem_loop.py: `wake_character`,
-// `initialize_character`, ...), whose sources have not landed yet. They are
-// intentionally omitted so this crate compiles standalone:
-//
-// - `run_daemon(gl, db, decide, config, interval_seconds, character_id, ...)`
-//   — scheduled heartbeat loop driving `gl.wake_character(db, decide, ...)`
-// - `main(argv)` — clap/argparse CLI with `init` / `wake` / `chat` / `daemon` /
-//   `health` subcommands
+/// B3 bridge: owns the tokio runtime and drives `simulacra_loop::wake_character`
+/// (which stays synchronous) with the async [`DecideCallback`].
+///
+/// The runtime is owned here — never inside the loop — and `block_on` is only
+/// called from the synchronous `decide` closure, so there is no
+/// runtime-in-runtime panic. A scheduled daemon on top of [`LoopHost::wake`]
+/// is the follow-up; this lands health + single wake.
+pub struct LoopHost {
+    runtime: tokio::runtime::Runtime,
+    callback: DecideCallback,
+    character_id: Option<String>,
+    config: IcarusConfig,
+    /// B9: per-character memory streams, keyed by character id.
+    streams: std::sync::Mutex<std::collections::HashMap<String, crate::stream::StreamState>>,
+}
+
+impl LoopHost {
+    pub fn new(
+        config: IcarusConfig,
+        character_id: Option<String>,
+        on_think: Option<Arc<dyn Fn(String) + Send + Sync>>,
+    ) -> Result<Self, LoopHostError> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let client = build_client(&config);
+        let callback = DecideCallback::new(client, config.clone(), character_id.clone(), on_think);
+        Ok(LoopHost {
+            runtime,
+            callback,
+            character_id,
+            streams: std::sync::Mutex::new(std::collections::HashMap::new()),
+            config,
+        })
+    }
+
+    pub fn config(&self) -> &IcarusConfig {
+        &self.config
+    }
+
+    /// B4: per-turn stats recorded by the decide callback so far.
+    pub fn stats(&self) -> Vec<TurnStats> {
+        self.callback.stats()
+    }
+
+    /// B4: stats as a JSON value for collection across a run.
+    pub fn stats_json(&self) -> Value {
+        self.callback.stats_json()
+    }
+
+    pub fn character_id(&self) -> Option<String> {
+        self.character_id.clone()
+    }
+
+    /// Health probe against the configured endpoint (llama.cpp `/health` and
+    /// OpenAI-compatible `/models`).
+    pub fn health(&self, timeout_seconds: Option<f64>) -> bool {
+        let client = build_client(&self.config);
+        self.runtime.block_on(client.health_check_with_timeout(timeout_seconds))
+    }
+
+    /// Run one host heartbeat. The SLM is health-checked first so a down model
+    /// fails in seconds instead of after nested retries.
+    pub fn wake(&self, db: &Path, event: Option<Value>) -> Result<Value, LoopHostError> {
+        if !self.health(Some(5.0)) {
+            return Err(LoopHostError::Message(format!(
+                "SLM endpoint {} failed its health check; not running a turn",
+                self.config.slm_base_url
+            )));
+        }
+        let callback = &self.callback;
+        let runtime = &self.runtime;
+        let mut decider = |payload: &Value| -> simulacra_loop::Result<Value> {
+            runtime
+                .block_on(callback.decide(payload))
+                .map_err(|e| simulacra_loop::LoopError::invalid(e.to_string()))
+        };
+        let mut options = simulacra_loop::wake::WakeOptions {
+            event,
+            ..Default::default()
+        };
+        let result = simulacra_loop::wake::wake_character(db, &mut decider, &mut options)?;
+        self.record_stream_turn(db, &result);
+        Ok(result)
+    }
+
+    /// B9: fold the finished turn into the character's memory stream —
+    /// morning reload on a new sleep epoch, deltas only, retries as errors,
+    /// current-state block last, compaction at the configured trigger.
+    fn record_stream_turn(&self, db: &Path, result: &Value) {
+        let Some(cid) = self.character_id.clone() else { return };
+        let Ok(conn) = rusqlite::Connection::open(db) else { return };
+        let epoch = conn
+            .query_row("SELECT json_extract(data,'$.history.sleep_epochs') FROM runtime WHERE id=1", [], |r| {
+                r.get::<_, Option<i64>>(0)
+            })
+            .ok()
+            .flatten()
+            .map(|v| v as u64)
+            .unwrap_or(0);
+        let mut streams = self.streams.lock().unwrap();
+        let mut st = crate::stream::load(&conn, &cid).unwrap_or_default();
+        if st.last_sleep_epoch != epoch {
+            st.morning_reload();
+            st.last_sleep_epoch = epoch;
+        }
+        // retries enter the stream as errors only — never a resent packet;
+        // only fold turns not recorded yet (stats accumulate across wakes)
+        let stats = self.callback.stats();
+        for turn in stats.iter().skip(st.recorded_turns) {
+            for attempt in &turn.attempts {
+                if !attempt.valid {
+                    st.append_retry_error(&format!("attempt {} rejected", attempt.attempt));
+                }
+            }
+        }
+        st.recorded_turns = stats.len();
+        let empty = Value::Array(vec![]);
+        for ev in result.get("events").unwrap_or(&empty).as_array().unwrap_or(&vec![]) {
+            let payload = ev.clone();
+            let changed = ev.get("resolved").and_then(Value::as_bool).unwrap_or(false)
+                || ev.get("status").and_then(Value::as_str) == Some("failed");
+            let sensations = crate::stream::threshold_sensations(&payload, None);
+            let state = crate::stream::current_state_block(&payload, ev.get("decision"));
+            st.append_turn(ev.get("event").unwrap_or(&Value::Null), sensations, ev.get("decision").cloned(), state, changed);
+        }
+        let at_sleep = false;
+        st.compact_cold_sets(at_sleep, self.config.stream_compaction_trigger_bytes);
+        let _ = crate::stream::save(&conn, &cid, &st);
+        streams.insert(cid, st);
+    }
+
+}
 
 #[cfg(test)]
 mod tests {

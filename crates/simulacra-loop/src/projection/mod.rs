@@ -7,7 +7,7 @@ pub mod text;
 
 pub use context::{
     build_packet_tiers, decision_context, enrich_request, host_cognitive_regime, pending_request,
-    prompt_cache_split, STATIC_PREFIX_KEYS,
+    prompt_cache_split, prompt_cache_split_latched, STATIC_PREFIX_KEYS,
 };
 pub use guidance::{
     body_echo, cue_band, expression_guidance, intimacy_render, BODY_ECHO_FIELDS, BODY_FEEDBACK_GUIDANCE,

@@ -5,14 +5,14 @@
 use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
 use lazy_static::lazy_static;
 use regex::Regex;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
 use crate::contract::{
-    is_valid_somatic_location, ALLOWED_DECISION_KEYS, BODY_STIMULUS_FIELDS, SYSTEM_TERMS,
-    TELEMETRY_BLEED_TERMS, VALID_ACTIVITY_OPS, VALID_APPRAISAL_KEYS, VALID_BEHAVIOR_CHOICES,
-    VALID_GOAL_CHOICES, VALID_GOAL_FIELDS, VALID_GOAL_STATUSES, VALID_MOTIVATION_FIELDS,
-    VALID_MOTIVATION_STATUSES, VALID_PRESSING_NEEDS, VALID_REMEMBER_KINDS,
+    is_valid_somatic_location, ALLOWED_DECISION_KEYS, BODY_STIMULUS_FIELDS, PRESENTATION_FIELDS,
+    SYSTEM_TERMS, TELEMETRY_BLEED_TERMS, VALID_ACTIVITY_OPS, VALID_APPRAISAL_KEYS,
+    VALID_BEHAVIOR_CHOICES, VALID_GOAL_CHOICES, VALID_GOAL_FIELDS, VALID_GOAL_STATUSES,
+    VALID_MOTIVATION_FIELDS, VALID_MOTIVATION_STATUSES, VALID_PRESSING_NEEDS, VALID_REMEMBER_KINDS,
 };
 use crate::slm_client::ChatMessage;
 
@@ -23,10 +23,9 @@ pub const SYSTEM_PROMPT_COMPACT: &str = concat!(
     "pressing_needs, scene_time, decision_residue, reading, reading_shelf, behavior_context, and recent context. ",
     "In constrained deliberation (constrained_deliberative / voice_guidance.active_mode == 'constrained'), keep choosing without calm concession, stay under the constrained word cap, and use at most 2 marked opening lines. ",
     "Never invent physiological numbers or leak engine/hormone jargon. Output a single valid Simulacra resolve() JSON object ",
-    "(with optional leading [THINK]...[/THINK] reasoning) containing: ",
+    "containing: ",
     "required \"id\" matching event.id; required \"body_check\" ({\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\"}); ",
-    "\"action\" (brief physical beat); ",
-    "\"reply\" (in-character dialogue/prose with optional separate *...* opening lines before dialogue; required for incoming events, forbidden on behavior_timer turns); ",
+    "\"presentation\" (object with optional one-line \"does\" action, \"emotion\" visible feeling, \"tell\" bodily tell, and \"says\" in-character dialogue that may span paragraphs; the runtime renders the format — never emit marked lines yourself; required for incoming events unless the turn is silent beats only; \"says\" is forbidden on behavior_timer turns); ",
     "and optional \"appraisal\" (0..100 for interest/attraction/disgust/unease/uncertainty), ",
     "\"outcome\", \"experience\", \"activity\", \"behavior\", \"need_deferral\", \"goal_events\", \"motivation_events\", \"plans\", ",
     "\"learning\", \"remember\", \"dialect\", \"dream\", \"notebook\"."
@@ -39,10 +38,9 @@ pub const SYSTEM_PROMPT_FULL: &str = concat!(
     "Use body, emotions, tick.psychosomatic_snapshot, maintenance_needs, pressing_needs, body_echo, decision_residue, reading, reading_shelf, and behavior_context as ground truth—never invent bodily numbers. ",
     "Keep host_notes and recalled_memories private unless this character has reason to disclose them. ",
     "Obey voice_guidance (including constrained deliberation caps and non-concession), behavior_guidance, goal_guidance, and reply_guidance. Output a single valid Simulacra resolve() JSON object ",
-    "(with optional leading [THINK]...[/THINK] reasoning) containing: ",
+    "containing: ",
     "required \"id\" matching event.id; required \"body_check\" ({\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\"}); ",
-    "\"action\" (brief physical beat); ",
-    "\"reply\" (in-character dialogue/prose with optional separate *...* opening lines before dialogue; required for incoming events, forbidden on behavior_timer turns); ",
+    "\"presentation\" (object with optional one-line \"does\" action, \"emotion\" visible feeling, \"tell\" bodily tell, and \"says\" in-character dialogue that may span paragraphs; the runtime renders the format — never emit marked lines yourself; required for incoming events unless the turn is silent beats only; \"says\" is forbidden on behavior_timer turns); ",
     "and optional \"appraisal\" (0..100 for interest/attraction/disgust/unease/uncertainty), ",
     "\"outcome\", \"experience\", \"activity\", \"behavior\", \"need_deferral\", \"goal_events\", \"motivation_events\", \"plans\", ",
     "\"learning\", \"remember\", \"dialect\", \"dream\", \"notebook\"."
@@ -152,16 +150,120 @@ pub const OPPOSING_EMOTIONS: &[(&str, &str)] =
 pub const REACTIVE_STRESS: f64 = 40.0;
 
 /// Strips static guidance boilerplate for faster SLM/mobile prefill while keeping live state.
+/// B7: clinical/telemetry field names that must never reach model-facing text.
+/// Their numbers are translated to lived cues instead (see [`lived_body_cues`]).
+const CLINICAL_BODY_KEYS: &[&str] = &[
+    "cortisol", "hormones", "hormone_targets", "somatic_telemetry", "adrenaline", "dopamine",
+    "serotonin", "oxytocin", "vasopressin", "endorphins", "melatonin", "estradiol", "testosterone",
+    "arousal", "sexual_arousal", "sexual_drive", "sexual_excitation", "sexual_inhibition",
+    "stress", "exertion", "physical_pain", "ocular_fatigue", "headache", "musculoskeletal_soreness",
+    "cold_exposure", "heat_exposure", "noise_exposure", "bright_light_exposure",
+    "cold_discomfort", "heat_discomfort", "noise_discomfort", "bright_light_discomfort",
+    "body_temperature", "emotional_distress", "release_state", "appraisal_effects",
+];
+
+/// B7: turn body numbers into lived cue text ("hunger is acute and hard to set
+/// aside"), the way the loop's PRESSING_NEED_CUES phrase them. Numbers survive
+/// only where a threshold decision needs them (pressing_needs bands).
+pub fn lived_body_cues(body: &Value) -> Vec<String> {
+    let mut cues: Vec<String> = Vec::new();
+    let num = |k: &str| body.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+    let bands: [(&str, f64, f64, &str, &str); 3] = [
+        ("sleep_debt", 24.0, 48.0, "Sleep debt presses on the body; drowsiness rides under every thought.", "Sleep debt is acute; the body demands sleep even if she chooses otherwise."),
+        ("hunger", 60.0, 80.0, "Hunger sits in the stomach and colors attention; eating would help.", "Hunger is acute and hard to set aside; the body insists."),
+        ("fatigue", 60.0, 80.0, "Fatigue weighs on the limbs and slows deliberate effort.", "Fatigue is acute; effort costs visibly more than it should."),
+    ];
+    for (key, pressing, acute, mild, severe) in bands {
+        let v = num(key);
+        if v >= acute {
+            cues.push(severe.to_string());
+        } else if v >= pressing {
+            cues.push(mild.to_string());
+        }
+    }
+    if num("physical_pain") >= 60.0 {
+        cues.push("Pain is acute; every movement asks for it.".to_string());
+    } else if num("physical_pain") >= 25.0 {
+        cues.push("A steady ache sits in the body.".to_string());
+    }
+    if num("ocular_fatigue") >= 60.0 {
+        cues.push("Her eyes are burning and tired.".to_string());
+    }
+    if let Some(temp) = body.get("body_temperature").and_then(Value::as_f64) {
+        if temp >= 60.0 {
+            cues.push("She is overheated; sweat and flush.".to_string());
+        } else if temp <= 40.0 {
+            cues.push("A chill runs through her.".to_string());
+        }
+    }
+    cues
+}
+
+/// B7: strip clinical numeric fields from a body-ish object and attach the
+/// lived cues. Non-clinical fields (activity, etc.) pass through.
+fn translate_body(obj: &mut Map<String, Value>) {
+    // cues from the whole body object, then drop the clinical fields
+    let whole = Value::Object(obj.clone());
+    let mut cues = lived_body_cues(&whole);
+    for key in CLINICAL_BODY_KEYS {
+        obj.remove(*key);
+    }
+    // nested clinical containers: merge their cues up, drop the container keys
+    for key in ["autonomic_state", "endocrine_state", "hormones", "somatic_telemetry", "release_state"] {
+        if let Some(sub) = obj.remove(key) {
+            if let Some(sub_obj) = sub.as_object() {
+                cues.extend(lived_body_cues(&Value::Object(sub_obj.clone())));
+            }
+        }
+    }
+    cues.dedup();
+    if !cues.is_empty() {
+        obj.insert("lived_cues".to_string(), json!(cues));
+    }
+}
+
+/// B7: compact a model-facing packet. Standing guidance goes to the cached
+/// core; moment-triggered guidance (tuck-in, continuity, stance) survives;
+/// tier-summarized flat fields are deduplicated; clinical telemetry becomes
+/// lived cues. The loop's stored request is untouched — this shapes only the
+/// host boundary.
 pub fn compact_request(req: &Value) -> Value {
     let mut out = req.clone();
     if let Some(obj) = out.as_object_mut() {
-        obj.remove("reply_guidance");
+        // standing goal guidance is derivable from the cached core
+        obj.remove("goal_guidance");
+        // moment-triggered reply_guidance (stance, continuity, tuck-in) stays
+        if let Some(rg) = obj.get_mut("reply_guidance").and_then(Value::as_object_mut) {
+            if rg.is_empty() {
+                obj.remove("reply_guidance");
+            }
+        }
         if let Some(bg) = obj.get_mut("behavior_guidance").and_then(Value::as_object_mut) {
             for key in STATIC_GUIDANCE_KEYS {
                 bg.remove(*key);
             }
             if bg.is_empty() {
                 obj.remove("behavior_guidance");
+            }
+        }
+        // dedup: when packet_tiers summarize these flat fields, drop the flat copies
+        if obj.get("packet_tiers").is_some() {
+            for dup in ["recalled_memories", "relational_vectors", "pressing_needs", "current_cues"] {
+                obj.remove(dup);
+            }
+        }
+        // clinical telemetry -> lived cues, at every body-ish level
+        if let Some(body) = obj.get_mut("body").and_then(Value::as_object_mut) {
+            translate_body(body);
+        }
+        // rename the clinical container key itself, then translate its contents
+        if let Some(tick) = obj.get_mut("tick").and_then(Value::as_object_mut) {
+            if let Some(snap) = tick.remove("psychosomatic_snapshot") {
+                let mut snap = snap;
+                if let Some(o) = snap.as_object_mut() {
+                    translate_body(o);
+                }
+                tick.insert("body_snapshot".to_string(), snap);
             }
         }
     }
@@ -291,8 +393,33 @@ pub fn build_messages(payload: &Value, compact: bool) -> Vec<ChatMessage> {
     ]
 }
 
+/// Python-style round-half-to-even for a float, used when coercing numeric
+/// fields the SLM supplied as floats or strings.
+fn round_half_even(x: f64) -> i64 {
+    let r = x.round();
+    if (x - x.trunc()).abs() == 0.5 && (r as i64) % 2 != 0 {
+        (r - x.signum()) as i64
+    } else {
+        r as i64
+    }
+}
+
 /// Extracts optional leading `[THINK]...[/THINK]` reasoning before the decision JSON.
+///
+/// A `[THINK]` tag anywhere else is a formatting slip, not a reason to reject
+/// the turn: stray tag tokens are stripped from the body and the caller
+/// records a repair when `repair` is on (see [`ParseDecisionOptions::repair`]).
 pub fn split_think_and_body(raw_text: &str) -> (Option<String>, String, Vec<String>) {
+    split_think_and_body_mode(raw_text, false)
+}
+
+/// [`split_think_and_body`] with repair mode: misplaced `[THINK]`/`[/THINK]`
+/// tokens are removed from the body instead of producing an issue.
+pub fn split_think_and_body_repair(raw_text: &str) -> (Option<String>, String, Vec<String>) {
+    split_think_and_body_mode(raw_text, true)
+}
+
+fn split_think_and_body_mode(raw_text: &str, repair: bool) -> (Option<String>, String, Vec<String>) {
     let mut issues = Vec::new();
     let stripped = raw_text.trim();
     if stripped.starts_with("[THINK]") {
@@ -306,18 +433,29 @@ pub fn split_think_and_body(raw_text: &str) -> (Option<String>, String, Vec<Stri
             }
             Some(end_idx) => {
                 let think = stripped["[THINK]".len()..end_idx].trim().to_string();
-                let body = stripped[end_idx + "[/THINK]".len()..].trim().to_string();
+                let mut body = stripped[end_idx + "[/THINK]".len()..].trim().to_string();
                 if think.contains("[THINK]") {
                     issues.push("Nested [THINK] tag inside leading [THINK] block".to_string());
                 }
                 if body.contains("[THINK]") || body.contains("[/THINK]") {
-                    issues.push("Extra [THINK] tag outside leading block".to_string());
+                    if repair {
+                        body = body.replace("[/THINK]", "").replace("[THINK]", "");
+                    } else {
+                        issues.push("Extra [THINK] tag outside leading block".to_string());
+                    }
                 }
                 return (Some(think), body, issues);
             }
         }
     }
     if stripped.contains("[THINK]") || stripped.contains("[/THINK]") {
+        if repair {
+            return (
+                None,
+                stripped.replace("[/THINK]", "").replace("[THINK]", "").trim().to_string(),
+                issues,
+            );
+        }
         issues.push("[THINK] tag must appear only at the start of the turn".to_string());
     }
     (None, stripped.to_string(), issues)
@@ -623,15 +761,29 @@ pub fn parse_iso(ts: &str) -> Option<DateTime<Utc>> {
 }
 
 /// Optional knobs for [`parse_decision`].
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct ParseDecisionOptions<'a> {
     pub character_id: Option<&'a str>,
     pub identity_anchor: Option<&'a Value>,
     pub recent_replies: Option<&'a [String]>,
     pub request_payload: Option<&'a Value>,
-    pub require_reply: bool,
+    /// Incoming turns must carry a response: a `presentation` (beats are
+    /// enough — silence is allowed) or a non-empty legacy `reply`.
+    pub require_response: bool,
     pub require_body_check: bool,
     pub check_jargon: bool,
+    /// B6: turn type from the packet; when set, keys outside that turn's
+    /// schema are rejected instead of silently accepted.
+    pub turn: Option<crate::contract::TurnType>,
+    /// Diagnostics (validate-decision) set this: a wrong id is an issue,
+    /// not a repair. Live turns leave it off — the host fills ids.
+    pub strict_ids: bool,
+    /// Live parsing sets this (via [`parse_decision_with_repairs`]): structure
+    /// the model got wrong is repaired deterministically (stray [THINK]
+    /// tags stripped, unknown keys dropped, known aliases mapped) instead of
+    /// rejecting the turn. Semantics are still validated strictly after
+    /// repair; diagnostics (`parse_decision`) leave this off and stay strict.
+    pub repair: bool,
 }
 
 impl<'a> ParseDecisionOptions<'a> {
@@ -652,7 +804,46 @@ pub fn parse_decision(
     expected_event_id: &str,
     opts: &ParseDecisionOptions,
 ) -> (Option<Value>, Option<String>, Vec<String>) {
-    let (mut think, body, mut issues) = split_think_and_body(raw_text);
+    let mut repairs = Vec::new();
+    let (d, t, i) = parse_decision_inner(raw_text, expected_event_id, opts, &mut repairs);
+    let _ = repairs;
+    (d, t, i)
+}
+
+/// B6: like [`parse_decision`], but also records deterministic repairs
+/// (host-filled IDs, misplaced stimulus fields, dropped legacy reply) and
+/// enforces the turn-scoped schema when `opts.turn` is set.
+pub fn parse_decision_with_repairs(
+    raw_text: &str,
+    expected_event_id: &str,
+    opts: &ParseDecisionOptions,
+) -> (Option<Value>, Option<String>, Vec<String>, Vec<String>) {
+    let mut repairs = Vec::new();
+    let opts = ParseDecisionOptions { repair: true, ..opts.clone() };
+    let (d, t, i) = parse_decision_inner(raw_text, expected_event_id, &opts, &mut repairs);
+    (d, t, i, repairs)
+}
+
+fn parse_decision_inner(
+    raw_text: &str,
+    expected_event_id: &str,
+    opts: &ParseDecisionOptions,
+    repairs: &mut Vec<String>,
+) -> (Option<Value>, Option<String>, Vec<String>) {
+    let tags_before = raw_text.matches("[THINK]").count() + raw_text.matches("[/THINK]").count();
+    let (mut think, body, mut issues) = if opts.repair {
+        split_think_and_body_repair(raw_text)
+    } else {
+        split_think_and_body(raw_text)
+    };
+    if opts.repair {
+        let tags_after = think.as_deref().map(|t| t.matches("[THINK]").count()).unwrap_or(0)
+            + body.matches("[THINK]").count()
+            + body.matches("[/THINK]").count();
+        if tags_after < tags_before {
+            repairs.push("stripped misplaced [THINK] tags".to_string());
+        }
+    }
     issues.extend(check_forbidden_tokens(raw_text, "output"));
 
     let mut obj = match extract_json_object(&body) {
@@ -688,21 +879,82 @@ pub fn parse_decision(
         obj_map.remove(&k);
     }
 
+    // B6: id and character_id are host-filled clerical fields; a wrong or
+    // missing id is repaired to the expected one, not a rejection. Diagnostics
+    // (strict_ids) keep the old mismatch error.
     if obj_map.get("id").and_then(Value::as_str) != Some(expected_event_id) {
-        issues.push(format!(
-            "Decision id {:?} does not match expected {expected_event_id:?}",
-            obj_map.get("id").and_then(Value::as_str)
-        ));
+        if opts.strict_ids {
+            issues.push(format!(
+                "Decision id {:?} does not match expected {expected_event_id:?}",
+                obj_map.get("id").and_then(Value::as_str)
+            ));
+        } else {
+            repairs.push("id".to_string());
+            obj_map.insert("id".to_string(), Value::String(expected_event_id.to_string()));
+        }
     }
 
     let mut unknown: Vec<String> = obj_map
         .keys()
-        .filter(|k| !ALLOWED_DECISION_KEYS.contains(k.as_str()))
+        .filter(|k| !ALLOWED_DECISION_KEYS.contains(k.as_str()) && !BODY_STIMULUS_FIELDS.contains(k.as_str()))
         .cloned()
         .collect();
+    if let Some(turn) = opts.turn {
+        let allowed: std::collections::HashSet<&str> = crate::contract::COMMON_TURN_KEYS
+            .iter()
+            .copied()
+            .chain(crate::contract::allowed_keys_for(turn).iter().copied())
+            .collect();
+        unknown.extend(
+            obj_map
+                .keys()
+                .filter(|k| ALLOWED_DECISION_KEYS.contains(k.as_str()) && !allowed.contains(k.as_str()))
+                .cloned(),
+        );
+    }
     if !unknown.is_empty() {
         unknown.sort();
-        issues.push(format!("Unexpected decision keys: {}", unknown.join(", ")));
+        unknown.dedup();
+        if opts.repair {
+            // Paperwork, not meaning: drop keys the contract doesn't know and
+            // record the repair instead of rejecting the whole turn.
+            for k in &unknown {
+                obj_map.remove(k);
+            }
+            repairs.push(format!("dropped unknown decision keys: {}", unknown.join(", ")));
+        } else {
+            issues.push(format!("Unexpected decision keys: {}", unknown.join(", ")));
+        }
+    }
+
+    // B6: deterministic repair — misplaced stimulus fields move into
+    // experience.stimulus; counted, not a retry.
+    let misplaced: Vec<String> = obj_map
+        .keys()
+        .filter(|k| BODY_STIMULUS_FIELDS.contains(k.as_str()))
+        .cloned()
+        .collect();
+    if !misplaced.is_empty() {
+        let moved: Vec<(String, Value)> = misplaced.iter().filter_map(|k| obj_map.remove(k).map(|v| (k.clone(), v))).collect();
+        let experience = obj_map
+            .entry("experience".to_string())
+            .or_insert_with(|| Value::Object(Map::new()));
+        if !experience.is_object() {
+            *experience = Value::Object(Map::new());
+        }
+        let stim = experience
+            .as_object_mut()
+            .unwrap()
+            .entry("stimulus".to_string())
+            .or_insert_with(|| Value::Object(Map::new()));
+        if !stim.is_object() {
+            *stim = Value::Object(Map::new());
+        }
+        let stim_obj = stim.as_object_mut().unwrap();
+        for (k, v) in moved {
+            stim_obj.insert(k.clone(), v);
+            repairs.push(format!("moved stimulus field {k}"));
+        }
     }
 
     for text_key in ["action", "outcome", "reply"] {
@@ -710,6 +962,73 @@ pub fn parse_decision(
             if !v.is_string() {
                 issues.push(format!("{text_key} must be a string"));
             }
+        }
+    }
+
+    // presentation: structured beats + speech; the loop renders it. Never
+    // together with a legacy reply.
+    let is_behavior_timer = opts
+        .request_payload
+        .map(|p| {
+            [p.get("event").cloned(), p.pointer("/dynamic_turn/event").cloned()]
+                .into_iter()
+                .flatten()
+                .any(|e| {
+                    e.get("trigger").and_then(Value::as_str) == Some("behavior_timer")
+                        || e.get("kind").and_then(Value::as_str) == Some("behavior_timer")
+                })
+        })
+        .unwrap_or(false);
+    if let Some(presentation) = obj_map.get_mut("presentation") {
+        match presentation.as_object_mut() {
+            None => issues.push("presentation must be an object".to_string()),
+            Some(map) => {
+                let bad: Vec<String> = map.keys().filter(|k| !PRESENTATION_FIELDS.contains(&k.as_str())).cloned().collect();
+                if !bad.is_empty() {
+                    if opts.repair {
+                        for k in &bad {
+                            map.remove(k);
+                        }
+                        repairs.push(format!("dropped unknown presentation keys: {}", bad.join(", ")));
+                    } else {
+                        issues.push(format!(
+                            "presentation accepts only {} (got {})",
+                            PRESENTATION_FIELDS.join(", "),
+                            map.keys().cloned().collect::<Vec<_>>().join(", ")
+                        ));
+                    }
+                }
+                for key in ["does", "emotion", "tell"] {
+                    match map.get(key) {
+                        None | Some(Value::Null) => {}
+                        Some(Value::String(s)) => {
+                            if s.contains('\n') || s.contains('\r') {
+                                issues.push(format!(
+                                    "presentation.{key} must be one line; the runtime owns line breaks"
+                                ));
+                            }
+                        }
+                        Some(_) => issues.push(format!("presentation.{key} must be text")),
+                    }
+                }
+                match map.get("says") {
+                    None | Some(Value::Null) => {}
+                    Some(Value::String(_)) => {
+                        if is_behavior_timer {
+                            issues.push(
+                                "behavior_timer turns must not speak: omit presentation.says"
+                                    .to_string(),
+                            );
+                        }
+                    }
+                    Some(_) => issues.push("presentation.says must be text".to_string()),
+                }
+            }
+        }
+        if obj_map.contains_key("reply") {
+            // B6: unambiguous — presentation wins, the legacy reply is dropped.
+            obj_map.remove("reply");
+            repairs.push("dropped legacy reply alongside presentation".to_string());
         }
     }
 
@@ -761,6 +1080,64 @@ pub fn parse_decision(
                     None => issues.push("experience.stimulus must be an object".to_string()),
                     Some(stim) => {
                         stimulus = Some(stim.clone());
+                        if let Some(senses) = stim.get("senses") {
+                            if !senses.is_null() {
+                                match senses.as_object() {
+                                    None => {
+                                        issues.push("experience.stimulus.senses must be an object".to_string())
+                                    }
+                                    Some(sm) => {
+                                        const KNOWN_SENSES: &[&str] =
+                                            &["sight", "hearing", "smell", "taste", "touch"];
+                                        for (sense, obs) in sm {
+                                            if !KNOWN_SENSES.contains(&sense.as_str()) {
+                                                issues.push(format!(
+                                                    "Invalid senses key: {sense:?} (must be one of {})",
+                                                    KNOWN_SENSES.join(", ")
+                                                ));
+                                                continue;
+                                            }
+                                            match obs.as_object() {
+                                                None => issues.push(format!(
+                                                    "senses.{sense} must be an observation object"
+                                                )),
+                                                Some(o) => {
+                                                    if let Some(intensity) = o.get("intensity") {
+                                                        match intensity.as_i64() {
+                                                            Some(n) if (0..=100).contains(&n) => {}
+                                                            _ => issues.push(format!(
+                                                                "senses.{sense}.intensity must be an integer 0..100"
+                                                            )),
+                                                        }
+                                                    }
+                                                    if sense == "touch" {
+                                                        if let Some(region) = o.get("region") {
+                                                            match region.as_str() {
+                                                                Some(r)
+                                                                    if is_valid_somatic_location(r) => {}
+                                                                _ => issues.push(format!(
+                                                                    "senses.touch.region must name a known body region"
+                                                                )),
+                                                            }
+                                                        }
+                                                        if let Some(contact) = o.get("contact") {
+                                                            match contact.as_str() {
+                                                                Some(c)
+                                                                    if ["person", "object", "unspecified"]
+                                                                        .contains(&c) => {}
+                                                                _ => issues.push(format!(
+                                                                    "senses.touch.contact must be person, object, or unspecified"
+                                                                )),
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if let Some(somatic_map) = stim.get("somatic_map") {
                             if !somatic_map.is_null() {
                                 match somatic_map.as_object() {
@@ -929,18 +1306,54 @@ pub fn parse_decision(
     }
 
     // need_deferral validation
-    if let Some(need_def) = obj_map.get("need_deferral") {
-        let def_items: Vec<&Map<String, Value>> = match need_def {
+    const NEED_NAME_ALIASES: &[(&str, &str)] = &[
+        ("sleep", "sleep_debt"),
+        ("sleepy", "sleep_debt"),
+        ("tired", "fatigue"),
+        ("exhausted", "fatigue"),
+        ("weary", "fatigue"),
+        ("hungry", "hunger"),
+        ("starving", "hunger"),
+    ];
+    if let Some(need_def) = obj_map.get_mut("need_deferral") {
+        let mut def_items: Vec<&mut Map<String, Value>> = match need_def {
             Value::Object(m) => vec![m],
             Value::Array(arr) if arr.iter().all(Value::is_object) => {
-                arr.iter().filter_map(Value::as_object).collect()
+                arr.iter_mut().filter_map(Value::as_object_mut).collect()
             }
             _ => {
                 issues.push("need_deferral must be an object or array of objects".to_string());
                 Vec::new()
             }
         };
-        for (idx, item) in def_items.iter().enumerate() {
+        for (idx, item) in def_items.iter_mut().enumerate() {
+            if opts.repair {
+                // map a supplied need-name alias onto the contract name
+                if let Some(n) = item.get("need").and_then(Value::as_str).map(str::to_string) {
+                    if !VALID_PRESSING_NEEDS.contains(&n.as_str()) {
+                        if let Some((_, canon)) = NEED_NAME_ALIASES.iter().find(|(a, _)| *a == n.to_lowercase()) {
+                            item.insert("need".to_string(), Value::String(canon.to_string()));
+                            repairs.push(format!("need_deferral[{idx}]: mapped alias need {n} -> {canon}"));
+                        }
+                    }
+                }
+                if let Some(r) = item.get("why").cloned() {
+                    if !item.contains_key("reason") {
+                        item.insert("reason".to_string(), r);
+                        repairs.push(format!("need_deferral[{idx}]: mapped alias why -> reason"));
+                    }
+                }
+                item.remove("why");
+                for k in ["note", "notes", "comment", "comments"].iter() {
+                    if item.contains_key(*k) && !item.contains_key("reason") {
+                        let v = item.remove(*k).unwrap();
+                        item.insert("reason".to_string(), v);
+                        repairs.push(format!("need_deferral[{idx}]: mapped alias {k} -> reason"));
+                    } else {
+                        item.remove(*k);
+                    }
+                }
+            }
             let need_name = item.get("need").and_then(Value::as_str).unwrap_or("");
             if !VALID_PRESSING_NEEDS.contains(&need_name) {
                 issues.push(format!(
@@ -955,8 +1368,78 @@ pub fn parse_decision(
         }
     }
 
-    if let Some(goal_events) = obj_map.get("goal_events") {
-        match goal_events.as_object() {
+    /// Known-alias tables: keys the SLM commonly invents mapped onto
+    /// contract fields. Only values the model actually supplied are mapped;
+    /// nothing is invented.
+    const MOTIVATION_KEY_ALIASES: &[(&str, &str)] = &[
+        ("why", "reason"),
+        ("cause", "reason"),
+        ("note", "evidence"),
+        ("notes", "evidence"),
+        ("grounding", "evidence"),
+        ("level", "strength"),
+        ("intensity", "strength"),
+        ("value", "strength"),
+        ("state", "status"),
+        ("phase", "status"),
+    ];
+    const GOAL_KEY_ALIASES: &[(&str, &str)] = &[
+        ("note", "evidence"),
+        ("notes", "evidence"),
+        ("grounding", "evidence"),
+        ("target", "objective"),
+        ("state", "status"),
+        ("why", "motivation"),
+    ];
+
+    /// Deterministic structural repair of one event entry (repair mode only):
+    /// map known aliases onto contract fields, drop unknown keys, and coerce a
+    /// supplied `strength` to an integer 0..=100. Returns repair notes.
+    fn repair_event_entry(
+        change_map: &mut Map<String, Value>,
+        valid_keys: &HashSet<&str>,
+        aliases: &[(&str, &str)],
+        label: &str,
+    ) -> Vec<String> {
+        let mut notes = Vec::new();
+        let keys: Vec<String> = change_map.keys().cloned().collect();
+        for k in keys {
+            if valid_keys.contains(k.as_str()) {
+                continue;
+            }
+            match aliases.iter().find(|(a, _)| *a == k) {
+                Some((_, canon)) if !change_map.contains_key(*canon) => {
+                    if let Some(v) = change_map.remove(&k) {
+                        change_map.insert(canon.to_string(), v);
+                        notes.push(format!("{label}: mapped alias {k} -> {canon}"));
+                    }
+                }
+                _ => {
+                    change_map.remove(&k);
+                    notes.push(format!("{label}: dropped unknown key {k}"));
+                }
+            }
+        }
+        if let Some(v) = change_map.get("strength").cloned() {
+            let coerced: Option<i64> = match &v {
+                Value::Number(n) => n
+                    .as_i64()
+                    .or_else(|| n.as_f64().map(|f| round_half_even(f).clamp(0, 100))),
+                Value::String(s) => s.trim().parse::<f64>().ok().map(|f| round_half_even(f).clamp(0, 100)),
+                _ => None,
+            };
+            if let Some(n) = coerced {
+                if change_map.get("strength") != Some(&Value::from(n)) {
+                    change_map.insert("strength".to_string(), Value::from(n));
+                    notes.push(format!("{label}: coerced strength to integer {n}"));
+                }
+            }
+        }
+        notes
+    }
+
+    if let Some(goal_events) = obj_map.get_mut("goal_events") {
+        match goal_events.as_object_mut() {
             None => issues.push("goal_events must be an object keyed by goal ID".to_string()),
             Some(events) => {
                 let valid_goal_keys: HashSet<&str> = VALID_GOAL_FIELDS
@@ -964,14 +1447,18 @@ pub fn parse_decision(
                     .copied()
                     .chain(["evidence", "choice"])
                     .collect();
-                for (gid, change) in events {
-                    let Some(change_map) = change.as_object() else {
+                for (gid, change) in events.iter_mut() {
+                    let Some(change_map) = change.as_object_mut() else {
                         issues.push(
                             "each goal_events entry must map a non-empty goal ID to an object"
                                 .to_string(),
                         );
                         continue;
                     };
+                    if opts.repair {
+                        let notes = repair_event_entry(change_map, &valid_goal_keys, GOAL_KEY_ALIASES, &format!("goal_events.{gid}"));
+                        repairs.extend(notes);
+                    }
                     if gid.trim().is_empty() {
                         issues.push(
                             "each goal_events entry must map a non-empty goal ID to an object"
@@ -1023,8 +1510,8 @@ pub fn parse_decision(
         }
     }
 
-    if let Some(motivation_events) = obj_map.get("motivation_events") {
-        match motivation_events.as_object() {
+    if let Some(motivation_events) = obj_map.get_mut("motivation_events") {
+        match motivation_events.as_object_mut() {
             None => issues.push(
                 "motivation_events must be an object keyed by motivation ID".to_string(),
             ),
@@ -1048,14 +1535,18 @@ pub fn parse_decision(
                         }
                     }
                 }
-                for (mid, change) in events {
-                    let Some(change_map) = change.as_object() else {
+                for (mid, change) in events.iter_mut() {
+                    let Some(change_map) = change.as_object_mut() else {
                         issues.push(
                             "each motivation_events entry must map a non-empty ID to an object"
                                 .to_string(),
                         );
                         continue;
                     };
+                    if opts.repair {
+                        let notes = repair_event_entry(change_map, &valid_mot_keys, MOTIVATION_KEY_ALIASES, &format!("motivation_events.{mid}"));
+                        repairs.extend(notes);
+                    }
                     if mid.trim().is_empty() {
                         issues.push(
                             "each motivation_events entry must map a non-empty ID to an object"
@@ -1215,11 +1706,24 @@ pub fn parse_decision(
         }
     }
 
-    if let Some(raw_rem) = obj_map.get("remember") {
-        let rem_items: Vec<&Map<String, Value>> = match raw_rem {
+    const REMEMBER_KEY_ALIASES: &[(&str, &str)] = &[
+        ("text", "summary"),
+        ("content", "summary"),
+        ("note", "summary"),
+        ("memory", "summary"),
+        ("cue", "cues"),
+        ("tag", "cues"),
+        ("tags", "cues"),
+        ("keywords", "cues"),
+        ("type", "kind"),
+        ("memory_id", "id"),
+        ("why", "reason"),
+    ];
+    if let Some(raw_rem) = obj_map.get_mut("remember") {
+        let rem_items: Vec<&mut Map<String, Value>> = match raw_rem {
             Value::Object(m) => vec![m],
             Value::Array(arr) if arr.iter().all(Value::is_object) => {
-                arr.iter().filter_map(Value::as_object).collect()
+                arr.iter_mut().filter_map(Value::as_object_mut).collect()
             }
             _ => {
                 issues.push("remember must be a memory object or array of memory objects".to_string());
@@ -1227,6 +1731,15 @@ pub fn parse_decision(
             }
         };
         for item in rem_items {
+            if opts.repair {
+                let valid: HashSet<&str> = [
+                    "id", "kind", "summary", "reason", "cues", "at",
+                    "emotional_intensity", "physical_intensity", "remember_by_choice",
+                ]
+                .iter().copied().collect();
+                let notes = repair_event_entry(item, &valid, REMEMBER_KEY_ALIASES, "remember");
+                repairs.extend(notes);
+            }
             if let Some(mem_id) = item.get("id") {
                 match mem_id.as_str() {
                     Some(id) if !id.trim().is_empty() => {
@@ -1261,11 +1774,33 @@ pub fn parse_decision(
         }
     }
 
+    // Voice/jargon/repetition checks read the text the character will actually
+    // be shown: the rendered presentation (via the loop's own renderer), or a
+    // legacy reply for compatibility.
+    let spoken: Option<String> = if let Some(p) = obj_map.get("presentation") {
+        simulacra_loop::lifecycle::render_presentation(p)
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| obj_map.get("reply").and_then(Value::as_str).map(|s| s.to_string()))
+    } else {
+        obj_map.get("reply").and_then(Value::as_str).map(|s| s.to_string())
+    };
     let reply = obj_map.get("reply").and_then(Value::as_str);
-    if opts.require_reply && reply.map(|r| r.trim().is_empty()).unwrap_or(true) {
-        issues.push("incoming event requires a non-empty reply string".to_string());
+    let has_presentation = obj_map
+        .get("presentation")
+        .and_then(Value::as_object)
+        .map(|m| !m.is_empty())
+        .unwrap_or(false);
+    if opts.require_response && !has_presentation && reply.map(|r| r.trim().is_empty()).unwrap_or(true) {
+        issues.push(
+            "incoming event requires a presentation (silent beats are allowed) or a non-empty reply string"
+                .to_string(),
+        );
     }
-    if let Some(reply) = reply {
+    if is_behavior_timer && reply.map(|r| !r.trim().is_empty()).unwrap_or(false) {
+        issues.push("behavior_timer turns must not include a reply; use behavior contact".to_string());
+    }
+    if let Some(reply) = spoken.as_deref() {
         if opts.check_jargon {
             issues.extend(check_reply_jargon(reply));
         }
@@ -1339,7 +1874,11 @@ mod tests {
     fn compact_request_strips_static_guidance() {
         let req = base_payload();
         let out = compact_request(&req);
-        assert!(out.get("reply_guidance").is_none());
+        // B7: moment-triggered reply_guidance survives compact mode.
+        let rg = out.get("reply_guidance").unwrap();
+        assert_eq!(rg.get("style").unwrap(), "terse");
+        // standing goal guidance moves to the cached core.
+        assert!(out.get("goal_guidance").is_none());
         let bg = out.get("behavior_guidance").unwrap();
         assert!(bg.get("identity_first_rule").is_none());
         assert!(bg.get("enforcement_rules").is_none());
@@ -1395,7 +1934,8 @@ mod tests {
         assert!(msgs[0].content.contains("cognitive decision engine"));
         assert_eq!(msgs[1].role, "user");
         assert!(msgs[1].content.contains("\"event\""));
-        assert!(!msgs[1].content.contains("reply_guidance"));
+        // B7: moment-triggered reply_guidance survives compact mode.
+        assert!(msgs[1].content.contains("reply_guidance"));
 
         let split = json!({
             "static_prefix": {"identity_anchor": {"voice": {}}},
@@ -1403,7 +1943,7 @@ mod tests {
         });
         let msgs = build_messages(&split, true);
         assert!(msgs[0].content.contains("identity_anchor"));
-        assert!(!msgs[1].content.contains("reply_guidance"));
+        assert!(msgs[1].content.contains("reply_guidance"));
 
         let msgs_full = build_messages(&payload, false);
         assert!(msgs_full[0].content.contains("host_notes"));
@@ -1509,7 +2049,7 @@ mod tests {
             raw,
             "evt_1",
             &ParseDecisionOptions {
-                require_reply: true,
+                require_response: true,
                 require_body_check: true,
                 ..ParseDecisionOptions::new()
             },
@@ -1538,16 +2078,28 @@ mod tests {
     }
 
     #[test]
-    fn parse_decision_rejects_id_mismatch_and_unknown_keys() {
+    fn parse_decision_repairs_id_and_drops_unknown_keys() {
+        // B6: a wrong id is host-repaired to the expected event id, not a rejection.
+        // Unknown keys are paperwork: dropped with a recorded repair in live
+        // mode, still a hard issue in diagnostics mode (parse_decision).
         let raw = r#"{"id": "wrong", "bogus_key": 1, "body_check": {"ate": false, "slept": false, "sensation": "none"}}"#;
-        let (decision, _think, issues) = parse_decision(raw, "evt_1", &ParseDecisionOptions::new());
-        assert!(decision.is_none());
-        assert!(issues.iter().any(|i| i.contains("does not match expected")));
-        assert!(
-            issues
-                .iter()
-                .any(|i| i.contains("Unexpected decision keys: bogus_key"))
+        let (decision, _think, issues, repairs) = parse_decision_with_repairs(raw, "evt_1", &ParseDecisionOptions::new());
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert!(decision.is_some(), "unknown key no longer rejects a live turn");
+        assert!(decision.unwrap().get("bogus_key").is_none(), "unknown key was dropped");
+        assert!(repairs.iter().any(|r| r.contains("dropped unknown decision keys: bogus_key")), "repair recorded: {repairs:?}");
+        assert!(repairs.iter().any(|r| r == "id"), "id repair recorded: {repairs:?}");
+        let (decision, _t, issues) = parse_decision(raw, "evt_1", &ParseDecisionOptions::new());
+        assert!(decision.is_none(), "diagnostics stay strict");
+        assert!(issues.iter().any(|i| i.contains("Unexpected decision keys: bogus_key")));
+        let (decision, _t, issues, repairs) = parse_decision_with_repairs(
+            r#"{"id": "wrong", "body_check": {"ate": false, "slept": false, "sensation": "none"}}"#,
+            "evt_1",
+            &ParseDecisionOptions::new(),
         );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert_eq!(decision.unwrap()["id"], "evt_1", "host filled the id");
+        assert!(repairs.iter().any(|r| r == "id"));
     }
 
     #[test]
@@ -1677,6 +2229,104 @@ mod tests {
     }
 
     #[test]
+    fn parse_decision_repairs_misplaced_think_and_motivation_structure() {
+        // Misplaced [THINK] mid-turn: stripped with a repair, turn survives.
+        let raw = r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"}} [THINK] oops late [/THINK]"#;
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(raw, "e", &ParseDecisionOptions::new());
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert!(d.is_some(), "misplaced [THINK] no longer rejects the turn");
+        assert!(repairs.iter().any(|r| r.contains("stripped misplaced [THINK]")), "repairs: {repairs:?}");
+        // diagnostics mode still flags it
+        let (_d, _t, issues) = parse_decision(raw, "e", &ParseDecisionOptions::new());
+        assert!(issues.iter().any(|i| i.contains("[THINK]")));
+    }
+
+    #[test]
+    fn parse_decision_repairs_need_deferral_aliases() {
+        // Live failure shape: need named "sleep" instead of sleep_debt,
+        // reason under "why". Both repairable from supplied values.
+        let raw = r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"},
+            "need_deferral": [{"need": "sleep", "why": "long day"}],
+            "presentation": {"does": "rubs her eyes"}}"#;
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(raw, "e", &ParseDecisionOptions::new());
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        let nd = d.unwrap()["need_deferral"][0].clone();
+        assert_eq!(nd["need"], json!("sleep_debt"));
+        assert_eq!(nd["reason"], json!("long day"));
+        assert!(repairs.iter().any(|r| r.contains("mapped alias need sleep -> sleep_debt")), "repairs: {repairs:?}");
+        // unmappable need name stays a specific issue (meaning, not paperwork)
+        let raw2 = r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"},
+            "need_deferral": [{"need": "boredom", "reason": "nothing to do"}],
+            "presentation": {"does": "sighs"}}"#;
+        let (d, _t, issues, _r) = parse_decision_with_repairs(raw2, "e", &ParseDecisionOptions::new());
+        assert!(d.is_none());
+        assert!(issues.iter().any(|i| i.contains("need_deferral[0].need must be one of")), "issues: {issues:?}");
+    }
+
+    #[test]
+    fn parse_decision_repairs_remember_entries_and_late_think() {
+        // The live failure shape: misplaced [THINK] plus a remember entry whose
+        // summary arrived under an alias key. Both are paperwork -> repaired.
+        let raw = r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"},
+            "remember": [{"memory_id": "m1", "type": "footnote", "text": "met a stranger at the market", "tags": ["market"], "extra": 1}]}
+            [THINK] late stray [/THINK]"#;
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(raw, "e", &ParseDecisionOptions::new());
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        let rem = d.unwrap()["remember"][0].clone();
+        assert_eq!(rem["id"], json!("m1"));
+        assert_eq!(rem["kind"], json!("footnote"));
+        assert_eq!(rem["summary"], json!("met a stranger at the market"), "alias text -> summary");
+        assert_eq!(rem["cues"], json!(["market"]), "alias tags -> cues");
+        assert!(rem.get("extra").is_none(), "unknown key dropped");
+        assert!(repairs.iter().any(|r| r.contains("stripped misplaced [THINK]")), "repairs: {repairs:?}");
+        assert!(repairs.iter().any(|r| r.contains("mapped alias text -> summary")), "repairs: {repairs:?}");
+
+        // summary genuinely absent: specific issue, never invented
+        let raw2 = r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"},
+            "remember": [{"id": "m1", "cues": ["market"]}]}"#;
+        let (d, _t, issues, _r) = parse_decision_with_repairs(raw2, "e", &ParseDecisionOptions::new());
+        assert!(d.is_none());
+        assert!(issues.iter().any(|i| i.contains("remember.summary must be a non-empty string")), "issues: {issues:?}");
+    }
+
+    #[test]
+    fn parse_decision_repairs_motivation_event_entries() {
+        let payload = json!({"motivations": {"belonging": {"strength": 50}}});
+        // unknown keys dropped, aliases mapped, strength coerced — turn survives
+        let raw = r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"},
+            "motivation_events": {"belonging": {"evidence": "the text said so", "why": "it hurt", "level": 72.5, "junk": true}}}"#;
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(
+            raw,
+            "e",
+            &ParseDecisionOptions { request_payload: Some(&payload), ..ParseDecisionOptions::new() },
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        let entry = d.unwrap()["motivation_events"]["belonging"].clone();
+        assert_eq!(entry["evidence"], json!("the text said so"));
+        assert_eq!(entry["reason"], json!("it hurt"), "alias why -> reason");
+        assert_eq!(entry["strength"], json!(72), "float strength coerced half-even and clamped");
+        assert!(entry.get("junk").is_none(), "unknown key dropped");
+        assert!(repairs.iter().any(|r| r.contains("mapped alias why -> reason")), "repairs: {repairs:?}");
+        assert!(repairs.iter().any(|r| r.contains("dropped unknown key junk")), "repairs: {repairs:?}");
+
+        // meaning missing (no evidence, no change field): still a specific
+        // issue so the host retries — never invented, never a blanket reject
+        let raw2 = r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"},
+            "motivation_events": {"belonging": {"whatever": "x"}}}"#;
+        let (d, _t, issues, _r) = parse_decision_with_repairs(
+            raw2,
+            "e",
+            &ParseDecisionOptions { request_payload: Some(&payload), ..ParseDecisionOptions::new() },
+        );
+        assert!(d.is_none());
+        assert!(issues.iter().any(|i| i.contains("belonging") && i.contains("evidence")), "issues: {issues:?}");
+        assert!(
+            issues.iter().any(|i| i.contains("belonging") && i.contains("at least one change field")),
+            "issues: {issues:?}"
+        );
+    }
+
+    #[test]
     fn parse_decision_learning_and_fenced_json() {
         let raw = "```json\n{\"id\": \"e\", \"learning\": {\"topic\": \"locks\", \"observation\": \"they click\"}}\n```";
         let (d, _t, issues) = parse_decision(raw, "e", &ParseDecisionOptions::new());
@@ -1695,7 +2345,7 @@ mod tests {
             raw,
             "e",
             &ParseDecisionOptions {
-                require_reply: true,
+                require_response: true,
                 ..ParseDecisionOptions::new()
             },
         );
@@ -1706,11 +2356,11 @@ mod tests {
             raw,
             "e",
             &ParseDecisionOptions {
-                require_reply: true,
+                require_response: true,
                 ..ParseDecisionOptions::new()
             },
         );
-        assert!(issues.iter().any(|i| i.contains("requires a non-empty reply")));
+        assert!(issues.iter().any(|i| i.contains("requires a presentation")));
     }
 
     #[test]
@@ -1727,5 +2377,222 @@ mod tests {
             },
         );
         assert!(issues.iter().any(|i| i.contains("repeats phrase")));
+    }
+
+    #[test]
+    fn prompts_ask_for_presentation_not_marked_reply_lines() {
+        for prompt in [SYSTEM_PROMPT_COMPACT, SYSTEM_PROMPT_FULL] {
+            assert!(prompt.contains("\"presentation\""), "prompt asks for presentation: {prompt}");
+            assert!(prompt.contains("\"does\"") && prompt.contains("\"emotion\"") && prompt.contains("\"tell\"") && prompt.contains("\"says\""));
+            assert!(!prompt.contains("*...*"), "prompt must not ask for marked lines inside a reply");
+            // B5: live prompts never invite private reasoning.
+            assert!(!prompt.contains("[THINK]"), "prompt must not invite thinking: {prompt}");
+        }
+    }
+
+    #[test]
+    fn parse_decision_presentation_valid_and_not_with_reply() {
+        let opts = ParseDecisionOptions { require_response: true, ..ParseDecisionOptions::new() };
+        // presentation with beats + speech parses clean
+        let (d, _t, issues) = parse_decision(
+            r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"}, "presentation": {"does": "nods", "emotion": "uneasy", "tell": "jaw tight", "says": "Hi."}}"#,
+            "e",
+            &opts,
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert!(d.is_some());
+        // presentation and legacy reply together: presentation wins, the
+        // legacy reply is dropped as a recorded repair (B6).
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(
+            r#"{"id": "e", "reply": "Hi.", "presentation": {"says": "Hi."}}"#,
+            "e",
+            &opts,
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert!(d.as_ref().unwrap().get("reply").is_none(), "legacy reply dropped");
+        assert!(repairs.iter().any(|r| r.contains("dropped legacy reply")), "repairs: {repairs:?}");
+        // legacy reply still parses for compatibility
+        let (d, _t, issues) = parse_decision(
+            r#"{"id": "e", "reply": "Hi there."}"#,
+            "e",
+            &opts,
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert!(d.is_some());
+    }
+
+    #[test]
+    fn parse_decision_silent_incoming_turn_validates() {
+        // beats without says is a valid silent incoming turn
+        let (d, _t, issues) = parse_decision(
+            r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"}, "presentation": {"does": "looks away"}}"#,
+            "e",
+            &ParseDecisionOptions { require_response: true, ..ParseDecisionOptions::new() },
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert!(d.is_some());
+        // but an empty incoming turn is not
+        let (_d, _t, issues) = parse_decision(
+            r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"}}"#,
+            "e",
+            &ParseDecisionOptions { require_response: true, ..ParseDecisionOptions::new() },
+        );
+        assert!(issues.iter().any(|i| i.contains("requires a presentation")));
+    }
+
+    #[test]
+    fn parse_decision_multi_paragraph_says_survives_render() {
+        let raw = r#"{"id": "e", "presentation": {"does": "She sets the mug down.", "says": "First para.\n\nSecond para, after a breath.\n\nThird."}}"#;
+        let (d, _t, issues) = parse_decision(raw, "e", &ParseDecisionOptions::new());
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        let rendered = simulacra_loop::lifecycle::render_presentation(&d.unwrap()["presentation"]).unwrap();
+        assert!(rendered.contains("First para.\n\nSecond para, after a breath.\n\nThird."), "paragraphs intact: {rendered:?}");
+        assert!(rendered.starts_with("*She sets the mug down.*"));
+    }
+
+    #[test]
+    fn parse_decision_senses_with_localized_touch_validates() {
+        let raw = r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "felt"},
+            "experience": {"stimulus": {"senses": {"touch": {"intensity": 40, "region": "left_hand", "quality": "pressure", "contact": "person"}}}}}"#;
+        let (_d, _t, issues) = parse_decision(raw, "e", &ParseDecisionOptions::new());
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        // unknown region rejected
+        let raw_bad = r#"{"id": "e", "experience": {"stimulus": {"senses": {"touch": {"intensity": 40, "region": "left_brain", "contact": "person"}}}}}"#;
+        let (_d, _t, issues) = parse_decision(raw_bad, "e", &ParseDecisionOptions::new());
+        assert!(issues.iter().any(|i| i.contains("senses.touch.region")), "issues: {issues:?}");
+        // unknown contact kind rejected
+        let raw_bad2 = r#"{"id": "e", "experience": {"stimulus": {"senses": {"touch": {"intensity": 40, "region": "hand", "contact": "alien"}}}}}"#;
+        let (_d, _t, issues) = parse_decision(raw_bad2, "e", &ParseDecisionOptions::new());
+        assert!(issues.iter().any(|i| i.contains("senses.touch.contact")), "issues: {issues:?}");
+    }
+
+    #[test]
+    fn parse_decision_behavior_timer_forbids_speech() {
+        let payload = json!({"event": {"id": "e", "kind": "idle", "trigger": "behavior_timer"}});
+        let opts = ParseDecisionOptions {
+            request_payload: Some(&payload),
+            require_response: false,
+            ..ParseDecisionOptions::new()
+        };
+        let (_d, _t, issues) = parse_decision(
+            r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"}, "presentation": {"does": "stirs", "says": "hello?"}}"#,
+            "e",
+            &opts,
+        );
+        assert!(issues.iter().any(|i| i.contains("must not speak")), "issues: {issues:?}");
+        // beats without says are fine on a behavior_timer turn
+        let (d, _t, issues) = parse_decision(
+            r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"}, "presentation": {"does": "stirs"}}"#,
+            "e",
+            &opts,
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert!(d.is_some());
+    }
+
+    #[test]
+    fn compact_packet_dedups_telemetry_to_cues_and_keeps_moment_guidance() {
+        // B7 fixture: tiers beside the flat fields they summarize, clinical
+        // telemetry, and a moment-triggered tuck-in stance.
+        let fixture = json!({
+            "event": {"id": "evt_7", "kind": "incoming"},
+            "packet_tiers": {
+                "must_respect": {"pressing_needs": {"hunger": 82}},
+                "situational": {"most_relevant": {"source": "memory", "summary": "The argument last Tuesday"}, "relational_stance": {"target": "friend", "vector": {"trust": 70}}},
+                "advisory": {"fields": ["recalled_memories"], "weak_memories": [{"summary": "The argument last Tuesday"}]}
+            },
+            "recalled_memories": [{"id": "m1", "summary": "The argument last Tuesday"}],
+            "pressing_needs": {"hunger": 82},
+            "relational_vectors": {"friend": {"trust": 70}},
+            "current_cues": ["hunger (stomach)"],
+            "reply_guidance": {"stance": "You are being tucked in. Decide whether she actually falls asleep."},
+            "goal_guidance": "standing guidance text that belongs to the cached core",
+            "body": {"activity": "awake", "hunger": 82.0, "cortisol": 40.0, "hormones": {"cortisol": 40}, "somatic_telemetry": {"hrv": 30}, "ocular_fatigue": 65.0},
+            "tick": {"psychosomatic_snapshot": {"activity": "awake", "autonomic_state": {"stress": 70.0, "cortisol": 40.0}, "endocrine_state": {"hormones": {"cortisol": 40}}}}
+        });
+        let before = serde_json::to_string(&fixture).unwrap().len();
+        let out = compact_request(&fixture);
+        let text = serde_json::to_string(&out).unwrap();
+        let after = text.len();
+
+        // each memory/need/stance appears exactly once (tier copy only)
+        assert!(out.get("recalled_memories").is_none(), "flat memories deduped");
+        assert!(out.get("pressing_needs").is_none(), "flat needs deduped");
+        assert!(out.get("relational_vectors").is_none(), "flat vectors deduped");
+        assert_eq!(text.matches("The argument last Tuesday").count(), 2, "focus + weak memory, not three copies: {text}");
+        assert_eq!(text.matches("\"trust\"").count(), 1, "stance appears once");
+
+        // moment-triggered tuck-in guidance survives compact
+        assert!(text.contains("being tucked in"), "tuck-in survives: {text}");
+        // standing goal guidance went to the core
+        assert!(out.get("goal_guidance").is_none());
+
+        // no clinical field names or raw telemetry in model-facing text
+        for term in crate::contract::TELEMETRY_BLEED_TERMS.iter() {
+            assert!(!text.to_lowercase().contains(&term.to_lowercase()), "clinical term {term:?} leaked: {text}");
+        }
+        assert!(!text.contains("somatic_telemetry") && !text.contains("cortisol") && !text.contains("\"hrv\""));
+        // lived cues instead
+        assert!(text.contains("Hunger is acute"), "lived cue present: {text}");
+        assert!(text.contains("eyes are burning"), "ocular cue present: {text}");
+        // non-clinical body fields pass through
+        assert_eq!(out.pointer("/body/activity"), Some(&json!("awake")));
+
+        eprintln!("B7 packet size on fixture: {before} -> {after} bytes");
+        assert!(after < before, "compact packet is smaller: {before} -> {after}");
+    }
+
+    #[test]
+    fn turn_scoped_schema_drops_cross_type_fields_in_live_mode() {
+        use crate::contract::TurnType;
+        // a sleep turn cannot carry presentation or behavior: in live mode the
+        // cross-type keys are dropped with a recorded repair, not a rejection;
+        // diagnostics mode still flags them.
+        let raw = r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"}, "presentation": {"does": "snores"}, "behavior": {"choice": "inactive"}}"#;
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(
+            raw,
+            "e",
+            &ParseDecisionOptions { turn: Some(TurnType::Sleep), ..ParseDecisionOptions::new() },
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        let d = d.unwrap();
+        assert!(d.get("presentation").is_none() && d.get("behavior").is_none());
+        assert!(repairs.iter().any(|r| r.contains("presentation")), "repairs: {repairs:?}");
+        let (_d, _t, issues) = parse_decision(
+            raw,
+            "e",
+            &ParseDecisionOptions { turn: Some(TurnType::Sleep), ..ParseDecisionOptions::new() },
+        );
+        let joined = issues.join("; ");
+        assert!(joined.contains("presentation"), "issues: {joined}");
+        assert!(joined.contains("behavior"), "issues: {joined}");
+        // but the same fields are fine on an incoming turn
+        let (_d, _t, issues, _r) = parse_decision_with_repairs(
+            r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"}, "presentation": {"does": "nods"}}"#,
+            "e",
+            &ParseDecisionOptions { turn: Some(TurnType::Incoming), ..ParseDecisionOptions::new() },
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+    }
+
+    #[test]
+    fn misplaced_stimulus_fields_are_repaired_not_retried() {
+        let raw = r#"{"id": "e", "body_check": {"ate": true, "slept": false, "sensation": "felt"}, "food_intake": 30, "experience": {"stimulus": {"senses": {"taste": {"intensity": 50}}}}}"#;
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(raw, "e", &ParseDecisionOptions::new());
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert_eq!(d.as_ref().unwrap().pointer("/experience/stimulus/food_intake"), Some(&json!(30)));
+        assert!(d.as_ref().unwrap().get("food_intake").is_none());
+        assert!(repairs.iter().any(|r| r.contains("food_intake")), "repairs: {repairs:?}");
+    }
+
+    #[test]
+    fn grammar_emits_presentation_and_excludes_reply_with_it() {
+        let g = crate::contract::GOLEM_DECISION_GBNF;
+        assert!(g.contains("presentation-decision"));
+        assert!(g.contains("plain-decision"));
+        assert!(g.contains("presentation-obj"));
+        // plain decisions may still carry a legacy reply; presentation decisions may not
+        assert!(g.contains("plain-pair ::= core-pair |"));
+        assert!(g.contains("reply"));
     }
 }

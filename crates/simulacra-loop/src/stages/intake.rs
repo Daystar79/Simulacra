@@ -22,7 +22,7 @@ pub fn event_clock(stimulus: &Json, history: &Json) -> Result<(f64, Map<String, 
             return Err(LoopError::invalid("event_at is earlier than the last processed event"));
         }
         let mut clock = Map::new();
-        clock.insert("last_event_at".to_string(), json!(current.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
+        clock.insert("last_event_at".to_string(), json!(crate::py_isoformat(current)));
         clock.insert(
             "event_sequence".to_string(),
             json!(history.get("event_sequence").and_then(|v| v.as_i64()).unwrap_or(0) + 1),

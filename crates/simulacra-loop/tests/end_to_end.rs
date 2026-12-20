@@ -105,7 +105,7 @@ fn lived_sequence_end_to_end() {
 
     // --- Incoming turn answered with multi-paragraph presentation ------------
     let evt1 = json!({"id": "evt-1", "kind": "incoming", "character_id": cid,
-        "at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        "at": simulacra_loop::py_isoformat(chrono::Utc::now()),
         "stimulus": {"text": "Hello there.\n\nHow are you?"}});
     let result = wake(&db, Some(evt1.clone()), &mut |req| {
         assert_eq!(req["event"]["id"], "evt-1");
@@ -191,7 +191,7 @@ fn lived_sequence_end_to_end() {
     // The contact is answered with an ordinary incoming turn; no pending
     // contact message may appear in its resolve result.
     let evt3 = json!({"id": "evt-3", "kind": "incoming", "character_id": cid,
-        "at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        "at": simulacra_loop::py_isoformat(chrono::Utc::now()),
         "relationship_target": "friend", "stimulus": {"text": "Pong!"}});
     let answered = wake(&db, Some(evt3), &mut |req| {
         Ok(json!({"id": req["event"]["id"], "character_id": cid, "reply": "Glad you pinged.", "body_check": body_check(false, false, "none")}))
@@ -205,7 +205,7 @@ fn lived_sequence_end_to_end() {
 
     // --- Reading passage advances only on resolve ----------------------------
     let evt4 = json!({"id": "evt-4", "kind": "incoming", "character_id": cid,
-        "at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        "at": simulacra_loop::py_isoformat(chrono::Utc::now()),
         "stimulus": {"text": "I want to read."}});
     wake(&db, Some(evt4), &mut |req| {
         Ok(json!({
@@ -220,7 +220,7 @@ fn lived_sequence_end_to_end() {
     assert!(config_of(&db).pointer("/reading/progress/b1").is_none(), "bookmark unmoved by the starting turn");
 
     let evt5 = json!({"id": "evt-5", "kind": "incoming", "character_id": cid,
-        "at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        "at": simulacra_loop::py_isoformat(chrono::Utc::now()),
         "stimulus": {"text": "Still reading."}});
     let mut mid_flight_progress: Option<Value> = None;
     let read_result = wake(&db, Some(evt5), &mut |req| {
@@ -244,7 +244,7 @@ fn lived_sequence_end_to_end() {
 
     // --- Sleep and waking ------------------------------------------------------
     let evt6 = json!({"id": "evt-6", "kind": "incoming", "character_id": cid,
-        "at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        "at": simulacra_loop::py_isoformat(chrono::Utc::now()),
         "stimulus": {"text": "Time to sleep."}});
     wake(&db, Some(evt6), &mut |req| {
         Ok(json!({
@@ -257,7 +257,7 @@ fn lived_sequence_end_to_end() {
     assert_eq!(config_of(&db).pointer("/history/activity").cloned(), Some(json!("sleeping")), "character is asleep");
 
     let evt7 = json!({"id": "evt-7", "kind": "incoming", "character_id": cid,
-        "at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        "at": simulacra_loop::py_isoformat(chrono::Utc::now()),
         "stimulus": {"text": "Morning."}});
     let woke = wake(&db, Some(evt7), &mut |req| {
         Ok(json!({

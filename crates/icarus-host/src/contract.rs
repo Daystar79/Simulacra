@@ -3,12 +3,18 @@
 //! Port of `icarus/contract.py`.
 
 use lazy_static::lazy_static;
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 /// Canonical GBNF grammar for llama.cpp constrained decoding, embedded at
 /// compile time from `gbnf/golem_decision.gbnf` (identical to what
 /// `render_golem_decision_gbnf()` produces in the Python source).
 pub const GOLEM_DECISION_GBNF: &str = include_str!("../gbnf/golem_decision.gbnf");
+
+/// Fields of the `presentation` object: observable action, visible
+/// emotion, somatic tell, and spoken words. `says` may span paragraphs;
+/// the runtime renders the rest.
+pub const PRESENTATION_FIELDS: &[&str] = &["does", "emotion", "tell", "says"];
 
 lazy_static! {
     pub static ref ALLOWED_DECISION_KEYS: HashSet<&'static str> = {
@@ -32,10 +38,15 @@ lazy_static! {
             "dream",
             "notebook",
             "need_deferral",
+            "presentation",
         ]
         .into_iter()
         .collect()
     };
+    /// Fields of the `presentation` object: observable action, visible
+    /// emotion, somatic tell, and spoken words. `says` may span paragraphs;
+    /// the runtime renders the rest.
+
     pub static ref VALID_APPRAISAL_KEYS: HashSet<&'static str> =
         ["interest", "attraction", "disgust", "unease", "uncertainty"].into_iter().collect();
     pub static ref VALID_ACTIVITY_OPS: HashSet<&'static str> =
@@ -88,6 +99,8 @@ lazy_static! {
         "headache",
         "somatic_map",
         "emotions",
+        "senses",
+        "memory_cues",
     ]
     .into_iter()
     .collect();
@@ -237,6 +250,127 @@ pub fn render_golem_decision_gbnf() -> &'static str {
     GOLEM_DECISION_GBNF
 }
 
+/// B6: the turn type a packet describes, selected by the packet (never by the
+/// model). Drives turn-scoped schemas in the grammar, validation, and prompts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum TurnType {
+    Incoming,
+    Behavior,
+    Reading,
+    Sleep,
+    ContactResponse,
+}
+
+/// Keys every turn schema carries: host-filled identifiers plus her signed
+/// body_check (three fixed fields, no prose — never derived).
+pub const COMMON_TURN_KEYS: &[&str] = &["id", "character_id", "body_check"];
+
+/// B6: turn-scoped decision keys beyond the common ones.
+pub fn allowed_keys_for(turn: TurnType) -> &'static [&'static str] {
+    match turn {
+        TurnType::Incoming => &[
+            "presentation", "appraisal", "experience", "remember", "need_deferral", "action", "outcome",
+        ],
+        TurnType::Behavior => &["behavior", "action", "outcome", "activity", "need_deferral"],
+        TurnType::Reading => &["action", "outcome", "activity", "learning", "notebook"],
+        TurnType::Sleep => &["activity", "dream", "need_deferral"],
+        TurnType::ContactResponse => &["presentation", "outcome", "appraisal", "behavior"],
+    }
+}
+
+/// Classifies a pending-request payload into its turn type (B6).
+pub fn turn_type_of(payload: &Value) -> TurnType {
+    let event = payload
+        .get("event")
+        .or_else(|| payload.pointer("/dynamic_turn/event"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let trigger = event.get("trigger").and_then(Value::as_str).unwrap_or("");
+    let kind = event.get("kind").and_then(Value::as_str).unwrap_or("");
+    if trigger == "behavior_timer" {
+        return TurnType::Behavior;
+    }
+    let activity = payload
+        .pointer("/tick/next_history/activity")
+        .or_else(|| payload.pointer("/dynamic_turn/tick/next_history/activity"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if activity == "sleeping" || kind == "sleep" {
+        return TurnType::Sleep;
+    }
+    let reading = payload.get("reading").or_else(|| payload.pointer("/dynamic_turn/reading"));
+    if reading.map(|r| r.is_object() && r.get("chunk_index").is_some()).unwrap_or(false) {
+        return TurnType::Reading;
+    }
+    if event.get("request_id").is_some() {
+        return TurnType::ContactResponse;
+    }
+    TurnType::Incoming
+}
+
+/// GBNF fragment for one decision key.
+fn gbnf_pair_fragment(key: &str) -> String {
+    match key {
+        "id" | "character_id" | "action" | "outcome" | "reply" => format!("\"\\\"{key}\\\"\" ws \":\" ws string"),
+        "body_check" => "\"\\\"body_check\\\"\" ws \":\" ws body-check-obj".to_string(),
+        "appraisal" => "\"\\\"appraisal\\\"\" ws \":\" ws appraisal-obj".to_string(),
+        "activity" => "\"\\\"activity\\\"\" ws \":\" ws activity-obj".to_string(),
+        "behavior" => "\"\\\"behavior\\\"\" ws \":\" ws behavior-obj".to_string(),
+        "presentation" => "\"\\\"presentation\\\"\" ws \":\" ws presentation-obj".to_string(),
+        "experience" | "learning" | "goal_events" | "motivation_events" => {
+            format!("\"\\\"{key}\\\"\" ws \":\" ws object")
+        }
+        "remember" | "need_deferral" => format!("\"\\\"{key}\\\"\" ws \":\" ws ( object | array )"),
+        "plans" => "\"\\\"plans\\\"\" ws \":\" ws array".to_string(),
+        "dialect" | "dream" | "notebook" => format!("\"\\\"{key}\\\"\" ws \":\" ws value"),
+        other => format!("\"\\\"{other}\\\"\" ws \":\" ws value"),
+    }
+}
+
+const GBNF_SHARED_RULES: &str = r#"
+body-check-obj ::= "{" ws "\"ate\"" ws ":" ws boolean ws "," ws "\"slept\"" ws ":" ws boolean ws "," ws "\"sensation\"" ws ":" ws sensation-val ws "}"
+sensation-val  ::= "\"none\"" | "\"felt\""
+
+appraisal-obj  ::= "{" ws ( appraisal-pair ( ws "," ws appraisal-pair )* )? ws "}"
+appraisal-pair ::= appraisal-key ws ":" ws number
+appraisal-key  ::= "\"interest\"" | "\"attraction\"" | "\"disgust\"" | "\"unease\"" | "\"uncertainty\""
+
+activity-obj   ::= "{" ws "\"op\"" ws ":" ws activity-op ( ws "," ws pair )* ws "}"
+activity-op    ::= "\"start\"" | "\"complete\"" | "\"extend\"" | "\"interrupt\"" | "\"resume\""
+
+behavior-obj   ::= "{" ws "\"choice\"" ws ":" ws behavior-choice ( ws "," ws pair )* ws "}"
+behavior-choice ::= "\"select\"" | "\"continue\"" | "\"interrupt\"" | "\"refuse\"" | "\"defer\"" | "\"withdraw\"" | "\"propose\"" | "\"inactive\""
+
+presentation-obj  ::= "{" ws ( presentation-pair ( ws "," ws presentation-pair )* )? ws "}"
+presentation-pair ::= "\"does\"" ws ":" ws string | "\"emotion\"" ws ":" ws string | "\"tell\"" ws ":" ws string | "\"says\"" ws ":" ws string
+
+object         ::= "{" ws ( pair ( ws "," ws pair )* )? ws "}"
+pair           ::= string ws ":" ws value
+
+array          ::= "[" ws ( value ( ws "," ws value )* )? ws "]"
+
+boolean        ::= "true" | "false"
+value          ::= object | array | string | number | boolean | "null"
+
+string         ::= "\"" ( [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bfnrt] | "u" [0-9a-fA-F]{4} ) )* "\""
+number         ::= "-"? ( "0" | [1-9] [0-9]* ) ( "." [0-9]+ )? ( [eE] [+-]? [0-9]+ )?
+ws             ::= [ \t\n\r]?
+"#;
+
+/// B6: renders the turn-scoped GBNF grammar. A turn's grammar can only emit
+/// that turn's fields; `id` is always present but host-filled after parse.
+pub fn render_turn_gbnf(turn: TurnType) -> String {
+    let mut keys: Vec<&str> = COMMON_TURN_KEYS.to_vec();
+    keys.extend(allowed_keys_for(turn));
+    // `id` leads the object; the rest are pairs.
+    let pairs: Vec<String> = keys[1..].iter().map(|k| gbnf_pair_fragment(k)).collect();
+    format!(
+        "# Turn-scoped GBNF for {turn:?}.\nroot           ::= ws decision-obj ws\ndecision-obj   ::= \"{{\" ws \"\\\"id\\\"\" ws \":\" ws string ( ws \",\" ws decision-pair )* ws \"}}\"\ndecision-pair  ::= {}\n{}",
+        pairs.join(" | "),
+        GBNF_SHARED_RULES
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,11 +394,44 @@ mod tests {
     }
 
     #[test]
+    fn turn_grammars_are_scoped_per_turn() {
+        use TurnType::*;
+        let reading = render_turn_gbnf(Reading);
+        assert!(reading.contains("learning"), "reading turn has learning");
+        assert!(reading.contains("notebook"));
+        assert!(!reading.contains("behavior-obj) |"), "reading grammar cannot emit behavior");
+        assert!(!reading.contains("presentation-obj) |"), "reading grammar cannot emit presentation");
+        assert!(reading.contains("body-check-obj"), "every turn carries body_check");
+
+        let incoming = render_turn_gbnf(Incoming);
+        assert!(incoming.contains("presentation-obj"));
+        assert!(!incoming.contains("dream"), "incoming grammar cannot emit dream");
+
+        let sleep = render_turn_gbnf(Sleep);
+        assert!(sleep.contains("dream"));
+        assert!(!sleep.contains("presentation-obj) |"));
+
+        let behavior = render_turn_gbnf(Behavior);
+        assert!(behavior.contains("behavior-obj"));
+        assert!(!behavior.contains("presentation-obj) |"), "behavior turns never speak");
+
+        // classification from the packet
+        assert_eq!(turn_type_of(&serde_json::json!({"event": {"id": "x", "kind": "incoming"}})), Incoming);
+        assert_eq!(turn_type_of(&serde_json::json!({"event": {"id": "x", "kind": "idle", "trigger": "behavior_timer"}})), Behavior);
+        assert_eq!(turn_type_of(&serde_json::json!({"event": {"id": "x"}, "reading": {"chunk_index": 0}})), Reading);
+        assert_eq!(turn_type_of(&serde_json::json!({"event": {"id": "x"}, "tick": {"next_history": {"activity": "sleeping"}}})), Sleep);
+        assert_eq!(turn_type_of(&serde_json::json!({"event": {"id": "x", "request_id": "r1"}})), ContactResponse);
+    }
+
+    #[test]
     fn gbnf_is_embedded_and_canonical() {
         let g = render_golem_decision_gbnf();
-        assert!(g.contains("root           ::= think? ws decision-obj ws"));
-        assert!(g.contains("\"[THINK]\" think-char* \"[/THINK]\""));
-        assert!(g.contains("decision-pair"));
+        assert!(g.contains("root           ::= ws ( presentation-decision | plain-decision ) ws"));
+        // B5: the live grammar never invites private reasoning.
+        assert!(!g.contains("think-char") && !g.contains("think?"), "grammar must not invite thinking: {g}");
+        assert!(g.contains("presentation-obj"));
+        assert!(g.contains("emotion"));
+        assert!(g.contains("tell"));
         assert!(g.contains("behavior-choice"));
         assert_eq!(g, GOLEM_DECISION_GBNF);
     }

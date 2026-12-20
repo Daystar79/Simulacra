@@ -303,16 +303,8 @@ pub fn runtime_config(conn: &Connection, character_id: Option<&str>) -> Result<J
         relationships::initialize(conn, &mut config)?;
         conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&config)?])?;
     }
-    let mut changed = false;
-    if crate::behavior::ensure_default(&mut config, crate::now_utc())? {
-        changed = true;
-    }
-    if crate::behavior::ensure_default_capabilities(&mut config) {
-        changed = true;
-    }
-    if changed {
-        conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&config)?])?;
-    }
+    // C3: read paths never seed autonomy. behavior_settings appear only via
+    // init (setup) or an explicit `migrate` / configure-behavior.
     Ok(config)
 }
 
@@ -359,17 +351,17 @@ pub fn setup(conn: &Connection, args: &SetupArgs, now: DateTime<Utc>) -> Result<
         }
         history.as_object_mut().unwrap().insert(
             "last_event_at".to_string(),
-            json!(crate::parse_event_time_str(at)?.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+            json!(crate::py_isoformat(crate::parse_event_time_str(at)?)),
         );
     } else if let Some(last) = history.get("last_event_at").cloned() {
         history.as_object_mut().unwrap().insert(
             "last_event_at".to_string(),
-            json!(crate::parse_event_time(&last)?.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+            json!(crate::py_isoformat(crate::parse_event_time(&last)?)),
         );
     } else {
         history.as_object_mut().unwrap().insert(
             "last_event_at".to_string(),
-            json!(now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+            json!(crate::py_isoformat(now)),
         );
     }
     if args.idle_seconds < 1 {
@@ -386,7 +378,7 @@ pub fn setup(conn: &Connection, args: &SetupArgs, now: DateTime<Utc>) -> Result<
     config.insert("history".to_string(), history);
     config.insert(
         "idle_at".to_string(),
-        json!((now + chrono::Duration::seconds(args.idle_seconds as i64)).timestamp() as f64),
+        json!(crate::py_timestamp(now + chrono::Duration::seconds(args.idle_seconds as i64))),
     );
     let mut config = Json::Object(config);
     crate::behavior::ensure_default(&mut config, now)?;

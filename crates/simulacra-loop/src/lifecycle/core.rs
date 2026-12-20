@@ -83,15 +83,27 @@ pub const PRESSING_NEED_CUES: [(&str, &str, &str); 3] = [
 pub const OPERATOR_FLAG_AFTER_HOURS: f64 = 6.0;
 
 /// Render structured character choices into the canonical live reply layout.
+/// Presentation fields: `does` (observable action), `emotion` (visible
+/// emotion), `tell` (bodily/somatic tell), `says` (spoken words, may span
+/// paragraphs). `feels` is the legacy combined field, still accepted until
+/// the Python runtime splits it the same way.
+pub const PRESENTATION_FIELDS: &[&str] = &["does", "emotion", "tell", "says"];
+pub const LEGACY_PRESENTATION_FIELDS: &[&str] = &["feels"];
+
 pub fn render_presentation(presentation: &Json) -> Result<String> {
-    let obj = presentation
-        .as_object()
-        .ok_or_else(|| LoopError::invalid("presentation must be an object with optional does, feels, and says text"))?;
-    if obj.keys().any(|k| !matches!(k.as_str(), "does" | "feels" | "says")) {
-        return Err(LoopError::invalid("presentation accepts only does, feels, and says"));
+    let obj = presentation.as_object().ok_or_else(|| {
+        LoopError::invalid("presentation must be an object with optional does, emotion, tell, and says text")
+    })?;
+    if obj
+        .keys()
+        .any(|k| !PRESENTATION_FIELDS.contains(&k.as_str()) && !LEGACY_PRESENTATION_FIELDS.contains(&k.as_str()))
+    {
+        return Err(LoopError::invalid(
+            "presentation accepts only does, emotion, tell, and says (legacy: feels)",
+        ));
     }
     let mut lines: Vec<String> = Vec::new();
-    for key in ["does", "feels"] {
+    for key in ["does", "emotion", "tell", "feels"] {
         let raw = match obj.get(key) {
             None => "",
             Some(v) => v
@@ -652,7 +664,7 @@ pub fn enqueue(conn: &Connection, event: &Json, history: &Json, now: DateTime<Ut
     }
     conn.execute(
         "INSERT INTO events (id, due, input) VALUES (?, ?, ?)",
-        params![event_id, due.timestamp() as f64, serde_json::to_string(&event)?],
+        params![event_id, crate::py_timestamp(due), serde_json::to_string(&event)?],
     )?;
     Ok(json!({"id": event_id, "queued": true}))
 }
@@ -690,7 +702,7 @@ pub fn recent_events(conn: &Connection, limit: usize, since_timestamp: Option<f6
         item.insert(
             "at".to_string(),
             json!(DateTime::<Utc>::from_timestamp(due as i64, 0)
-                .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+                .map(|d| crate::py_isoformat(d))
                 .unwrap_or_default()),
         );
         item.insert("decision".to_string(), serde_json::from_str(&decision)?);
@@ -1172,5 +1184,25 @@ mod tests {
             render_presentation(&json!({"does": "She shakes her head."})).unwrap(),
             "*She shakes her head.*"
         );
+    }
+
+    #[test]
+    fn render_presentation_split_emotion_and_tell() {
+        // B2: feels split into visible `emotion` and somatic `tell`.
+        let rendered = render_presentation(&json!({
+            "does": "She sets the mug down.",
+            "emotion": "Her jaw tightens.",
+            "tell": "fingers whiten on the rim",
+            "says": "First para.\n\nSecond para."
+        }))
+        .unwrap();
+        assert_eq!(
+            rendered,
+            "*She sets the mug down.*\n*Her jaw tightens.*\n*fingers whiten on the rim*\n\nFirst para.\n\nSecond para."
+        );
+        // beats without says is a valid silent turn
+        assert_eq!(render_presentation(&json!({"does": "nods"})).unwrap(), "*nods*");
+        assert!(render_presentation(&json!({"tell": "line1\nline2"})).is_err());
+        assert!(render_presentation(&json!({"emotion": 5})).is_err());
     }
 }

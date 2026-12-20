@@ -13,7 +13,7 @@ pub fn cue_keys(cues: &Json) -> Result<HashSet<String>> {
     for cue in arr(cues) {
         match s(cue) {
             Some(c) if !c.trim().is_empty() => {
-                out.insert(c.trim().to_casefold());
+                out.insert(c.trim().to_lowercase());
             }
             _ => return Err(LoopError::invalid("Memory cues must be a list of nonempty strings")),
         }
@@ -153,7 +153,7 @@ pub fn conversation_intent(
         && interest >= 60.0
         && !guarded
         && !recent_inquiries.iter().any(|r| {
-            arr(r).len() == 2 && s(&r[0]) == Some(target) && s(&r[1]) == Some(&topic.to_casefold())
+            arr(r).len() == 2 && s(&r[0]) == Some(target) && s(&r[1]) == Some(&topic.to_lowercase())
         })
     {
         return Ok(Some(json!({ "intent": "ask", "topic": topic })));

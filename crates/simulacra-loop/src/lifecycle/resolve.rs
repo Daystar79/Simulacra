@@ -16,7 +16,7 @@ use crate::support::memory::cue_keys;
 use crate::support::recall::{self, physical_intensity};
 use crate::support::residue;
 use crate::support::{goals, voice};
-use crate::{arr, b, get, get_s, i, s, Json, LoopError, Result};
+use crate::{arr, b, get, get_f, get_s, i, s, Json, LoopError, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};

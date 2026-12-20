@@ -118,7 +118,7 @@ pub fn context_guid(value: &str) -> Result<String> {
     Ok(parts.join("-"))
 }
 
-pub(crate) fn get_str(v: &Json, k: &str) -> Option<&str> {
+pub(crate) fn get_str<'a>(v: &'a Json, k: &str) -> Option<&'a str> {
     v.get(k).and_then(|x| x.as_str())
 }
 
@@ -365,10 +365,14 @@ pub fn assess_contact(
         let previous = config.pointer("/boundaries").and_then(|b| b.get(&actor)).cloned();
         if let Some(prev) = &previous {
             if prev.get("id").and_then(|i| i.as_str()) == Some(event_id.as_str()) {
-                if let Some(lifecycle) = get_str(&config, "lifecycle") {
-                    return Ok(Some(json!({"status": lifecycle}.as_object().unwrap().clone().into_iter().chain(prev.as_object().unwrap().clone()).collect::<Map<String, Value>>())));
+                let mut out = Map::new();
+                out.insert("status".to_string(), json!(get_str(&config, "lifecycle").unwrap_or("boundary")));
+                if let Some(p) = prev.as_object() {
+                    for (k, v) in p {
+                        out.insert(k.clone(), v.clone());
+                    }
                 }
-                return Ok(Some(json!(prev)));
+                return Ok(Some(Json::Object(out)));
             }
         }
         Ok(None)
@@ -677,7 +681,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let manifest = dir.join("manifest.json");
         std::fs::write(&manifest, json!({"character_id": "ava", "context_guid": "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11"}).to_string()).unwrap();
-        assert!(verify_host_context(&config, Some(&ContextFile::Path(manifest.clone())))).is_ok());
+        assert!(verify_host_context(&config, Some(&ContextFile::Path(manifest.clone()))).is_ok());
         std::fs::write(&manifest, json!({"character_id": "ava", "context_guid": "b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"}).to_string()).unwrap();
         assert!(verify_host_context(&config, Some(&ContextFile::Path(manifest))).is_err());
         let _ = std::fs::remove_dir_all(&dir);

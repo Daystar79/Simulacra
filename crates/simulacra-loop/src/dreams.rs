@@ -37,7 +37,7 @@ pub fn opportunity(conn: &Connection, config: &Json, tick: &Json, authored: &Jso
         seed.insert("event_id".to_string(), event.get("id").cloned().unwrap_or(Json::Null));
         seed.insert(
             "speaker".to_string(),
-            json!(resolve_relationship_target(&event).unwrap_or_default()),
+            json!(resolve_relationship_target(&event, None).unwrap_or_default()),
         );
         let text = message_text(&event);
         seed.insert("text".to_string(), json!(if text.len() > 320 { text[..320].to_string() } else { text }));
@@ -115,7 +115,7 @@ pub fn waking_trace(dream: &Json, event_id: &str) -> Result<Json> {
         {
             return Err(LoopError::invalid("dream.cues requires 1–8 short recall words or phrases"));
         }
-        let cue_set: BTreeSet<String> = cues_list.iter().filter_map(|c| s(c).map(|x| x.trim().to_casefold())).collect();
+        let cue_set: BTreeSet<String> = cues_list.iter().filter_map(|c| s(c).map(|x| x.trim().to_lowercase())).collect();
         trace.insert("fragment".to_string(), json!(fragment.trim()));
         trace.insert("cues".to_string(), json!(cue_set.into_iter().collect::<Vec<_>>()));
     }

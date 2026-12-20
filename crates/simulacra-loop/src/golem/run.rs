@@ -51,19 +51,19 @@ pub fn finalize_tick(t: &mut TickContext) -> Result<Json> {
         .as_array()
         .cloned()
         .unwrap_or_default();
-    let guarded = t.cognitive_regime == "reactive" || t.stress >= 40.0;
+    let guarded = t.cognitive_regime == "reactive" || t.stress >= 40;
     let intent = memory::conversation_intent(
         &t.stimulus.get("conversation").cloned().unwrap_or(Json::Object(Map::new())),
         t.interest,
         guarded,
-        guarded || t.arousal >= 40.0,
+        guarded || t.arousal >= 40,
         &t.target,
         &t.recent_inquiries,
     )?;
     if let Some(intent) = &intent {
         if get_s(intent, "intent") == Some("ask") {
             let mut inquiries = t.recent_inquiries.clone();
-            inquiries.push(json!([t.target, get_s(intent, "topic").unwrap_or("").to_casefold()]));
+            inquiries.push(json!([t.target, get_s(intent, "topic").unwrap_or("").to_lowercase()]));
             let len = inquiries.len();
             t.recent_inquiries = inquiries.into_iter().skip(len.saturating_sub(10)).collect();
         }

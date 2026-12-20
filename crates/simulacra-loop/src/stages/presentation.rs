@@ -216,7 +216,7 @@ pub fn stage_presentation(t: &mut TickContext) -> Result<()> {
     let telemetry = phys::somatic_telemetry(
         &Json::Object(t.profile.clone()),
         t.arousal as f64,
-        t.stress.max(t.cortisol as f64 - 15.0) as f64,
+        (t.stress as f64).max(t.cortisol as f64 - 15.0),
         t.cortisol,
         t.exertion as f64,
         t.fatigue as f64,

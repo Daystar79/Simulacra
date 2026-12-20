@@ -83,7 +83,7 @@ pub fn ensure_schema(db: &Connection) -> Result<()> {
 pub fn ensure_default(config: &mut Json, now: DateTime<Utc>) -> Result<bool> {
     if config.get("character_id").is_some()
         && !config.as_object().unwrap().contains_key("behavior_settings")
-        && !b(config.get("behavior_opt_out").unwrap_or(&Json::Bool(false))).unwrap_or(false)
+        && !config.get("behavior_opt_out").and_then(b).unwrap_or(false)
     {
         let capabilities: Vec<String> = BASE.keys().filter(|k| **k != "contact").map(|k| k.to_string()).collect();
         config.as_object_mut().unwrap().insert(
@@ -281,8 +281,8 @@ pub fn context(
         }
     }
     let terms = content_terms(cues);
-    let rows = db.prepare("SELECT * FROM behavior_branches ORDER BY rowid DESC")?;
-    let mut acquired: Vec<(String, String, Option<String>, Option<String>, String)> = rows
+    let mut rows = db.prepare("SELECT * FROM behavior_branches ORDER BY rowid DESC")?;
+    let mut acquired: Vec<(String, String, Option<String>, String, String)> = rows
         .query_map([], |r| {
             Ok((
                 r.get::<_, String>("id")?,
@@ -317,7 +317,7 @@ pub fn context(
         .collect();
     result.insert("acquired".to_string(), json!(acquired_json));
     result.insert("contacts".to_string(), json!(contacts));
-    let rows = db.prepare(
+    let mut rows = db.prepare(
         "SELECT id, event_id, recipient, status FROM behavior_delivery ORDER BY changed DESC, rowid DESC LIMIT 8",
     )?;
     let recent_delivery: Vec<Json> = rows
@@ -555,7 +555,7 @@ pub fn claim(db: &Connection, config: &Json, now: DateTime<Utc>) -> Result<Optio
     let Some(settings) = config.get("behavior_settings") else {
         return Err(LoopError::invalid("Configure behavioral evaluation before claiming delivery"));
     };
-    let rows = db.prepare("SELECT * FROM behavior_delivery WHERE status='pending' ORDER BY changed, rowid")?;
+    let mut rows = db.prepare("SELECT * FROM behavior_delivery WHERE status='pending' ORDER BY changed, rowid")?;
     let collected: Vec<(String, String, String, String)> = rows
         .query_map([], |r| {
             Ok((
@@ -652,7 +652,7 @@ pub fn metrics(db: &Connection) -> Result<Json> {
         },
     )?;
     let acquired_branches: i64 = db.query_row("SELECT count(*) FROM behavior_branches", [], |r| r.get(0))?;
-    let rows = db.prepare("SELECT status, count(*) FROM behavior_delivery GROUP BY status")?;
+    let mut rows = db.prepare("SELECT status, count(*) FROM behavior_delivery GROUP BY status")?;
     let mut delivery_statuses = Map::new();
     for (status, count) in rows.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?.collect::<std::result::Result<Vec<_>, _>>()? {
         delivery_statuses.insert(status, json!(count));

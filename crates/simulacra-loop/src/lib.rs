@@ -112,7 +112,7 @@ pub fn arr(v: &Json) -> &[Json] {
 }
 
 /// `v[k]` as string, when present and a string.
-pub fn get_s(v: &Json, k: &str) -> Option<&str> {
+pub fn get_s<'a>(v: &'a Json, k: &str) -> Option<&'a str> {
     v.get(k).and_then(|x| x.as_str())
 }
 
@@ -133,7 +133,7 @@ pub fn get_b(v: &Json, k: &str) -> Option<bool> {
 
 /// Object view of `v[k]`.
 pub fn get_obj<'a>(v: &'a Json, k: &str) -> &'a Map<String, Json> {
-    v.get(k).map(obj).unwrap_or_else(|| obj(v).as_ref().and_then(|_| None).unwrap_or(obj(&Json::Null)))
+    v.get(k).map(obj).unwrap_or_else(|| obj(&Json::Null))
 }
 
 /// Build a JSON object from key/value pairs.

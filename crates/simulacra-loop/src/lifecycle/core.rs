@@ -25,7 +25,7 @@ pub const ACTIVE_MEMORY_WINDOW_SECONDS: f64 = 2.0 * 60.0 * 60.0;
 pub const MEMORY_FOLLOW_UP_SECONDS: f64 = 5.0 * 60.0;
 
 /// On-page hygiene: framework vocabulary must never leak into rendered dialogue.
-pub const SYSTEM_TERMS: [&str; 22] = [
+pub const SYSTEM_TERMS: [&str; 25] = [
     "polyvagal", "ventral_grounded", "sympathetic_mobilized", "dorsal_freeze", "dissociated_tunnel",
     "defensive_active", "generative_active", "bypassed_reactive", "arbitrated", "mask_fracture",
     "mask_strain", "cognitive_regime", "constrained_deliberative", "pressure_band",
@@ -62,7 +62,7 @@ pub const OPPOSING_EMOTIONS: [(&str, &str); 3] = [("joy", "sadness"), ("joy", "a
 /// CognitivePipeline.md §9 anti-sycophancy floor.
 pub const REACTIVE_STRESS: i64 = 40;
 
-pub const BODY_STIMULUS_FIELDS: [&str; 24] = [
+pub const BODY_STIMULUS_FIELDS: [&str; 25] = [
     "food_intake", "exertion", "physical_pain", "pain", "emotional_distress",
     "cold_exposure", "heat_exposure", "noise_exposure", "bright_light_exposure",
     "threat_level", "social_pressure", "somatic_map", "emotions",
@@ -114,20 +114,20 @@ pub fn operator_flags(conn: &Connection, now: Option<DateTime<Utc>>) -> Result<V
     let config = runtime_config(conn, None)?;
     let at = match now {
         Some(n) => n,
-        None => match get_s(&config, "history").and_then(|h| get_s(h, "last_event_at")) {
+        None => match config.get("history").and_then(|h| get_s(h, "last_event_at")) {
             Some(anchor) => crate::parse_event_time_str(anchor)?,
             None => crate::now_utc(),
         },
     };
     let mut flags = Vec::new();
-    let mut since: Vec<(&String, &String)> = config
+    let mut since: Vec<(&String, &Json)> = config
         .get("pressing_since")
         .and_then(|p| p.as_object())
         .map(|o| o.iter().collect())
         .unwrap_or_default();
     since.sort_by(|a, b| a.0.cmp(b.0));
     for (need, since_str) in since {
-        let hours = (at - crate::parse_event_time_str(since_str)?).num_seconds().max(0) as f64 / 3600.0;
+        let hours = (at - crate::parse_event_time_str(s(since_str).unwrap_or(""))?).num_seconds().max(0) as f64 / 3600.0;
         if hours >= OPERATOR_FLAG_AFTER_HOURS {
             flags.push(json!({"need": need, "pressing_since": since_str, "hours": (hours * 100.0).round() / 100.0}));
         }
@@ -403,7 +403,7 @@ pub fn character_consistency_violation(request: &Json, text: &str, card: Option<
     let snapshot = &request["tick"]["psychosomatic_snapshot"];
     let body = snapshot.get("autonomic_state").cloned().unwrap_or(Json::Object(Map::new()));
     let affect = snapshot.get("affective_state").cloned().unwrap_or(Json::Object(Map::new()));
-    let lowered = text.to_casefold();
+    let lowered = text.to_lowercase();
     for term in SYSTEM_TERMS {
         if lowered.contains(term) {
             return Ok(Some("off_page_matrix".to_string()));
@@ -412,7 +412,7 @@ pub fn character_consistency_violation(request: &Json, text: &str, card: Option<
     let stress = body.get("stress").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let arousal = body.get("arousal").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let reactive = get_s(&body, "cognitive_regime") == Some("reactive")
-        || b(body.get("autonomic_surge")).unwrap_or(false)
+        || body.get("autonomic_surge").and_then(b).unwrap_or(false)
         || stress >= REACTIVE_STRESS as f64
         || arousal >= REACTIVE_STRESS as f64;
     if reactive {
@@ -423,10 +423,18 @@ pub fn character_consistency_violation(request: &Json, text: &str, card: Option<
         }
     }
     let mut emotions = affect.get("emotions").cloned();
-    if emotions.is_none() || emotions.as_object().map(|o| o.is_empty()).unwrap_or(true) {
-        emotions = Some(json!({ affect.get("primary_emotion").cloned().unwrap_or(Json::Null): affect.get("emotional_intensity").cloned().unwrap_or(json!(0)) }));
+    let emotions_empty = emotions
+        .as_ref()
+        .map(|e| e.as_object().map(|o| o.is_empty()).unwrap_or(true))
+        .unwrap_or(true);
+    if emotions.is_none() || emotions_empty {
+        let mut fallback = Map::new();
+        if let Some(primary) = affect.get("primary_emotion").and_then(|v| v.as_str()) {
+            fallback.insert(primary.to_string(), affect.get("emotional_intensity").cloned().unwrap_or(json!(0)));
+        }
+        emotions = Some(Json::Object(fallback));
     }
-    let emotions_obj = emotions.as_object().cloned().unwrap_or_default();
+    let emotions_obj = emotions.as_ref().and_then(|e| e.as_object()).cloned().unwrap_or_default();
     let dominant = emotions_obj
         .iter()
         .max_by(|a, b| a.1.as_f64().unwrap_or(0.0).partial_cmp(&b.1.as_f64().unwrap_or(0.0)).unwrap_or(std::cmp::Ordering::Equal));
@@ -612,7 +620,7 @@ pub fn recent_events(conn: &Connection, limit: usize, since_timestamp: Option<f6
     }
     sql.push_str(" ORDER BY due DESC, rowid DESC LIMIT ?");
     params_vec.push(Box::new(limit as i64));
-    let rows = conn.prepare(&sql)?;
+    let mut rows = conn.prepare(&sql)?;
     let collected: Vec<(String, f64, String, String, Option<String>, Option<String>, Option<String>)> = rows
         .query_map(rusqlite::params_from_iter(params_vec.iter()), |r| {
             Ok((
@@ -830,13 +838,13 @@ pub fn apply_appraisal(
         out
     };
     let initial = measurements(&before);
-    let final = measurements(&after);
+    let final_meas = measurements(&after);
     let prior_intensity = request.get("physical_intensity").and_then(|v| v.as_f64()).unwrap_or(0.0);
     request.as_object_mut().unwrap().insert(
         "physical_intensity".to_string(),
-        json!(prior_intensity.max(physical_intensity(&Json::Object(final.clone())) as f64)),
+        json!(prior_intensity.max(physical_intensity(&Json::Object(final_meas.clone())) as f64)),
     );
-    request.as_object_mut().unwrap().insert("body_response".to_string(), json!({"before": Json::Object(initial.clone()), "after": Json::Object(final.clone())}));
+    request.as_object_mut().unwrap().insert("body_response".to_string(), json!({"before": Json::Object(initial.clone()), "after": Json::Object(final_meas.clone())}));
     if let Some(experience) = experience {
         if experience.get("benefit").is_some() || experience.get("cost").is_some() {
             let observed = scores(experience)?;
@@ -912,7 +920,7 @@ pub fn apply_appraisal(
             assessment.insert("forecast".to_string(), forecast.clone().unwrap_or(Json::Null));
             assessment.insert("observed".to_string(), observed.clone());
             assessment.insert("before".to_string(), Json::Object(initial.clone()));
-            assessment.insert("after".to_string(), Json::Object(final.clone()));
+            assessment.insert("after".to_string(), Json::Object(final_meas.clone()));
             assessment.insert("evidence".to_string(), observed);
             assessment.insert("next_expectation".to_string(), estimates.get(&topic).cloned().unwrap_or(Json::Null));
             request.as_object_mut().unwrap().insert("assessment".to_string(), Json::Object(assessment));
@@ -941,7 +949,7 @@ pub fn copied_card_field(card: &Json, reply: &str) -> Result<Option<String>> {
         static ref WORD: Regex = Regex::new(r"[^\W_]+").unwrap();
     }
     fn phrases(text: &str) -> HashSet<Vec<String>> {
-        let words: Vec<String> = WORD.find_iter(&text.to_casefold()).map(|m| m.as_str().to_string()).collect();
+        let words: Vec<String> = WORD.find_iter(&text.to_lowercase()).map(|m| m.as_str().to_string()).collect();
         (0..words.len().saturating_sub(7)).map(|i| words[i..i + 8].to_vec()).collect()
     }
     fn descriptions(value: &Json, path: &str, out: &mut Vec<(String, String)>) {

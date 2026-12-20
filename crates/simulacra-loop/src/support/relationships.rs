@@ -169,7 +169,7 @@ pub fn apply_change(
         }
         let changed_safety: Vec<&String> = deltas
             .keys()
-            .filter(|k| SAFETY_ALIASES.iter().any(|(a, _)| a == k.as_str()))
+            .filter(|k| SAFETY_ALIASES.iter().any(|(a, _)| *a == k.as_str()))
             .collect();
         if changed_safety.len() == 1 {
             let changed = changed_safety[0];

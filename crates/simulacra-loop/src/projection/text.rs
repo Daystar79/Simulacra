@@ -49,7 +49,7 @@ pub fn memory_cue_text(event: &Json, conversation: &Json) -> String {
     .cloned()
     .collect::<Vec<_>>()
     .join(" ")
-    .to_casefold()
+    .to_lowercase()
 }
 
 /// Extract a relationship target from event.relationship_target or stimulus.caller_or_target.
@@ -158,7 +158,7 @@ pub fn repeated_action_pattern(events: &[Json], window: usize) -> Json {
     for entry in &events[start..] {
         let decision = entry.get("decision").cloned().unwrap_or(Json::Null).max_null();
         let action = get_s(&decision, "action").unwrap_or("").to_string();
-        let normalized = NONWORD.replace_all(&action.to_casefold(), " ").trim().to_string();
+        let normalized = NONWORD.replace_all(&action.to_lowercase(), " ").trim().to_string();
         if !normalized.is_empty() {
             actions.push((normalized, get_s(&entry["event"].clone().max_null(), "kind").unwrap_or("").to_string()));
         }
@@ -212,10 +212,10 @@ pub fn repeated_reply_pattern(events: &[Json], window: usize) -> Json {
     }
     let opener_key = |text: &str| -> String {
         if let Some(caps) = STAGE.captures(text) {
-            return NONWORD.replace_all(&caps[1].to_casefold(), " ").trim().to_string();
+            return NONWORD.replace_all(&caps[1].to_lowercase(), " ").trim().to_string();
         }
         WORDS
-            .find_iter(&text.to_casefold())
+            .find_iter(&text.to_lowercase())
             .take(4)
             .map(|m| m.as_str().to_string())
             .collect::<Vec<_>>()
@@ -234,12 +234,12 @@ pub fn repeated_reply_pattern(events: &[Json], window: usize) -> Json {
     let (latest_reply, latest_event) = replies.last().unwrap();
     let user_text = message_text(latest_event);
     let user_words: HashSet<String> = WORDS
-        .find_iter(&user_text.to_casefold())
+        .find_iter(&user_text.to_lowercase())
         .map(|m| m.as_str().to_string())
         .filter(|w| w.len() >= 4)
         .collect();
     let reply_head: Vec<String> =
-        WORDS.find_iter(&latest_reply.to_casefold()).take(16).map(|m| m.as_str().to_string()).collect();
+        WORDS.find_iter(&latest_reply.to_lowercase()).take(16).map(|m| m.as_str().to_string()).collect();
     let mut echoing = false;
     if user_words.len() >= 3 && !reply_head.is_empty() {
         let overlap: HashSet<&String> = user_words.iter().filter(|w| reply_head.contains(w)).collect();

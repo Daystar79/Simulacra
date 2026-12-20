@@ -21,7 +21,7 @@ fn key(value: &str) -> String {
     lazy_static! {
         static ref RE: Regex = Regex::new(r"[^a-z0-9]+").unwrap();
     }
-    RE.replace_all(&value.to_casefold(), " ").trim().to_string()
+    RE.replace_all(&value.to_lowercase(), " ").trim().to_string()
 }
 
 lazy_static! {

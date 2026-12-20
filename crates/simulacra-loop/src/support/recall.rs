@@ -28,7 +28,7 @@ lazy_static! {
 /// content_terms: normalized word set without semantic matching.
 pub fn content_terms(text: &str) -> HashSet<String> {
     WORD_RE
-        .find_iter(&text.to_casefold())
+        .find_iter(&text.to_lowercase())
         .map(|m| m.as_str().to_string())
         .filter(|w| !STOPWORDS.contains(w.as_str()))
         .map(|word| {
@@ -191,7 +191,7 @@ pub fn index_entry(db: &Connection, entry: &Json, source: &str, recorded: f64) -
     )?;
     let mut rows = Vec::new();
     for cue in arr(&entry.get("cues").cloned().unwrap_or(Value::Null).or_empty_array()) {
-        let cue = s(cue).unwrap_or("").trim().to_casefold();
+        let cue = s(cue).unwrap_or("").trim().to_lowercase();
         if cue.is_empty() {
             continue;
         }
@@ -394,10 +394,10 @@ pub fn ranked(
         let requested = cues.iter().any(|c| explicit.contains(c));
         let sensed = sensory_cues
             .iter()
-            .any(|sc| cues.iter().any(|c| c == sc && cue_occurs(sc, &summary.to_casefold())));
+            .any(|sc| cues.iter().any(|c| c == sc && cue_occurs(sc, &summary.to_lowercase())));
         let exact = requested
             || sensed
-            || cues.iter().any(|c| cue_occurs(c, &haystack.to_casefold()));
+            || cues.iter().any(|c| cue_occurs(c, &haystack.to_lowercase()));
         if exact || overlap >= 2 {
             matches.push((
                 requested || sensed,
@@ -476,7 +476,7 @@ pub fn use_notebook(db: &Connection, command: &Json, event_id: &str, at: &str) -
         if note.trim().is_empty() || note.len() > 4000 {
             return Err(LoopError::invalid("Notebook entry must contain 1–4000 characters"));
         }
-        db.execute("INSERT INTO notebook VALUES(?,?,?,?)", params![event_id, at, note, note.to_casefold()])?;
+        db.execute("INSERT INTO notebook VALUES(?,?,?,?)", params![event_id, at, note, note.to_lowercase()])?;
         return Ok(None);
     }
     let query = get_s(command, "read")
@@ -488,7 +488,7 @@ pub fn use_notebook(db: &Connection, command: &Json, event_id: &str, at: &str) -
         "SELECT event_id,at,note FROM notebook WHERE instr(searchable,?)>0 ORDER BY at DESC,rowid DESC LIMIT 5",
     )?;
     let entries: Vec<Json> = rows
-        .query_map(params![query.trim().to_casefold()], |r| {
+        .query_map(params![query.trim().to_lowercase()], |r| {
             Ok(json!({
                 "event_id": r.get::<_, String>(0)?,
                 "at": r.get::<_, String>(1)?,

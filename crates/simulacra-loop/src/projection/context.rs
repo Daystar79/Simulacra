@@ -183,10 +183,10 @@ pub fn host_cognitive_regime(body: &Json) -> String {
         return "constrained_deliberative".to_string();
     }
     if band == "open" {
-        return if regime != "reactive" { "deliberative" } else { regime.to_string() };
+        return if regime != "reactive" { "deliberative".to_string() } else { regime.to_string() };
     }
     if regime == "deliberative"
-        && !b(body.get("autonomic_surge")).unwrap_or(false)
+        && !body.get("autonomic_surge").and_then(b).unwrap_or(false)
         && (body.get("stress").and_then(|v| v.as_f64()).unwrap_or(0.0) >= 40.0
             || body.get("arousal").and_then(|v| v.as_f64()).unwrap_or(0.0) >= 40.0)
     {
@@ -450,9 +450,11 @@ pub fn decision_context(request: &Json) -> Json {
     }
     let mut emotions = affect.get("emotions").cloned();
     if emotions.is_none() {
-        emotions = Some(json!({
-            affect.get("primary_emotion").cloned().unwrap_or(Json::Null): affect.get("emotional_intensity").cloned().unwrap_or(Json::Null)
-        }));
+        let mut fallback = serde_json::Map::new();
+        if let Some(primary) = affect.get("primary_emotion").and_then(|v| v.as_str()) {
+            fallback.insert(primary.to_string(), affect.get("emotional_intensity").cloned().unwrap_or(Json::Null));
+        }
+        emotions = Some(Json::Object(fallback));
     }
     let body_keys = [
         "cognitive_regime", "pressure_band", "involuntary_response", "stress", "arousal", "sexual_arousal",
@@ -575,7 +577,7 @@ pub fn decision_context(request: &Json) -> Json {
         if context.get("dream_opportunity").is_some() {
             parts.push("Use dream for any private dream and preserve sleep until an eligible wake.".to_string());
         }
-        if let Some(contacts) = context.pointer("/behavior_context/contacts").and_then(|c| c.as_array()) {
+        if let Some(contacts) = context.get("behavior_context").and_then(|b| b.get("contacts")).and_then(|c| c.as_array()) {
             if contacts.iter().any(|c| get_b(c, "available") == Some(true)) {
                 parts.push("For authorized contact use behavior select with branch=contact, recipient and message. Wait for the actual delivery or response before recording an outcome.".to_string());
             }

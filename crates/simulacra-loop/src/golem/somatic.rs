@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
 lazy_static! {
-    pub static ref ZONE_MAP: Map<String, String> = [
+    pub static ref ZONE_MAP: HashMap<String, String> = [
         ("Z1", "Z1_Cranial_Ocular"),
         ("Z2", "Z2_Vocal_Cervical"),
         ("Z3", "Z3_Thoracic_Respiratory"),
@@ -113,7 +113,7 @@ fn sensory_sample(observation: &Json, path: &str, qualities: &HashSet<&'static s
         if !(1..=48).contains(&trimmed.len()) || !CUE_NAME_RE.is_match(trimmed) {
             return Err(LoopError::invalid(format!("{path}.cues accepts up to three short sensory names")));
         }
-        let normalized = trimmed.to_casefold();
+        let normalized = trimmed.to_lowercase();
         if !cues.contains(&normalized) {
             cues.push(normalized);
         }
@@ -256,7 +256,7 @@ pub fn advance_senses(
 
     // Aroma: a new mouth sample supersedes the previous aroma; ambient smells
     // run on their own trace and are never mixed into a food sample.
-    let (_, odor_decay, _, odor_qualities) = SENSE_PROFILES.iter().find(|(n, ..)| *n == "smell").unwrap();
+    let (_, odor_decay, _, _, odor_qualities) = SENSE_PROFILES.iter().find(|(n, ..)| *n == "smell").unwrap();
     let (aroma_level, aroma_quality, aroma_cues, aroma_origin) = if let Some(taste_obs) = obs_obj.get("taste") {
         let aroma = crate::get(taste_obs, "aroma").cloned().unwrap_or(json!({"intensity": 0}));
         let (level, quality, cues) = sensory_sample(&aroma, "senses.taste.aroma", odor_qualities, &[])?;
@@ -419,7 +419,7 @@ pub fn somatic_map(
     let obs_obj = match observations.as_object() {
         Some(o) => o.clone(),
         None => {
-            if let Some(w) = warnings {
+            if let Some(w) = warnings.as_deref_mut() {
                 w.push("somatic_map ignored: must map body regions to sensations".to_string());
                 Map::new()
             } else {
@@ -430,14 +430,14 @@ pub fn somatic_map(
     for (location, sensations) in &obs_obj {
         let region = strip_side(location);
         if !REGION_ZONE.contains_key(&region) && location != "skin" && location != "whole_body" {
-            if let Some(w) = warnings {
+            if let Some(w) = warnings.as_deref_mut() {
                 w.push(format!("Unknown somatic region ignored: {location}"));
                 continue;
             }
             return Err(LoopError::invalid(format!("Unknown somatic region: {location}")));
         }
         let Some(sens_map) = sensations.as_object() else {
-            if let Some(w) = warnings {
+            if let Some(w) = warnings.as_deref_mut() {
                 w.push(format!("somatic_map.{location} ignored: must map sensation names to intensities"));
                 continue;
             }
@@ -448,7 +448,7 @@ pub fn somatic_map(
                 && !name.trim().is_empty()
                 && matches!(i(value), Some(n) if (0..=100).contains(&n));
             if !valid {
-                if let Some(w) = warnings {
+                if let Some(w) = warnings.as_deref_mut() {
                     w.push(format!(
                         "somatic_map.{location}.{name} ignored: needs a name and integer intensity from 0 to 100"
                     ));
@@ -518,7 +518,7 @@ pub fn body_cues(mapped_body: &Json, recent: &[String], excluded: &[String], obs
         }
     }
     for zone_key in ["Z3", "Z6"] {
-        let zone = ZONE_MAP[zone_key].clone();
+        let zone = ZONE_MAP.get(zone_key).cloned().unwrap_or_default();
         if zones.len() < 2 && !zones.contains(&zone) {
             zones.push(zone);
         }

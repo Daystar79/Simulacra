@@ -44,7 +44,7 @@ fn clip(text: &str, limit: usize) -> String {
 
 fn terms(text: &Json) -> HashSet<String> {
     match s(text) {
-        Some(t) => WORD.find_iter(&t.to_casefold()).map(|m| m.as_str().to_string()).collect(),
+        Some(t) => WORD.find_iter(&t.to_lowercase()).map(|m| m.as_str().to_string()).collect(),
         None => HashSet::new(),
     }
 }
@@ -136,7 +136,7 @@ pub fn record_decision(conn: &Connection, request: &Json, decision: &Json, block
         .and_then(|g| g.as_object())
         .map(|o| o.keys().take(8).cloned().collect())
         .unwrap_or_default();
-    let interlocutor = resolve_relationship_target(&event).unwrap_or_default();
+    let interlocutor = resolve_relationship_target(&event, None).unwrap_or_default();
     let topic = get_s(&event, "topic").unwrap_or("").to_string();
     let at = get_s(request, "at").unwrap_or("").to_string();
     conn.execute(
@@ -215,7 +215,7 @@ pub fn relevant_for_event(conn: &Connection, event: &Json, goals: &Json, at: &st
         .collect::<Vec<_>>()
         .join(" ")
     ));
-    let target = resolve_relationship_target(event).unwrap_or_default();
+    let target = resolve_relationship_target(event, None).unwrap_or_default();
     let mut best: Option<((i64, i64), usize, f64, i64)> = None;
     for (idx, (event_id, row_at, chosen, available_because, consequence, drives, _goals, interlocutor, topic)) in
         collected.iter().enumerate()
@@ -228,7 +228,7 @@ pub fn relevant_for_event(conn: &Connection, event: &Json, goals: &Json, at: &st
         let blob = format!("{chosen} {consequence} {topic} {available_because}");
         let overlap = terms(&json!(blob)).intersection(&hay).count();
         let mut score = (8i64).min(2 * overlap as i64);
-        let same_person = !target.is_empty() && !interlocutor.is_empty() && target.to_casefold() == interlocutor.to_casefold();
+        let same_person = !target.is_empty() && !interlocutor.is_empty() && target.to_lowercase() == interlocutor.to_lowercase();
         if same_person && age <= FADE_SECONDS {
             score += 4;
         }

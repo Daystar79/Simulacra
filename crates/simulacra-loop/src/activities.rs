@@ -81,7 +81,7 @@ pub fn schedule_activity_due(conn: &Connection, activity_id: &str, kind: &str, a
                 event.insert("expectation".to_string(), scores(exp)?);
             }
             if let Some(ctx) = data.get("expectation_context") {
-                expectation_dimensions(&data)?;
+                expectation_dimensions(&data, None)?;
                 event.insert("expectation_context".to_string(), ctx.clone());
             }
         }

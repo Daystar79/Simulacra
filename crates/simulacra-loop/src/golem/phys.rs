@@ -107,9 +107,9 @@ pub fn appraisal_half_lives() -> Map<String, Json> {
 
 pub fn felt_emotion_half_lives() -> Map<String, Json> {
     let mut base = appraisal_half_lives();
-    base.insert("curiosity".to_string(), base["interest"].clone());
-    base.insert("grief".to_string(), base["loss"].clone());
-    let extra: [(&str, f64); 25] = [
+    base.insert("curiosity".to_string(), base.get("interest").cloned().unwrap_or(Json::Null));
+    base.insert("grief".to_string(), base.get("loss").cloned().unwrap_or(Json::Null));
+    let extra: [(&str, f64); 24] = [
         ("embarrassment", SCENE_DAY_SECONDS / 288.0),
         ("shame", SCENE_DAY_SECONDS / 144.0),
         ("humiliation", SCENE_DAY_SECONDS / 96.0),

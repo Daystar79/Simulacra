@@ -68,7 +68,7 @@ pub fn stage_arbitration(t: &mut TickContext) -> Result<()> {
     t.closed_account = t.wound.starts_with("Closed Account");
     if t.bias_state == "DEFENSIVE_ACTIVE" {
         let slug_re = regex::Regex::new(r"[^a-z0-9]+").unwrap();
-        t.wound_slug = slug_re.replace_all(&t.wound.to_casefold(), "_").trim_matches('_').to_string();
+        t.wound_slug = slug_re.replace_all(&t.wound.to_lowercase(), "_").trim_matches('_').to_string();
         t.defensive_drive = if !t.wound_slug.is_empty() {
             format!("defend_{}", t.wound_slug)
         } else {

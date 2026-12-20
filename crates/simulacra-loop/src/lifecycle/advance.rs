@@ -138,7 +138,7 @@ pub fn scheduled_sleep_maintenance(
     let Some(event) = next_queued_event(conn, now)? else {
         return Ok(("idle".to_string(), None, None));
     };
-    if get_s(&event, "id") != get_s(&sleep, "due_event_id").unwrap_or("") {
+    if get_s(&event, "id").unwrap_or("") != get_s(&sleep, "due_event_id").unwrap_or("") {
         return Ok(("waiting_for_host".to_string(), None, None));
     }
     let data = &sleep["data"];
@@ -232,7 +232,7 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
         stimulus.as_object_mut().unwrap().insert("event_label".to_string(), json!(get_s(&event, "id").unwrap_or("")));
         stimulus.as_object_mut().unwrap().insert("event_at".to_string(), json!(at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
     }
-    let tick_result = (|| -> Result<(Json, Json, Option<Json>, Json, Json)> {
+    let tick_result = (|| -> Result<(Json, Json, Json, Option<Json>, Json)> {
         let current_dimensions = expectation_dimensions(&event, None)?;
         let (tick, card, durable, state) = body_tick(config, &stimulus, Some(&event), Some(conn), None, "world_event")?;
         Ok((current_dimensions, tick, card, durable, state))
@@ -262,7 +262,7 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
         obj.remove("current_goals");
     }
     let mut relationship = state.get("relationship_state").cloned();
-    if let Some(rel) = &relationship {
+    if let Some(rel) = relationship.as_mut() {
         if let Some(target) = get_s(rel, "target").map(|t| t.to_string()) {
             let mut rel_dims = rel.get("values").cloned().unwrap_or(Json::Object(Map::new()));
             if let Some(obj) = rel_dims.as_object_mut() {
@@ -278,9 +278,7 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
                         }
                     }
                     if !ctx.is_empty() {
-                        if let Some(rel_mut) = relationship.as_object_mut() {
-                            rel_mut.insert("card_context".to_string(), Json::Object(ctx));
-                        }
+                        rel.as_object_mut().unwrap().insert("card_context".to_string(), Json::Object(ctx));
                     }
                     break;
                 }

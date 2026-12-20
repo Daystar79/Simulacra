@@ -137,12 +137,12 @@ pub fn voice_consistency_violation(request: &Json, text: &str, card: Option<&Jso
         .or_else(|| get(request, "identity_anchor").cloned())
         .unwrap_or(Json::Object(Map::new()));
     let profile = resolve_voice_profile(&effective_card);
-    let lowered = text.to_casefold();
+    let lowered = text.to_lowercase();
     let words: Vec<&str> = lowered.split_whitespace().collect();
     if let Some(phrases) = profile.get("forbidden_phrases").and_then(|p| p.as_array()) {
         for phrase in phrases {
             if let Some(p) = phrase.as_str() {
-                if !p.trim().is_empty() && lowered.contains(&p.to_casefold()) {
+                if !p.trim().is_empty() && lowered.contains(&p.to_lowercase()) {
                     return Some(json!({"code": "banned_phrase", "message": format!("Reply uses banned phrase: {p}")}));
                 }
             }
@@ -151,7 +151,7 @@ pub fn voice_consistency_violation(request: &Json, text: &str, card: Option<&Jso
     if let Some(openers) = profile.get("forbidden_openers").and_then(|p| p.as_array()) {
         for opener in openers {
             if let Some(o) = opener.as_str() {
-                if !o.trim().is_empty() && words.first().map(|w| *w == o.to_casefold()).unwrap_or(false) {
+                if !o.trim().is_empty() && words.first().map(|w| *w == o.to_lowercase()).unwrap_or(false) {
                     return Some(json!({"code": "banned_opener", "message": format!("Reply opens with banned opener: {o}")}));
                 }
             }
@@ -163,7 +163,7 @@ pub fn voice_consistency_violation(request: &Json, text: &str, card: Option<&Jso
     if let Some(banned) = profile.get("banned_registers").and_then(|p| p.as_array()) {
         for term in banned {
             if let Some(t) = term.as_str() {
-                if !t.trim().is_empty() && lowered.contains(&t.to_casefold()) {
+                if !t.trim().is_empty() && lowered.contains(&t.to_lowercase()) {
                     return Some(json!({"code": "register_bleed", "message": format!("Reply bleeds banned register term: {t}")}));
                 }
             }
@@ -195,11 +195,11 @@ pub fn analyze_voice_drift(recent: &[Json], card: &Json) -> Option<Json> {
     let forbidden: Vec<String> = profile
         .get("forbidden_phrases")
         .and_then(|p| p.as_array())
-        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_casefold())).collect())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_lowercase())).collect())
         .unwrap_or_default();
     let mut banned_hits = 0;
     for reply in &replies {
-        let lowered = reply.to_casefold();
+        let lowered = reply.to_lowercase();
         if forbidden.iter().any(|f| lowered.contains(f)) {
             banned_hits += 1;
         }

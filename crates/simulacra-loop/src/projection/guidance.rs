@@ -98,7 +98,7 @@ pub fn expression_guidance(snapshot: &Json, medium: Option<&str>) -> Option<Stri
         cue = "Consider where breath interrupts a phrase or effort shifts the speaker’s usual register.".to_string();
     } else if get_bond("emotional_safety") < 35.0 {
         cue = "Consider preserving distance, looking back to the task, or letting a question go unanswered.".to_string();
-    } else if b(body.get("lingering_arousal")).unwrap_or(false) {
+    } else if body.get("lingering_arousal").and_then(b).unwrap_or(false) {
         cue = "Residual warmth can stay private while attention returns to the current topic or task.".to_string();
     } else if tel("peripheral_perfusion") >= 62.0 && get_bond("intimacy") >= 50.0 {
         cue = "Consider whether the character feels at ease enough to relax their stance or voice.".to_string();
@@ -190,19 +190,19 @@ pub fn expression_guidance(snapshot: &Json, medium: Option<&str>) -> Option<Stri
         }
         _ => {}
     }
-    if b(body.get("orgasm")).unwrap_or(false) {
+    if body.get("orgasm").and_then(b).unwrap_or(false) {
         cue += " A brief involuntary peak may interrupt a movement or breath. Choose what is perceptible here.";
-    } else if b(body.get("orgasm_recovery")).unwrap_or(false) {
+    } else if body.get("orgasm_recovery").and_then(b).unwrap_or(false) {
         cue += " Let the recovery affect pacing only as far as the character and scene warrant.";
     }
-    if b(body.get("lingering_arousal")).unwrap_or(false) {
+    if body.get("lingering_arousal").and_then(b).unwrap_or(false) {
         cue += " Carryover can outlast its original cue or listener. Let the current relationship and purpose guide the reply.";
     }
     let stress = body.get("stress").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let arousal = body.get("arousal").and_then(|v| v.as_f64()).unwrap_or(0.0);
     if get_s(body, "pressure_band") == Some("constrained")
         || (get_s(body, "cognitive_regime") != Some("reactive")
-            && !b(body.get("autonomic_surge")).unwrap_or(false)
+            && !body.get("autonomic_surge").and_then(b).unwrap_or(false)
             && (stress >= 40.0 || arousal >= 40.0)
             && get_s(body, "pressure_band") != Some("open"))
     {

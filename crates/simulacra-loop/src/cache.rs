@@ -103,6 +103,7 @@ pub fn load_cached_character(
             |r| Ok((r.get::<_, Option<Value>>(0)?, r.get::<_, Option<Value>>(1)?)),
         )
         .ok()
+        .map(|(a, b)| (a.unwrap_or(Value::Null), b.unwrap_or(Value::Null)))
     });
     let base_key = character_cache_key(config, card_mtime, log_mtime);
     let key = format!("{base_key}|{}", serde_json::to_string(&durable_stamp)?);
@@ -193,16 +194,14 @@ pub fn build_identity_anchor(card: &Json, state: &Json) -> Json {
             anchor.insert(key.to_string(), v.clone());
         }
     }
-    if let Some(boundaries) = arr(card.get("intimacy_boundaries").unwrap_or(&Json::Null))
+    let boundaries: Vec<String> = arr(card.get("intimacy_boundaries").unwrap_or(&Json::Null))
         .iter()
         .filter_map(|v| s(v))
         .filter(|v| !v.trim().is_empty())
         .map(|v| v.to_string())
-        .collect::<Vec<_>>()
-    {
-        if !boundaries.is_empty() {
-            anchor.insert("intimacy_boundaries".to_string(), json!(boundaries));
-        }
+        .collect();
+    if !boundaries.is_empty() {
+        anchor.insert("intimacy_boundaries".to_string(), json!(boundaries));
     }
     if golem::canon_adult(state) {
         if let Some(v) = card.get("sexual_pleasure_sources") {
@@ -221,7 +220,7 @@ pub fn build_identity_anchor(card: &Json, state: &Json) -> Json {
 pub fn extract_memory_cues(event: &Json, stimulus: &Json, memories: &Json) -> Vec<String> {
     let explicit: Vec<String> = arr(&stimulus.get("memory_cues").cloned().unwrap_or(Json::Null).or_empty())
         .iter()
-        .filter_map(|c| s(c).map(|x| x.trim().to_casefold()))
+        .filter_map(|c| s(c).map(|x| x.trim().to_lowercase()))
         .filter(|c| !c.is_empty())
         .collect();
     let mut seen: std::collections::HashSet<String> = explicit.iter().cloned().collect();
@@ -241,12 +240,12 @@ pub fn extract_memory_cues(event: &Json, stimulus: &Json, memories: &Json) -> Ve
             }
             for cue in arr(entry.get("cues").unwrap_or(&Json::Null)) {
                 let Some(cue_text) = s(cue).map(|c| c.trim().to_string()) else { continue };
-                if cue_text.is_empty() || seen.contains(&cue_text.to_casefold()) {
+                if cue_text.is_empty() || seen.contains(&cue_text.to_lowercase()) {
                     continue;
                 }
-                if cue_occurs(&cue_text.to_casefold(), &haystack) {
+                if cue_occurs(&cue_text.to_lowercase(), &haystack) {
                     matched.push(cue_text.clone());
-                    seen.insert(cue_text.to_casefold());
+                    seen.insert(cue_text.to_lowercase());
                 }
             }
         }
@@ -340,7 +339,7 @@ pub fn setup(conn: &Connection, args: &SetupArgs, now: DateTime<Utc>) -> Result<
     let data: Json = serde_yaml::from_str(&std::fs::read_to_string(&card)?)?;
     if owner.is_some() && slug.is_none() {
         if let Some(characters) = data.get("characters").and_then(|c| c.as_object()) {
-            if characters.is_object() {
+            if !characters.is_empty() {
                 slug = owner.clone();
             }
         }

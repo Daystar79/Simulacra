@@ -22,7 +22,7 @@ lazy_static! {
 
 pub fn topic_key(topic: &Json) -> Result<String> {
     match s(topic) {
-        Some(t) if !t.trim().is_empty() => Ok(t.trim().to_casefold()),
+        Some(t) if !t.trim().is_empty() => Ok(t.trim().to_lowercase()),
         _ => Err(LoopError::invalid("A learning topic must be nonempty text")),
     }
 }
@@ -37,7 +37,7 @@ pub fn relevant_expectations(expectations: &Json, event: &Json, recent: &[Json],
     }
     for candidate in candidates {
         if let Some(c) = candidate {
-            let key = c.trim().to_casefold();
+            let key = c.trim().to_lowercase();
             if !key.is_empty() && !topics.contains(&key) && expectations_obj.contains_key(&key) {
                 topics.push(key);
             }
@@ -47,13 +47,13 @@ pub fn relevant_expectations(expectations: &Json, event: &Json, recent: &[Json],
         }
     }
     if topics.len() < limit {
-        let haystack = [message_text(event), get_s(event, "context").unwrap_or("")]
+        let haystack = [message_text(event), get_s(event, "context").unwrap_or("").to_string()]
             .iter()
             .filter(|t| !t.trim().is_empty())
             .cloned()
             .collect::<Vec<_>>()
             .join(" ")
-            .to_casefold();
+            .to_lowercase();
         if !haystack.is_empty() {
             for key in expectations_obj.keys() {
                 if !topics.contains(key) {
@@ -98,13 +98,13 @@ pub fn relevant_learned_observations(conn: &Connection, event: &Json, limit: usi
     if get(event, "topic").is_some() {
         return learned_observations(conn, &event["topic"], limit as i64);
     }
-    let haystack = [message_text(event), get_s(event, "context").unwrap_or("")]
+    let haystack = [message_text(event), get_s(event, "context").unwrap_or("").to_string()]
         .iter()
         .filter(|t| !t.trim().is_empty())
         .cloned()
         .collect::<Vec<_>>()
         .join(" ")
-        .to_casefold();
+        .to_lowercase();
     if haystack.is_empty() {
         return Ok(vec![]);
     }
@@ -127,7 +127,7 @@ pub fn relevant_learned_observations(conn: &Connection, event: &Json, limit: usi
         }
         let normalized = TOPIC_SPLIT_RE.replace_all(&obs_topic, " ").trim().to_string();
         let topic_words: HashSet<String> = WORDS4_RE
-            .find_iter(&normalized.to_casefold())
+            .find_iter(&normalized.to_lowercase())
             .map(|m| m.as_str().to_string())
             .filter(|w| w.len() >= 4 && !OBSERVATION_STOPWORDS.contains(w.as_str()))
             .collect();
@@ -220,7 +220,7 @@ pub fn expectation_dimensions(event: &Json, experience: Option<&Json>) -> Result
     for dimension in ["relationship", "situation", "context"] {
         match supplied_obj.get(dimension) {
             Some(Value::String(t)) => {
-                let clipped = t.trim().to_casefold();
+                let clipped = t.trim().to_lowercase();
                 let clipped = if clipped.len() > 120 { clipped[..120].to_string() } else { clipped };
                 if !clipped.is_empty() {
                     result.insert(dimension.to_string(), json!(clipped));
@@ -228,7 +228,7 @@ pub fn expectation_dimensions(event: &Json, experience: Option<&Json>) -> Result
             }
             Some(Value::Number(_) | Value::Bool(_)) => {
                 let text = supplied_obj[dimension].to_string();
-                let clipped = text.trim().to_casefold();
+                let clipped = text.trim().to_lowercase();
                 if !clipped.is_empty() {
                     result.insert(dimension.to_string(), json!(clipped));
                 }
@@ -243,7 +243,7 @@ pub fn expectation_dimensions(event: &Json, experience: Option<&Json>) -> Result
                         other => other.to_string(),
                     };
                     let key = if k.len() > 60 { k[..60].to_string() } else { k.clone() };
-                    let val = text.trim().to_casefold();
+                    let val = text.trim().to_lowercase();
                     let val = if val.len() > 120 { val[..120].to_string() } else { val };
                     sub.insert(key, json!(val));
                 }
@@ -277,7 +277,7 @@ pub fn expectation_matches(entry: &Json, dimensions: &Json) -> f64 {
         if let (Some(p), Some(c)) = (prior.as_object(), current.as_object()) {
             let overlap: HashSet<&String> = p.keys().filter(|k| c.contains_key(*k)).collect();
             if !overlap.is_empty() {
-                let matches = overlap.iter().filter(|k| p.get(*k) == c.get(*k)).count();
+                let matches = overlap.iter().filter(|k| p.get(k.as_str()) == c.get(k.as_str())).count();
                 score += weight * matches as f64 / overlap.len() as f64;
             }
         } else if prior == current {
@@ -360,7 +360,7 @@ pub fn recall_stored_memories(
         .unwrap_or_else(|| event.get("stimulus").cloned().unwrap_or(Json::Object(Map::new())));
     let mut explicit_cues: HashSet<String> = arr(&stim.get("memory_cues").cloned().unwrap_or(Value::Null).or_empty_array())
         .iter()
-        .filter_map(|c| s(c).map(|x| x.trim().to_casefold()))
+        .filter_map(|c| s(c).map(|x| x.trim().to_lowercase()))
         .filter(|c| !c.is_empty())
         .collect();
     explicit_cues.extend(sensory_cues.iter().cloned());
@@ -377,7 +377,7 @@ pub fn recall_stored_memories(
 }
 
 pub fn episode_topic(event: &Json) -> String {
-    get_s(event, "topic").map(|t| t.trim().to_casefold()).unwrap_or_default()
+    get_s(event, "topic").map(|t| t.trim().to_lowercase()).unwrap_or_default()
 }
 
 pub fn episode_details(event: &Json, decision: &Json) -> Vec<String> {
@@ -587,7 +587,7 @@ pub fn recall_past_episodes(
                 point = format!("{} {}", point, recall::key_point(outcome, 79));
             }
         }
-        let past_target = resolve_relationship_target(&past_event);
+        let past_target = resolve_relationship_target(&past_event, None);
         let strength = intensity.max(physical);
         let relevance = overlap + 3 * topic_match;
         scored.push((
@@ -672,7 +672,7 @@ pub fn recalculate_expectations(conn: &Connection, config: &mut Json) -> Result<
                 let mut rel_dims = relation.get("values").cloned().unwrap_or(Json::Object(Map::new()));
                 rel_dims.as_object_mut().unwrap().insert(
                     "target".to_string(),
-                    json!(resolve_relationship_target(&active_event).unwrap_or_default()),
+                    json!(resolve_relationship_target(&active_event, None).unwrap_or_default()),
                 );
                 dims_obj.insert("relationship".to_string(), rel_dims);
                 dimensions = Json::Object(dims_obj);

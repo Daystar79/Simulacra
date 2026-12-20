@@ -4,8 +4,8 @@
 
 use super::core::{
     apply_appraisal, copied_card_field, enqueue, record_body_check_stats, record_need_deferrals,
-    record_voice_drift_stats, require_consistent_reply, states_sleep_onset, stabilize_incomplete_stimulus,
-    validated_body_check, BODY_STIMULUS_FIELDS, PRESSING_NEED_BANDS,
+    record_voice_drift_stats, render_presentation, require_consistent_reply, states_sleep_onset,
+    stabilize_incomplete_stimulus, validated_body_check, BODY_STIMULUS_FIELDS, PRESSING_NEED_BANDS,
 };
 use crate::activities::{active_activity, apply_activity_decision};
 use crate::cache::{cached_identity, load_cached_character, runtime_config};
@@ -51,6 +51,19 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
     let event_id = match get_s(decision, "id") {
         Some(id) => id.to_string(),
         None => return Err(LoopError::invalid("Decision requires an event id")),
+    };
+    let rendered_decision;
+    let decision = if let Some(presentation) = decision.get("presentation") {
+        let rendered = render_presentation(presentation)?;
+        if decision.get("reply").is_some() {
+            return Err(LoopError::invalid("Return presentation or legacy reply, not both"));
+        }
+        let mut copy = decision.clone();
+        copy.as_object_mut().unwrap().insert("reply".to_string(), json!(rendered));
+        rendered_decision = copy;
+        &rendered_decision
+    } else {
+        decision
     };
     for key in ["action", "outcome"] {
         if let Some(v) = decision.get(key) {
@@ -233,7 +246,7 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
                 .unwrap_or_default()
                 .into_iter()
                 .filter(|(k, _)| {
-                    !["action", "outcome", "activity", "experience", "appraisal", "goal_events", "motivation_events", "learning", "remember", "dream", "notebook", "reply"]
+                    !["action", "outcome", "activity", "experience", "appraisal", "goal_events", "motivation_events", "learning", "remember", "dream", "notebook", "reply", "presentation"]
                         .contains(&k.as_str())
                 })
                 .collect();
@@ -672,6 +685,13 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         }
     }
     result.as_object_mut().unwrap().insert("body_check_stats".to_string(), record_body_check_stats(conn, &body_check)?);
+    // A pending contact message belongs to the delivery queue alone. Putting
+    // it in the result too would let a host dispatch it twice.
+    if let Some(reply) = &draft_reply {
+        if !matches!(resolution, Some(ref r) if get_s(r, "status") == Some("pending")) {
+            result.as_object_mut().unwrap().insert("reply".to_string(), json!(reply));
+        }
+    }
     if let Some(voice_stats) = record_voice_drift_stats(conn, &request, &decision)? {
         result.as_object_mut().unwrap().insert("voice_drift_stats".to_string(), voice_stats);
     }
@@ -801,5 +821,46 @@ mod tests {
         assert_eq!(out["resolved"], json!(true));
         let status: String = conn.query_row("SELECT status FROM events WHERE id='e3'", [], |r| r.get(0)).unwrap();
         assert_eq!(status, "resolved");
+    }
+
+    #[test]
+    fn resolve_renders_presentation_and_rejects_with_legacy_reply() {
+        let conn = test_conn();
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS character_cache (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)",
+            [],
+        )
+        .unwrap();
+        let card_path = std::env::temp_dir().join(format!("simulacra_test_card_{}.yaml", std::process::id()));
+        std::fs::write(&card_path, "character_id: ava\nname: Ava\nage: 28\n").unwrap();
+        let config = json!({
+            "card": card_path.to_str().unwrap(), "log": Value::Null, "slug": Value::Null,
+            "character_id": "ava", "idle_seconds": 900, "idle_at": 0.0,
+            "history": {"activity": "awake", "last_event_at": "2024-01-01T00:00:00Z"},
+            "relationship_store_version": 1,
+        });
+        conn.execute("UPDATE runtime SET data = ? WHERE id = 1", params![serde_json::to_string(&config).unwrap()]).unwrap();
+        pending_event(&conn, "e4");
+        let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
+        let both = json!({
+            "id": "e4",
+            "character_id": "ava",
+            "presentation": {"says": "Hello."},
+            "reply": "Hello.",
+            "body_check": {"ate": false, "slept": false, "sensation": "none"}
+        });
+        let err = resolve(&conn, &both, &json!({"activity": "awake"}), now).unwrap_err();
+        assert!(err.to_string().contains("not both"));
+
+        let decision = json!({
+            "id": "e4",
+            "character_id": "ava",
+            "presentation": {"does": "looks up", "says": "Hello."},
+            "body_check": {"ate": false, "slept": false, "sensation": "none"}
+        });
+        let out = resolve(&conn, &decision, &json!({"activity": "awake"}), now).unwrap();
+        let _ = std::fs::remove_file(&card_path);
+        assert_eq!(out["resolved"], json!(true));
+        assert_eq!(out["reply"], json!("*looks up*\n\nHello."));
     }
 }

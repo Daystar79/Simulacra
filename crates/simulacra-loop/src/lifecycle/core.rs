@@ -53,6 +53,7 @@ lazy_static! {
     ];
     pub static ref SLEEP_ONSET: Regex =
         Regex::new(r"(?i)(?:I |she |he |they )?(?:falls? asleep|drifts? off(?: to sleep)?|go(?:es)? to sleep)[.!]?").unwrap();
+    static ref BLANK_LINE_RUN: Regex = Regex::new(r"\n{3,}").unwrap();
 }
 
 pub const OPPOSING_EMOTIONS: [(&str, &str); 3] = [("joy", "sadness"), ("joy", "alarm"), ("joy", "fear")];
@@ -80,6 +81,57 @@ pub const PRESSING_NEED_CUES: [(&str, &str, &str); 3] = [
 
 /// A need pressing longer than this raises a host-side operator flag.
 pub const OPERATOR_FLAG_AFTER_HOURS: f64 = 6.0;
+
+/// Render structured character choices into the canonical live reply layout.
+pub fn render_presentation(presentation: &Json) -> Result<String> {
+    let obj = presentation
+        .as_object()
+        .ok_or_else(|| LoopError::invalid("presentation must be an object with optional does, feels, and says text"))?;
+    if obj.keys().any(|k| !matches!(k.as_str(), "does" | "feels" | "says")) {
+        return Err(LoopError::invalid("presentation accepts only does, feels, and says"));
+    }
+    let mut lines: Vec<String> = Vec::new();
+    for key in ["does", "feels"] {
+        let raw = match obj.get(key) {
+            None => "",
+            Some(v) => v
+                .as_str()
+                .ok_or_else(|| LoopError::invalid(format!("presentation.{key} must be text")))?,
+        };
+        let value = raw.trim().trim_matches(|c: char| c == '*' || c == '_' || c == ' ');
+        if !value.is_empty() {
+            if value.contains('\n') || value.contains('\r') {
+                return Err(LoopError::invalid(format!(
+                    "presentation.{key} must be one line; the runtime owns line breaks"
+                )));
+            }
+            lines.push(format!("*{value}*"));
+        }
+    }
+    let raw_says = match obj.get("says") {
+        None => "",
+        Some(v) => v
+            .as_str()
+            .ok_or_else(|| LoopError::invalid("presentation.says must be text"))?,
+    };
+    // Speech keeps its paragraph breaks; the runtime only normalizes the
+    // spacing around them (CRLF, stray trailing spaces, runs of blank lines).
+    let normalized = raw_says
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .split('\n')
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let says = BLANK_LINE_RUN.replace_all(&normalized, "\n\n").trim().to_string();
+    if !says.is_empty() {
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.push(says);
+    }
+    Ok(lines.join("\n"))
+}
 
 /// Classify maintenance needs into pressure bands without ordering any action.
 pub fn pressing_needs(body: &Json) -> Vec<Json> {
@@ -1082,5 +1134,43 @@ mod tests {
         let hit = copied_card_field(&card, "He says she speaks in a low quiet voice always today").unwrap();
         assert_eq!(hit, Some("voice.baseline".to_string()));
         assert!(copied_card_field(&card, "totally different words here").unwrap().is_none());
+    }
+
+    #[test]
+    fn render_presentation_formats_and_validates() {
+        let rendered = render_presentation(&json!({
+            "does": "*Sets down the mug.*",
+            "feels": "_steady breathing_",
+            "says": "You made it."
+        }))
+        .unwrap();
+        assert_eq!(rendered, "*Sets down the mug.*\n*steady breathing*\n\nYou made it.");
+
+        assert_eq!(render_presentation(&json!({"says": "Hi."})).unwrap(), "Hi.");
+        assert_eq!(render_presentation(&json!({"does": "nods"})).unwrap(), "*nods*");
+        assert_eq!(render_presentation(&json!({})).unwrap(), "");
+        assert!(render_presentation(&json!("nope")).is_err());
+        assert!(render_presentation(&json!({"extra": "x"})).is_err());
+        assert!(render_presentation(&json!({"does": "line1\nline2"})).is_err());
+        assert!(render_presentation(&json!({"feels": 123})).is_err());
+
+        let paragraphs = render_presentation(&json!({
+            "does": "She sets her mug down.",
+            "feels": "Her eyes stay on him.",
+            "says": "First thought.\n\nSecond thought, after a breath.\n\nThird."
+        }))
+        .unwrap();
+        assert_eq!(
+            paragraphs,
+            "*She sets her mug down.*\n*Her eyes stay on him.*\n\nFirst thought.\n\nSecond thought, after a breath.\n\nThird."
+        );
+        assert_eq!(
+            render_presentation(&json!({"says": "  One.  \r\n\r\n\r\n\r\nTwo.\n"})).unwrap(),
+            "One.\n\nTwo."
+        );
+        assert_eq!(
+            render_presentation(&json!({"does": "She shakes her head."})).unwrap(),
+            "*She shakes her head.*"
+        );
     }
 }

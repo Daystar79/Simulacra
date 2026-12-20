@@ -642,10 +642,15 @@ fn wake_with_connection(conn: &Connection, db: &Path, decide: &mut dyn FnMut(&Js
             db::flush_memory_log(conn)?;
         }
         if result.get("resolved").and_then(|r| r.as_bool()).unwrap_or(false)
-            && decision.get("reply").is_some()
+            && (decision.get("reply").is_some() || decision.get("presentation").is_some())
             && !matches!(get_str(&result, "behavior_status"), Some("blocked") | Some("unavailable"))
         {
-            result.as_object_mut().unwrap().insert("reply".to_string(), decision["reply"].clone());
+            let reply = result
+                .get("reply")
+                .cloned()
+                .or_else(|| decision.get("reply").cloned())
+                .unwrap_or_else(|| json!(""));
+            result.as_object_mut().unwrap().insert("reply".to_string(), reply);
         }
         handled.push(merge_tag_json(&tag, result));
     }

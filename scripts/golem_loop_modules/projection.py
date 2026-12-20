@@ -538,7 +538,9 @@ def pending_request(connection):
             " Use scene_time and the dated evidence to judge whether priorities have changed since earlier events; "
             "trust its elapsed/subjective_elapsed readings over your own duration arithmetic. "
             "Use goal_events for goal choices and progress. Use motivation_events when experience changes a "
-            "motivation's strength, reason, or status. Base changes on what the character experienced."
+            "motivation's strength, reason, or status: each entry maps a motivation ID to an object with a "
+            "required non-empty \"evidence\" string plus at least one change field — \"reason\" (non-empty text), "
+            "\"strength\" (integer 0..100), or \"status\" — and no other keys. Base changes on what the character experienced."
         )
     if request["event"]["kind"] == "plan":
         follow_up = []

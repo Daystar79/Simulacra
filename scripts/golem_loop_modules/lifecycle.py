@@ -733,7 +733,15 @@ def resolve(connection, decision, history, now):
             raw_list = raw_rem
         else:
             raise ValueError("Decision remember must be a memory object or list of memory objects")
+        remember_valid = {"id", "kind", "summary", "reason", "cues", "at",
+                          "emotional_intensity", "physical_intensity", "remember_by_choice"}
+        remember_aliases = {"text": "summary", "content": "summary", "note": "summary",
+                            "memory": "summary", "cue": "cues", "tag": "cues", "tags": "cues",
+                            "keywords": "cues", "type": "kind", "memory_id": "id", "why": "reason"}
         for idx, item in enumerate(raw_list):
+            # Tolerant structural repair (mirrors the Rust host): aliases mapped,
+            # unknown keys dropped; semantics validated strictly below.
+            item = goal_evolution._repair_event_entry(item, remember_valid, remember_aliases)
             mem_id = item.get("id") or (f"mem:{event_id}" if len(raw_list) == 1 else f"mem:{event_id}:{idx + 1}")
             kind = (item.get("kind") or "detailed").strip() if isinstance(item.get("kind", "detailed"), str) else ""
             summary = item.get("summary")
@@ -879,7 +887,22 @@ def resolve(connection, decision, history, now):
             deferrals = deferral
         else:
             deferrals = []
+        need_aliases = {"sleep": "sleep_debt", "sleepy": "sleep_debt", "tired": "fatigue",
+                        "exhausted": "fatigue", "weary": "fatigue", "hungry": "hunger",
+                        "starving": "hunger"}
         for item in deferrals:
+            # Tolerant structural repair (mirrors the Rust host): a supplied
+            # need-name alias maps onto the contract name; reason aliases map
+            # onto reason; unknown keys drop. Semantics stay strict below.
+            if isinstance(item.get("need"), str):
+                low = item["need"].strip().lower()
+                if low not in PRESSING_NEED_BANDS and low in need_aliases:
+                    item["need"] = need_aliases[low]
+            for alias in ("why", "note", "notes", "comment", "comments"):
+                if alias in item and "reason" not in item:
+                    item["reason"] = item.pop(alias)
+                else:
+                    item.pop(alias, None)
             if (not isinstance(item.get("need"), str) or item["need"].strip() not in PRESSING_NEED_BANDS
                     or not isinstance(item.get("reason"), str) or not item["reason"].strip()):
                 raise ValueError("A need deferral requires a pressing need and a nonempty reason")

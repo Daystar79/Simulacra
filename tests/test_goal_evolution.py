@@ -263,6 +263,21 @@ class TestGoalEvolution(unittest.TestCase):
         anonymous = turn("anonymous", 122, "incoming")
         self.assertNotIn("previous_contact", anonymous["scene_time"])
 
+    def test_remember_entry_repaired_through_real_wake(self):
+        # Alias keys and unknown keys in a remember entry are repaired by the
+        # loop; the memory lands with canonical fields.
+        self.turn("mem1", remember=[{"memory_id": "m1", "type": "footnote",
+                                     "text": "Met a stranger at the market.", "tags": ["market"],
+                                     "junk": True}])
+        with loop.transaction(self.db) as connection:
+            row = connection.execute(
+                "SELECT summary FROM recall_cards WHERE id='m1'").fetchone()
+            self.assertIsNotNone(row, "memory was stored")
+            self.assertEqual(row["summary"], "Met a stranger at the market.")
+            cues = connection.execute(
+                "SELECT cue FROM memory_cues WHERE memory_id='m1'").fetchall()
+            self.assertIn("market", [c["cue"] for c in cues])
+
     def test_invalid_goal_rolls_back_and_replayed_decision_counts_once(self):
         with self.assertRaisesRegex(ValueError, "objective"):
             self.turn("try", {
@@ -275,3 +290,72 @@ class TestGoalEvolution(unittest.TestCase):
             config = loop.runtime_config(connection)
             self.assertEqual(config["goal_evidence"]["perform"]["choices"], {"pursued": 1})
             self.assertFalse(loop.resolve(connection, decision, config["history"], None)["resolved"])
+
+
+class TestEventEntryRepair(unittest.TestCase):
+    """Tolerant structural repair of goal_events/motivation_events entries,
+    mirroring the Rust host's repair mode: aliases mapped, unknown keys
+    dropped, strength coerced; semantics still validated strictly afterwards."""
+
+    def _request(self):
+        return {"at": "2026-12-20T10:00:00+00:00", "event": {"id": "e1"},
+                "motivations": {"belonging": {"strength": 50}},
+                "current_goals": {"perform": {"objective": "Play in public"}}}
+
+    def test_motivation_entry_repaired_from_aliases_and_dropped_keys(self):
+        from scripts import goal_evolution
+        config = {}
+        goal_evolution.record_motivation_events(config, self._request(), {
+            "belonging": {"evidence": "she texted first", "why": "it mattered", "level": 72.5, "junk": True},
+        })
+        change = config["motivation_changes"]["belonging"]
+        self.assertEqual(change["reason"], "it mattered")
+        self.assertEqual(change["strength"], 72)  # float coerced half-even, clamped 0..100
+        self.assertNotIn("junk", change)
+        self.assertEqual(config["motivation_evidence"]["belonging"]["evidence"], "she texted first")
+
+    def test_motivation_entry_missing_meaning_still_raises(self):
+        from scripts import goal_evolution
+        with self.assertRaisesRegex(ValueError, "evidence"):
+            goal_evolution.record_motivation_events(config := {}, self._request(),
+                                                   {"belonging": {"whatever": "x"}})
+
+    def test_goal_entry_repaired_and_new_goal_still_needs_objective(self):
+        from scripts import goal_evolution
+        config = {}
+        goal_evolution.record_goal_events(config, self._request(), {
+            "perform": {"note": "venue booked", "target": "Play in public at the café", "mystery": 1},
+        })
+        change = config["goal_changes"]["perform"]
+        self.assertEqual(change["objective"], "Play in public at the café")
+        self.assertNotIn("mystery", change)
+        with self.assertRaisesRegex(ValueError, "objective"):
+            goal_evolution.record_goal_events({}, self._request(), {
+                "brand_new": {"evidence": "felt like it", "status": "active"},
+            })
+
+
+class TestRememberEntryRepair(unittest.TestCase):
+    """remember entries get the same tolerant structural repair as goal and
+    motivation events (mirrors the Rust host): aliases mapped, unknown keys
+    dropped, missing meaning still a specific error."""
+
+    def _resolve_remember(self, remember):
+        from scripts.golem_loop_modules import lifecycle
+        import inspect
+        # drive just the remember validation block via resolve on a minimal
+        # staged request is heavy; call the repair helper directly and then the
+        # resolve path through a real wake below in the integration test.
+        from scripts import goal_evolution
+        valid = {"id", "kind", "summary", "reason", "cues", "at",
+                 "emotional_intensity", "physical_intensity", "remember_by_choice"}
+        aliases = {"text": "summary", "content": "summary", "note": "summary",
+                   "memory": "summary", "cue": "cues", "tag": "cues", "tags": "cues",
+                   "keywords": "cues", "type": "kind", "memory_id": "id", "why": "reason"}
+        return goal_evolution._repair_event_entry(remember, valid, aliases)
+
+    def test_remember_aliases_and_dropped_keys(self):
+        repaired = self._resolve_remember({"memory_id": "m1", "type": "footnote",
+                                             "text": "met a stranger", "tags": ["market"], "extra": 1})
+        self.assertEqual(repaired, {"id": "m1", "kind": "footnote", "summary": "met a stranger",
+                                    "cues": ["market"]})

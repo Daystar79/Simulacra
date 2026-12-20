@@ -18,6 +18,8 @@ You made it.
 
 Hosts preserve the accepted reply's line breaks. The runtime also accepts a legacy single opening beat on the same line as speech.
 
+Live hosts should ask the model for separate `presentation.does`, `presentation.feels`, and `presentation.says` text fields. The deterministic runtime renders the first two as marked opening lines and places `says` after them. Models should not be asked to assemble or format the final reply. Private internal feelings stay in structured decision data and are not automatically rendered.
+
 ---
 
 ## 1. Document Structure & Metadata

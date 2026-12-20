@@ -715,8 +715,8 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
                                        (elapsed_ms, event_id))
             if result.get("remembered"):
                 flush_memory_log(connection)
-            if result["resolved"] and "reply" in decision and result.get("behavior_status") not in ("blocked", "unavailable"):
-                result["reply"] = decision["reply"]
+            if result["resolved"] and ("reply" in decision or "presentation" in decision) and result.get("behavior_status") not in ("blocked", "unavailable"):
+                result["reply"] = result.get("reply", decision.get("reply", ""))
             handled.append({**tag, **result})
     return {"events": handled}
 

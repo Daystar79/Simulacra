@@ -42,12 +42,14 @@ BODY_FEEDBACK_GUIDANCE = (
     "Resolve rejects a decision without it."
 )
 VOICE_DISCIPLINE_GUIDANCE = (
-    "Translate Golem body and telemetry fields into lived plain speech; never echo field names, clinical "
-    "psychology labels, or systems/corporate jargon in spoken dialogue. Give observable action, visible emotion, "
-    "and any bodily tell separate *marked lines* before dialogue. Include only relevant lines. "
+    "Return character presentation as separate choices in presentation: does (observable action, optional), "
+    "feels (visible emotion or bodily tell, optional), and says (spoken words, optional). Do not format or "
+    "combine these into reply text; deterministic runtime code renders them. Keep private feelings in the "
+    "structured decision rather than presentation. Translate Golem body and telemetry fields into lived plain "
+    "speech; never echo field names, clinical psychology labels, or systems/corporate jargon in spoken dialogue. "
     "Obey voice_contract and voice_guidance "
     "(active verbal mode, target shift, register, forbidden openers/phrases, contractions, and reactive brevity). "
-    "Resolve rejects replies with off-page/Golem terminology, banned dialogue markers, markdown/bracketed tells, "
+    "Resolve rejects rendered replies with off-page/Golem terminology, banned dialogue markers, markdown/bracketed tells, "
     "card-banned openers/phrases, or technical/clinical dialect bleed."
 )
 TUCK_IN = re.compile(

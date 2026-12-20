@@ -126,6 +126,35 @@ PRESSING_NEED_CUES = {
 OPERATOR_FLAG_AFTER_HOURS = 6.0
 
 
+def render_presentation(presentation):
+    """Render structured character choices into the canonical live reply layout."""
+    if not isinstance(presentation, dict):
+        raise ValueError("presentation must be an object with optional does, feels, and says text")
+    if set(presentation) - {"does", "feels", "says"}:
+        raise ValueError("presentation accepts only does, feels, and says")
+    lines = []
+    for key in ("does", "feels"):
+        value = presentation.get(key, "")
+        if not isinstance(value, str):
+            raise ValueError(f"presentation.{key} must be text")
+        value = value.strip().strip("*_ ")
+        if value:
+            if "\n" in value or "\r" in value:
+                raise ValueError(f"presentation.{key} must be one line; the runtime owns line breaks")
+            lines.append(f"*{value}*")
+    says = presentation.get("says", "")
+    if not isinstance(says, str):
+        raise ValueError("presentation.says must be text")
+    says = says.strip()
+    if says:
+        if "\n" in says or "\r" in says:
+            raise ValueError("presentation.says must be one line; the runtime owns line breaks")
+        if lines:
+            lines.append("")
+        lines.append(says)
+    return "\n".join(lines)
+
+
 def pressing_needs(body):
     """Classify maintenance needs into pressure bands without ordering any action."""
     needs = []
@@ -668,6 +697,11 @@ def resolve(connection, decision, history, now):
     event_id = decision.get("id")
     if not isinstance(event_id, str):
         raise ValueError("Decision requires an event id")
+    if "presentation" in decision:
+        rendered = render_presentation(decision["presentation"])
+        if "reply" in decision:
+            raise ValueError("Return presentation or legacy reply, not both")
+        decision = {**decision, "reply": rendered}
     if any(not isinstance(decision.get(key, ""), str) for key in ("action", "outcome")):
         raise ValueError("Decision action and outcome must be text")
     if "reply" in decision and not isinstance(decision["reply"], str):
@@ -759,6 +793,7 @@ def resolve(connection, decision, history, now):
         decision = {key: value for key, value in decision.items() if key not in (
             "action", "outcome", "activity", "experience", "appraisal", "goal_events", "motivation_events",
             "learning", "remember", "dream", "notebook", "reply",
+            "presentation",
         )}
         decision["body_check"] = {"ate": False, "slept": False, "sensation": "none"}
         raw_experience = {}
@@ -991,6 +1026,8 @@ def resolve(connection, decision, history, now):
         if new_entries:
             result["remembered"] = [entry["id"] for entry in new_entries]
     result["body_check_stats"] = record_body_check_stats(connection, body_check)
+    if draft_reply is not None:
+        result["reply"] = draft_reply
     voice_stats = record_voice_drift_stats(connection, request, decision)
     if voice_stats is not None:
         result["voice_drift_stats"] = voice_stats

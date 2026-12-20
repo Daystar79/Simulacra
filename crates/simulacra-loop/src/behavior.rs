@@ -1,8 +1,8 @@
 //! Character-owned choices and host-owned execution for autonomous turns
 //! (port of `golem_loop_modules/behavior.py`).
 
-use crate::support::recall::content_terms;
-use crate::support::relationships;
+use simulacra_memory::recall::content_terms;
+use simulacra_goals::relationship_memory as relationships;
 use crate::{b, get_b, get_s, i, s, Json, LoopError, Result};
 use chrono::{DateTime, Timelike, Utc};
 use lazy_static::lazy_static;
@@ -46,7 +46,7 @@ pub fn identifier(value: &Json, label: &str) -> Result<String> {
 
 pub fn short_text(value: &Json, label: &str, limit: usize) -> Result<String> {
     match s(value) {
-        Some(v) if !v.trim().is_empty() && v.len() <= limit => Ok(v.to_string()),
+        Some(v) if !v.trim().is_empty() && crate::char_len(v) <= limit => Ok(v.to_string()),
         _ => Err(LoopError::invalid(format!("{label} requires nonempty text up to {limit} characters"))),
     }
 }

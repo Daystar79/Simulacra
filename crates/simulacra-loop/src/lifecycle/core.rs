@@ -4,11 +4,11 @@
 use crate::behavior;
 use crate::cache::{cached_identity, extract_memory_cues, load_cached_character, runtime_config};
 use crate::projection::resolve_relationship_target;
-use crate::support::learning::{expectation_dimensions, next_expectation, contextual_forecast, record_contextual_expectation, scores, topic_key};
-use crate::support::recall::physical_intensity;
-use crate::support::relationships;
-use crate::support::voice;
-use crate::support::memory;
+use simulacra_memory::learning::{expectation_dimensions, next_expectation, contextual_forecast, record_contextual_expectation, scores};
+use crate::topic_key;
+use simulacra_memory::recall::physical_intensity;
+use simulacra_goals::relationship_memory as relationships;
+use simulacra_memory::golem_memory as memory;
 use crate::golem;
 use crate::{arr, b, get_s, i, s, Json, LoopError, Result};
 use chrono::{DateTime, Utc};
@@ -507,9 +507,9 @@ pub fn character_consistency_violation(request: &Json, text: &str, card: Option<
         }
     }
     let effective_card = card.cloned().or_else(|| request.get("identity_anchor").cloned());
-    let voice_issue = voice::voice_consistency_violation(request, text, effective_card.as_ref());
+    let voice_issue = simulacra_voice::voice_consistency_violation(request, text, effective_card.as_ref());
     if let Some(issue) = voice_issue {
-        return Ok(Some(get_s(&issue, "code").unwrap_or("voice").to_string()));
+        return Ok(Some(issue.code));
     }
     Ok(None)
 }
@@ -533,10 +533,10 @@ pub fn require_consistent_reply(tick: &Json, reply: &str, request: Option<&Json>
         ));
     }
     let effective_card = card.cloned().or_else(|| ctx.get("identity_anchor").cloned());
-    let voice_issue = voice::voice_consistency_violation(&ctx, reply, effective_card.as_ref());
+    let voice_issue = simulacra_voice::voice_consistency_violation(&ctx, reply, effective_card.as_ref());
     if let Some(issue) = &voice_issue {
-        if get_s(issue, "code") == Some(violation.as_str()) {
-            return Err(LoopError::invalid(format!("{} ({violation})", get_s(issue, "message").unwrap_or(""))));
+        if issue.code == violation {
+            return Err(LoopError::invalid(format!("{} ({violation})", issue.message)));
         }
     }
     if violation == "off_page_matrix" {
@@ -896,7 +896,7 @@ pub fn apply_appraisal(
     request.as_object_mut().unwrap().insert("body_response".to_string(), json!({"before": Json::Object(initial.clone()), "after": Json::Object(final_meas.clone())}));
     if let Some(experience) = experience {
         if experience.get("benefit").is_some() || experience.get("cost").is_some() {
-            let observed = scores(experience)?;
+            let observed = Value::Object(scores(experience)?);
             let topic = topic_key(&experience.get("topic").cloned().or_else(|| event.get("topic").cloned()).unwrap_or(Json::Null))?;
             if event.get("topic").is_some() && topic != topic_key(&event["topic"])? {
                 return Err(LoopError::invalid("Experience must refer to the event topic"));
@@ -911,7 +911,7 @@ pub fn apply_appraisal(
             }
             let forecast = event.get("expectation").cloned()
                 .or_else(|| request.pointer("/situational_expectations").and_then(|s| s.get(&topic)).cloned())
-                .or_else(|| contextual_forecast(&config, &topic, &dimensions, Some(get_s(request, "at").unwrap_or(""))));
+                .or_else(|| contextual_forecast(&config, &topic, &dimensions));
             let prior = config.get("expectations").and_then(|e| e.get(&topic)).cloned().or_else(|| forecast.clone());
             let next = next_expectation(prior.as_ref(), &observed);
             let contextual = record_contextual_expectation(&mut config, &topic, &dimensions, &observed, get_s(request, "at").unwrap_or(""));
@@ -979,7 +979,7 @@ pub fn apply_appraisal(
         relationships::apply_change(
             conn,
             change,
-            get_s(request, "at").unwrap_or(""),
+            Some(get_s(request, "at").unwrap_or("")),
             &durable.and_then(|d| d.get("relational_baselines").cloned()).unwrap_or(Json::Object(Map::new())),
             rel_target.as_deref(),
         )?;

@@ -28,4 +28,4 @@ pub use somatic::{
 
 // Re-export time and memory helpers the loop uses via the `golem` facade in Python.
 pub use crate::{human_duration, parse_event_time, parse_event_time_str, sleep_stage, subjective_time_scale};
-pub use crate::support::memory::{add_memory, conversation_intent, cue_keys, recall_memories};
+pub use simulacra_memory::golem_memory::{add_memory, conversation_intent, cue_keys, recall_memories};

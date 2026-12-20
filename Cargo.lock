@@ -1300,6 +1300,7 @@ dependencies = [
  "clap",
  "icarus-host",
  "mfp",
+ "rusqlite",
  "serde",
  "serde_json",
  "simulacra-core",

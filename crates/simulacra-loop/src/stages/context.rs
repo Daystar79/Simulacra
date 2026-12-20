@@ -419,7 +419,7 @@ impl TickContext {
     }
 
     /// advance_hormone: integrate the interval before recording the new target.
-    pub fn hormone(&mut self, name: &str, target: f64, decay_key: &str, rise_key: Option<&str>) -> f64 {
+    pub fn hormone(&mut self, name: &str, target: f64, decay_key: &str, rise_key: Option<&str>) -> crate::Result<f64> {
         crate::golem::phys::advance_hormone(
             &self.history,
             &self.clock_state,

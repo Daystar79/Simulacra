@@ -9,9 +9,9 @@ use crate::db::{
 use crate::host_notes;
 use crate::lifecycle::{advance, enqueue, operator_flags, recent_events, resolve};
 use crate::projection::{decision_context, pending_request, prompt_cache_split};
-use crate::support::learning::{ensure_episode_index, learned_observations, recalculate_expectations, RECENT_LIMIT};
-use crate::support::memory::add_memory;
-use crate::support::recall::{self, RECENT_MEMORY_DAYS};
+use simulacra_memory::learning::{ensure_episode_index, learned_observations, recalculate_expectations, RECENT_LIMIT};
+use simulacra_memory::golem_memory::add_memory;
+use simulacra_memory::recall::{self, RECENT_MEMORY_DAYS};
 use crate::{behavior, reading, Json, LoopError, Result};
 use chrono::Utc;
 use rusqlite::{params, OptionalExtension};
@@ -63,7 +63,7 @@ impl Default for CliArgs {
             log: None,
             import_history: None,
             history_at: None,
-            idle_seconds: 900,
+            idle_seconds: 300,
             event: None,
             decision: None,
             settings: None,
@@ -186,7 +186,7 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
                 return Ok(merge_tag_json(&tag_json, json!({"notes": notes})));
             }
             "run" => return advance(conn, &mut config, now, true, true),
-            "recalculate-expectations" => return recalculate_expectations(conn, &mut config),
+            "recalculate-expectations" => return Ok(recalculate_expectations(conn, &mut config)?),
             "compact-history" => return compact_event_requests(conn, args.apply),
             "migrate" => {
                 let seeded = behavior::ensure_default(&mut config, now)?;
@@ -212,7 +212,7 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
             }
             "compress-memories" => {
                 let out = recall::compress_old_memories(conn, Some(&now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)), RECENT_MEMORY_DAYS)?;
-                return Ok(merge_tag_json(&tag_json, out));
+                return Ok(merge_tag_json(&tag_json, serde_json::to_value(out)?));
             }
             "enqueue" | "prepare" => {
                 if let Some(event_path) = &args.event {
@@ -282,7 +282,7 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
             "timeline" => return Ok(json!(recent_events(conn, args.limit.max(1) as usize, None)?)),
             "learned" => {
                 let topic = args.topic.clone().ok_or_else(|| LoopError::invalid("learned requires a topic"))?;
-                return Ok(json!(learned_observations(conn, &json!(topic), args.limit)?));
+                return Ok(json!(learned_observations(conn, &topic, args.limit)?));
             }
             "remember" => {
                 let memory = read_object_arg(args.memory.as_ref().ok_or_else(|| LoopError::invalid("remember requires a memory file"))?)?;
@@ -337,6 +337,36 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
         }))
     })
 }
+
+/// Every command `execute` dispatches. Unknown commands must fail loudly
+/// rather than fall through to the status payload.
+const KNOWN_COMMANDS: &[&str] = &[
+    "init",
+    "run",
+    "prepare",
+    "resolve",
+    "pending",
+    "status",
+    "wake-status",
+    "maintenance",
+    "configure-behavior",
+    "configure-reading",
+    "reading",
+    "behavior-claim",
+    "behavior-result",
+    "behavior-deliveries",
+    "behavior-metrics",
+    "bind-context",
+    "context-notes",
+    "enqueue",
+    "timeline",
+    "learned",
+    "remember",
+    "migrate",
+    "compact-history",
+    "compress-memories",
+    "recalculate-expectations",
+];
 
 // ---------------------------------------------------------------------------
 // CLI main (hand-rolled argv parsing; no clap dependency).
@@ -403,6 +433,13 @@ fn run_cli(argv: &[String]) -> std::result::Result<i32, String> {
         return Err("a command is required (init, run, prepare, wake-status, maintenance, status, ...)".to_string());
     }
     args.command = positional.remove(0);
+    if !KNOWN_COMMANDS.contains(&args.command.as_str()) {
+        return Err(format!(
+            "unknown command: '{}' (known commands: {})",
+            args.command,
+            KNOWN_COMMANDS.join(", ")
+        ));
+    }
     match args.command.as_str() {
         "bind-context" => args.context_guid = positional.first().cloned(),
         "context-notes" => {

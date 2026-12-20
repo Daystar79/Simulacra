@@ -56,7 +56,7 @@ pub fn stage_autonomic(t: &mut TickContext) -> Result<()> {
         adrenaline_target,
         "adrenaline_decay_half_life_minutes",
         Some("adrenaline_rise_half_life_minutes"),
-    );
+    )?;
     if !t.clock_state.is_empty() {
         let resting = phys::hormone_resting_levels()["adrenaline"].as_f64().unwrap_or(8.0);
         let previous_target = t
@@ -85,7 +85,7 @@ pub fn stage_autonomic(t: &mut TickContext) -> Result<()> {
         phys::clamp_i(15.0 + 0.7 * comfort + 0.2 * (t.interest - 40.0).max(0.0)) as f64,
         "oxytocin_half_life_minutes",
         None,
-    );
+    )?;
     if get(&touch, "new_contact").and_then(|v| v.as_bool()).unwrap_or(false) {
         let pulse = 0.5 * (t.touch_comfort - t.social_comfort).max(0.0);
         t.oxytocin = (t.oxytocin + pulse).min(100.0);
@@ -97,13 +97,13 @@ pub fn stage_autonomic(t: &mut TickContext) -> Result<()> {
         ) as f64,
         "serotonin_half_life_minutes",
         None,
-    );
+    )?;
     t.vasopressin = t.hormone(
         "vasopressin",
         phys::clamp_i(0.45 * t.threat + 0.3 * t.latent_hit_bonus as f64) as f64,
         "vasopressin_half_life_minutes",
         None,
-    );
+    )?;
     t.activation_target = phys::clamp_i(t.resting_activation + t.adrenergic_gain * t.phasic_load) as f64;
     t.prior_activation = hist_f(t, "arousal", t.activation_target);
     t.activation = t.activation_target
@@ -139,7 +139,7 @@ pub fn stage_autonomic(t: &mut TickContext) -> Result<()> {
         phys::clamp_i(15.0 + t.adrenergic_gain * 0.75 * t.stress as f64) as f64,
         "cortisol_decay_half_life_minutes",
         Some("cortisol_rise_half_life_minutes"),
-    );
+    )?;
     t.autonomic_surge = t.stress >= 75 || t.threat >= 80.0 || t.adrenaline >= 70.0;
 
     t.involuntary_response = "none".to_string();

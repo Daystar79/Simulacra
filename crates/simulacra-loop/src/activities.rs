@@ -1,10 +1,11 @@
 //! Duration-based activity lifecycle: start, complete, interrupt, resume,
 //! extend (port of `golem_loop_modules/activities.py`).
 
-use crate::support::learning::{expectation_dimensions, scores, topic_key};
+use simulacra_memory::learning::{expectation_dimensions, scores};
+use crate::topic_key;
 use crate::{get_i, get_s, i, s, Json, LoopError, Result};
 use rusqlite::{params, Connection, OptionalExtension};
-use serde_json::{json, Map};
+use serde_json::{json, Map, Value};
 
 /// The active or due activity, with parsed data, or None.
 pub fn active_activity(conn: &Connection) -> Result<Option<Json>> {
@@ -78,7 +79,7 @@ pub fn schedule_activity_due(conn: &Connection, activity_id: &str, kind: &str, a
         if !topic.trim().is_empty() {
             event.insert("topic".to_string(), json!(topic_key(&json!(topic))?));
             if let Some(exp) = data.get("expectation") {
-                event.insert("expectation".to_string(), scores(exp)?);
+                event.insert("expectation".to_string(), Value::Object(scores(exp)?));
             }
             if let Some(ctx) = data.get("expectation_context") {
                 expectation_dimensions(&data, None)?;

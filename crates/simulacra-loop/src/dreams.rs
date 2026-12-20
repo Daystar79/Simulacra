@@ -40,7 +40,7 @@ pub fn opportunity(conn: &Connection, config: &Json, tick: &Json, authored: &Jso
             json!(resolve_relationship_target(&event, None).unwrap_or_default()),
         );
         let text = message_text(&event);
-        seed.insert("text".to_string(), json!(if text.len() > 320 { text[..320].to_string() } else { text }));
+        seed.insert("text".to_string(), json!(crate::clip_chars(&text, 320)));
     }
     let saved = conn
         .query_row(
@@ -71,7 +71,7 @@ pub fn opportunity(conn: &Connection, config: &Json, tick: &Json, authored: &Jso
     }
     if let Some(m) = &mut memory {
         if let Some(summary) = get_s(m, "summary") {
-            let clipped = if summary.len() > 320 { summary[..320].to_string() } else { summary.to_string() };
+            let clipped = crate::clip_chars(summary, 320);
             m.as_object_mut().unwrap().insert("summary".to_string(), json!(clipped));
         }
     }
@@ -125,7 +125,7 @@ pub fn waking_trace(dream: &Json, event_id: &str) -> Result<Json> {
             return Err(LoopError::invalid("dream.mood requires one emotion and intensity"));
         }
         let (name, strength) = mood_obj.iter().next().unwrap();
-        if name.trim().is_empty() || name.len() > 60 || !matches!(i(strength), Some(n) if (1..=100).contains(&n)) {
+        if name.trim().is_empty() || crate::char_len(name) > 60 || !matches!(i(strength), Some(n) if (1..=100).contains(&n)) {
             return Err(LoopError::invalid("dream.mood requires an emotion name and integer intensity from 1 to 100"));
         }
         let mut mood_map = Map::new();

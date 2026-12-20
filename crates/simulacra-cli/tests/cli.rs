@@ -1,0 +1,251 @@
+//! Binary-level tests for the simulacra-cli executable (Track A1).
+//!
+//! Every test drives the real binary against a synthetic profile in a
+//! temporary directory. No live or dormant character database is ever opened.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn bin() -> &'static str {
+    env!("CARGO_BIN_EXE_simulacra-cli")
+}
+
+fn tmpdir(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("simulacra-cli-a1-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn write_card(dir: &Path, cid: &str) -> PathBuf {
+    let card = dir.join("card.yaml");
+    std::fs::write(
+        &card,
+        format!("character_id: {cid}\nname: Test {cid}\nage: 30\nvoice:\n  baseline: Plain and calm.\n  conversational_stance: easy\n"),
+    )
+    .unwrap();
+    card
+}
+
+fn run(args: &[&str]) -> Output {
+    Command::new(bin()).args(args).output().unwrap()
+}
+
+fn stdout_json(out: &Output) -> serde_json::Value {
+    let text = String::from_utf8_lossy(&out.stdout);
+    serde_json::from_str(text.trim()).unwrap_or_else(|e| panic!("stdout is not JSON: {e}\n{text}"))
+}
+
+/// Init a synthetic profile; returns (characters_dir, character_id, card).
+fn init_profile(dir: &Path, cid: &str) -> PathBuf {
+    let card = write_card(dir, cid);
+    let out = run(&[
+        "--characters-dir", dir.to_str().unwrap(),
+        "--character-id", cid,
+        "init", "--card", card.to_str().unwrap(),
+    ]);
+    assert!(out.status.success(), "init failed: {}", String::from_utf8_lossy(&out.stderr));
+    card
+}
+
+fn db_path(dir: &Path, cid: &str) -> PathBuf {
+    dir.join(cid).join("runtime.sqlite3")
+}
+
+fn runtime_config(dir: &Path, cid: &str) -> serde_json::Value {
+    let conn = rusqlite::Connection::open(db_path(dir, cid)).unwrap();
+    let data: String = conn
+        .query_row("SELECT data FROM runtime WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    serde_json::from_str(&data).unwrap()
+}
+
+#[test]
+fn init_defaults_idle_seconds_to_300() {
+    let dir = tmpdir("idle");
+    let cid = "idle300";
+    init_profile(&dir, cid);
+    let config = runtime_config(&dir, cid);
+    assert_eq!(config["idle_seconds"], serde_json::json!(300), "house default is 300, not 900");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn prepare_then_resolve_synthetic_incoming_turn() {
+    let dir = tmpdir("turn");
+    let cid = "turner";
+    init_profile(&dir, cid);
+
+    let event = dir.join("evt.json");
+    std::fs::write(
+        &event,
+        serde_json::json!({
+            "id": "evt_1",
+            "kind": "incoming",
+            "character_id": cid,
+            "stimulus": {"text": "Hello there."}
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let prep = run(&[
+        "--characters-dir", dir.to_str().unwrap(),
+        "--character-id", cid,
+        "prepare", "--event", event.to_str().unwrap(),
+    ]);
+    assert!(prep.status.success(), "prepare failed: {}", String::from_utf8_lossy(&prep.stderr));
+    let prep_json = stdout_json(&prep);
+    assert_eq!(prep_json["status"], "pending", "prepare should leave a pending request: {prep_json}");
+    assert!(prep_json["request"]["event"]["id"] == "evt_1");
+
+    let decision = dir.join("dec.json");
+    std::fs::write(
+        &decision,
+        serde_json::json!({
+            "id": "evt_1",
+            "character_id": cid,
+            "action": "nods",
+            "outcome": "waits",
+            "reply": "Hi.",
+            "body_check": {"ate": false, "slept": false, "sensation": "none"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let res = run(&[
+        "--characters-dir", dir.to_str().unwrap(),
+        "--character-id", cid,
+        "resolve", decision.to_str().unwrap(),
+    ]);
+    assert!(res.status.success(), "resolve failed: {}", String::from_utf8_lossy(&res.stderr));
+    let res_json = stdout_json(&res);
+    assert_eq!(res_json["resolved"], true, "turn should resolve: {res_json}");
+    assert_eq!(res_json["id"], "evt_1");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn wake_status_and_pending_are_reachable() {
+    let dir = tmpdir("status");
+    let cid = "watcher";
+    init_profile(&dir, cid);
+
+    let ws = run(&["--characters-dir", dir.to_str().unwrap(), "--character-id", cid, "wake-status"]);
+    assert!(ws.status.success(), "wake-status failed: {}", String::from_utf8_lossy(&ws.stderr));
+    let ws_json = stdout_json(&ws);
+    assert!(ws_json.get("status").is_some(), "wake-status should report a status: {ws_json}");
+
+    let pending = run(&["--characters-dir", dir.to_str().unwrap(), "--character-id", cid, "pending"]);
+    assert!(pending.status.success(), "pending failed: {}", String::from_utf8_lossy(&pending.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn guid_bound_profile_verifies_with_context_file_and_fails_without() {
+    let dir = tmpdir("guid");
+    let cid = "boundone";
+    init_profile(&dir, cid);
+    let guid = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
+
+    let bind = run(&["--characters-dir", dir.to_str().unwrap(), "--character-id", cid, "bind-context", guid]);
+    assert!(bind.status.success(), "bind-context failed: {}", String::from_utf8_lossy(&bind.stderr));
+    assert_eq!(stdout_json(&bind)["status"], "bound");
+
+    let manifest = dir.join("manifest.json");
+    std::fs::write(&manifest, serde_json::json!({"character_id": cid, "context_guid": guid}).to_string()).unwrap();
+
+    // With the context file, status verifies and succeeds.
+    let ok = run(&[
+        "--characters-dir", dir.to_str().unwrap(),
+        "--character-id", cid,
+        "--context-file", manifest.to_str().unwrap(),
+        "status",
+    ]);
+    assert!(ok.status.success(), "status with --context-file should succeed: {}", String::from_utf8_lossy(&ok.stderr));
+
+    // context-notes is reachable through the same verification.
+    let notes = run(&[
+        "--characters-dir", dir.to_str().unwrap(),
+        "--character-id", cid,
+        "--context-file", manifest.to_str().unwrap(),
+        "context-notes", "list",
+    ]);
+    assert!(notes.status.success(), "context-notes with --context-file should succeed: {}", String::from_utf8_lossy(&notes.stderr));
+    assert!(stdout_json(&notes).get("notes").is_some());
+
+    // Without the context file, the same commands must fail.
+    let no_ctx = run(&["--characters-dir", dir.to_str().unwrap(), "--character-id", cid, "status"]);
+    assert!(!no_ctx.status.success(), "status without --context-file must fail on a GUID-bound profile");
+    assert!(String::from_utf8_lossy(&no_ctx.stderr).contains("host context file"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn unknown_command_exits_nonzero_and_names_itself() {
+    let dir = tmpdir("unknown");
+    let cid = "typo";
+    init_profile(&dir, cid);
+    let out = run(&["--characters-dir", dir.to_str().unwrap(), "--character-id", cid, "bogus-command"]);
+    assert!(!out.status.success(), "unknown command must exit non-zero");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("bogus-command"), "error must name the command: {stderr}");
+    assert!(stderr.contains("unknown command"), "error must say it is unknown: {stderr}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn unknown_flag_still_errors_loudly() {
+    let dir = tmpdir("flag");
+    let cid = "flagged";
+    init_profile(&dir, cid);
+    let out = run(&[
+        "--characters-dir", dir.to_str().unwrap(),
+        "--character-id", cid,
+        "status", "--bogus-flag",
+    ]);
+    assert!(!out.status.success(), "unknown flag must exit non-zero");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--bogus-flag"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn local_helper_commands_still_work() {
+    // mfp-tools lists the mock registry.
+    let tools = run(&["mfp-tools"]);
+    assert!(tools.status.success(), "mfp-tools failed: {}", String::from_utf8_lossy(&tools.stderr));
+    let names: Vec<String> = stdout_json(&tools)
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap().to_string())
+        .collect();
+    assert!(names.contains(&"web_search".to_string()));
+
+    // validate-decision accepts a minimal valid decision and rejects a bad one.
+    let dir = tmpdir("validate");
+    let good = dir.join("good.json");
+    std::fs::write(
+        &good,
+        serde_json::json!({
+            "id": "evt_1",
+            "action": "nods",
+            "outcome": "waits",
+            "reply": "Hi.",
+            "body_check": {"ate": false, "slept": false, "sensation": "none"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let ok = run(&["validate-decision", "--event-id", "evt_1", good.to_str().unwrap()]);
+    assert!(ok.status.success(), "valid decision should pass: {}", String::from_utf8_lossy(&ok.stderr));
+    assert_eq!(stdout_json(&ok)["valid"], true);
+
+    let bad = dir.join("bad.json");
+    std::fs::write(&bad, serde_json::json!({"id": "wrong"}).to_string()).unwrap();
+    let err = run(&["validate-decision", "--event-id", "evt_1", bad.to_str().unwrap()]);
+    assert!(!err.status.success(), "invalid decision must exit non-zero");
+    assert_eq!(stdout_json(&err)["valid"], false);
+    let _ = std::fs::remove_dir_all(&dir);
+}

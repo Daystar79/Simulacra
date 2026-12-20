@@ -11,11 +11,12 @@ use crate::activities::{active_activity, apply_activity_decision};
 use crate::cache::{cached_identity, load_cached_character, runtime_config};
 use crate::db::{completed_event, ensure_activity_schema};
 use crate::projection::{is_tuck_in, resolve_relationship_target};
-use crate::support::learning::{ensure_episode_index, index_episode, topic_key};
-use crate::support::memory::cue_keys;
-use crate::support::recall::{self, physical_intensity};
-use crate::support::residue;
-use crate::support::{goals, voice};
+use simulacra_memory::learning::{ensure_episode_index, index_episode};
+use crate::topic_key;
+use simulacra_memory::golem_memory::cue_keys;
+use simulacra_memory::recall::{self, physical_intensity};
+use simulacra_memory::residue;
+use simulacra_goals::goal_evolution as goals;
 use crate::{arr, b, get_f, get_s, i, s, Json, LoopError, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -152,7 +153,7 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
             if cues.is_empty() {
                 return Err(LoopError::invalid("Remembered memory requires at least one recall cue"));
             }
-            let mut entry = recall::retention_fields(item)?;
+            let mut entry = Json::Object(recall::retention_fields(item)?);
             let entry_obj = entry.as_object_mut().unwrap();
             entry_obj.insert("id".to_string(), json!(mem_id.trim()));
             entry_obj.insert("kind".to_string(), json!(kind));
@@ -553,7 +554,8 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
                 Value::String(st) if !st.trim().is_empty() => Some(st.trim().to_string()),
                 _ => return Err(LoopError::invalid("Decision dialect must be descriptive text or null")),
             };
-            voice::validate_dialect_choice(clean.as_deref(), card.as_ref().unwrap_or(&Json::Null))?;
+            simulacra_voice::validate_dialect_choice(clean.as_deref(), card.as_ref())
+                .map_err(|e| LoopError::invalid(e.to_string()))?;
             config.as_object_mut().unwrap().insert(
                 "dialect".to_string(),
                 clean.map(Value::String).unwrap_or(Value::Null),
@@ -668,7 +670,7 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
                 .entry("physical_intensity".to_string())
                 .or_insert(json!(physical_default));
             entry.as_object_mut().unwrap().insert("at".to_string(), json!(created_at));
-            recall::index_entry(conn, &entry, "stored", crate::parse_event_time_str(&created_at)?.timestamp() as f64)?;
+            recall::index_entry(conn, &entry, "stored", Some(crate::parse_event_time_str(&created_at)?.timestamp() as f64))?;
             new_entries.push(entry);
         }
         for entry in &new_entries {
@@ -862,5 +864,148 @@ mod tests {
         let _ = std::fs::remove_file(&card_path);
         assert_eq!(out["resolved"], json!(true));
         assert_eq!(out["reply"], json!("*looks up*\n\nHello."));
+    }
+
+    // -- A4: loop-level tests proving each restored voice rule fires through resolve --
+
+    /// Connection with a real card file carrying the given voice YAML, plus a
+    /// pending event whose request carries the given psychosomatic snapshot.
+    fn voice_conn(tag: &str, voice_yaml: &str, co_residents: &str, snapshot: serde_json::Value, event_text: &str) -> Connection {
+        let conn = test_conn();
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS character_cache (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)",
+            [],
+        )
+        .unwrap();
+        let card_path = std::env::temp_dir().join(format!("simulacra_voice_{}_{}.yaml", std::process::id(), tag));
+        std::fs::write(
+            &card_path,
+            format!("character_id: ava\nname: Ava\nage: 28\n{co_residents}\nvoice:\n{voice_yaml}"),
+        )
+        .unwrap();
+        let mut config: Json = conn
+            .query_row("SELECT data FROM runtime WHERE id=1", [], |r| r.get::<_, String>(0))
+            .map(|s| serde_json::from_str(&s).unwrap())
+            .unwrap();
+        config.as_object_mut().unwrap().insert("card".to_string(), json!(card_path.to_str().unwrap()));
+        conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&config).unwrap()]).unwrap();
+
+        let event = json!({"id": "ev", "kind": "incoming", "text": event_text, "stimulus": {"text": event_text}});
+        let request = json!({
+            "event": event,
+            "at": "2024-01-01T00:10:00Z",
+            "tick": {"next_history": {"activity": "awake"}, "psychosomatic_snapshot": snapshot}
+        });
+        conn.execute(
+            "INSERT INTO events (id, due, input, status, request) VALUES ('ev', 0, ?, 'pending', ?)",
+            params![serde_json::to_string(&event).unwrap(), serde_json::to_string(&request).unwrap()],
+        )
+        .unwrap();
+        conn
+    }
+
+    fn assert_rejected_stays_pending(conn: &Connection, err: &LoopError, code: &str) {
+        let msg = err.to_string();
+        assert!(msg.contains(code), "expected {code} in error: {msg}");
+        let status: String = conn.query_row("SELECT status FROM events WHERE id='ev'", [], |r| r.get(0)).unwrap();
+        assert_eq!(status, "pending", "rejected decision must leave the event pending");
+        let data: String = conn.query_row("SELECT data FROM runtime WHERE id=1", [], |r| r.get(0)).unwrap();
+        let config: Json = serde_json::from_str(&data).unwrap();
+        assert_eq!(
+            config["history"]["last_event_at"], json!("2024-01-01T00:00:00Z"),
+            "rejected decision must not move the clock"
+        );
+    }
+
+    fn voice_decision(reply: &str) -> Json {
+        json!({"id": "ev", "character_id": "ava", "reply": reply, "body_check": {"ate": false, "slept": false, "sensation": "none"}})
+    }
+
+    #[test]
+    fn resolve_enforces_stage_placement_and_unmarked_narration() {
+        let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
+        let snap = json!({"autonomic_state": {}, "affective_state": {}});
+        // Too many stage beats (four marked lines, cap is three).
+        let conn = voice_conn("stage", "  register: plain\n", "", snap.clone(), "hi");
+        let err = resolve(&conn, &voice_decision("*glances over*\n*jaw tightens*\n*swallows hard*\n*exhales*\nHello there."), &json!({"activity": "awake"}), now).unwrap_err();
+        assert_rejected_stays_pending(&conn, &err, "stage_placement");
+        // Unmarked third-person narration inside a mixed reply.
+        let conn = voice_conn("narr", "  register: plain\n", "", snap, "hi");
+        let err = resolve(&conn, &voice_decision("*nods* She looks away from me."), &json!({"activity": "awake"}), now).unwrap_err();
+        assert_rejected_stays_pending(&conn, &err, "unmarked_narration");
+    }
+
+    #[test]
+    fn resolve_enforces_banned_markers_and_dialect_bleed_with_user_exemption() {
+        let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
+        let snap = json!({"autonomic_state": {}, "affective_state": {}});
+        // AI-assistant phrasing.
+        let conn = voice_conn("marker", "  register: plain\n", "", snap.clone(), "hi");
+        let err = resolve(&conn, &voice_decision("I hear what you're saying, and that is valid."), &json!({"activity": "awake"}), now).unwrap_err();
+        assert_rejected_stays_pending(&conn, &err, "dialogue_banned_marker");
+        // Clinical high-precision term on a plain card.
+        let conn = voice_conn("bleed", "  register: plain\n", "", snap.clone(), "hi");
+        let err = resolve(&conn, &voice_decision("I feel very affective about this."), &json!({"activity": "awake"}), now).unwrap_err();
+        assert_rejected_stays_pending(&conn, &err, "technical_dialect_bleed");
+        // Same term introduced by the user is exempt.
+        let conn = voice_conn("exempt", "  register: plain\n", "", snap, "you seem affective today");
+        let out = resolve(&conn, &voice_decision("I feel very affective about this."), &json!({"activity": "awake"}), now).unwrap();
+        assert_eq!(out["resolved"], json!(true));
+    }
+
+    #[test]
+    fn resolve_enforces_per_person_lexicon_and_contractions() {
+        let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
+        let snap = json!({"autonomic_state": {}, "affective_state": {}});
+        // Card-added register term.
+        let conn = voice_conn(
+            "lexicon",
+            "  register: plain\n  lexicon:\n    register_add:\n      clinical: [\"kerfuffle\"]\n",
+            "",
+            snap.clone(),
+            "hi",
+        );
+        let err = resolve(&conn, &voice_decision("What a kerfuffle this is."), &json!({"activity": "awake"}), now).unwrap_err();
+        assert_rejected_stays_pending(&conn, &err, "technical_dialect_bleed");
+        // Contractions banned on the card.
+        let conn = voice_conn("contr", "  register: plain\n  contractions: never\n", "", snap, "hi");
+        let err = resolve(&conn, &voice_decision("I don't think so."), &json!({"activity": "awake"}), now).unwrap_err();
+        assert_rejected_stays_pending(&conn, &err, "voice_contractions");
+    }
+
+    #[test]
+    fn resolve_enforces_reactive_and_constrained_overflow() {
+        let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
+        let card = "  register: plain\n  max_words_reactive: 10\n";
+        // Reactive: cognitive_regime reactive, 30-word reply over the 10-word cap.
+        let conn = voice_conn("react", card, "", json!({"autonomic_state": {"stress": 80, "cognitive_regime": "reactive"}, "affective_state": {}}), "hi");
+        let long = "word ".repeat(30);
+        let err = resolve(&conn, &voice_decision(&long), &json!({"activity": "awake"}), now).unwrap_err();
+        assert_rejected_stays_pending(&conn, &err, "reactive_speech_overflow");
+        // Constrained: pressure_band constrained, 40 words over the cap of 30.
+        let conn = voice_conn(
+            "constr",
+            card,
+            "",
+            json!({"autonomic_state": {"stress": 50, "pressure_band": "constrained"}, "affective_state": {}}),
+            "hi",
+        );
+        let long = "word ".repeat(40);
+        let err = resolve(&conn, &voice_decision(&long), &json!({"activity": "awake"}), now).unwrap_err();
+        assert_rejected_stays_pending(&conn, &err, "constrained_speech_overflow");
+    }
+
+    #[test]
+    fn resolve_enforces_co_resident_leak_and_clean_reply_passes() {
+        let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
+        let snap = json!({"autonomic_state": {}, "affective_state": {}});
+        let residents = "co_residents:\n  - id: golem_2\n    name: Other\n";
+        let conn = voice_conn("leak", "  register: plain\n", residents, snap.clone(), "hi");
+        let err = resolve(&conn, &voice_decision("I told golem_2 about it."), &json!({"activity": "awake"}), now).unwrap_err();
+        assert_rejected_stays_pending(&conn, &err, "foreign_identity_leak");
+        // A clean plain-register reply resolves.
+        let conn = voice_conn("clean", "  register: plain\n", "", snap, "hi");
+        let out = resolve(&conn, &voice_decision("Fine. I'll wait by the door."), &json!({"activity": "awake"}), now).unwrap();
+        assert_eq!(out["resolved"], json!(true));
     }
 }

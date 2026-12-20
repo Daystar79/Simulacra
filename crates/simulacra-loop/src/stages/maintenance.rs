@@ -253,11 +253,11 @@ pub fn stage_maintenance(t: &mut TickContext) -> Result<()> {
     t.exhaustion = phys::clamp_i((t.fatigue_load - onset) * 2.5);
     let endorphin_target =
         phys::clamp_i(15.0 + 0.35 * t.physical_pleasure + 0.25 * t.exertion as f64 + 0.2 * t.physical_pain_level) as f64;
-    t.endorphins = t.hormone("endorphins", endorphin_target, "endorphin_half_life_minutes", None);
+    t.endorphins = t.hormone("endorphins", endorphin_target, "endorphin_half_life_minutes", None)?;
     let wake_hours = t.wake_clock.get("hours_since_wake").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let melatonin_target =
         phys::clamp_i(0.75 * t.sleep_debt_level + 0.25 * phys::clamp_i(wake_hours / 16.0 * 100.0) as f64) as f64;
-    t.melatonin = t.hormone("melatonin", melatonin_target, "melatonin_half_life_minutes", None);
+    t.melatonin = t.hormone("melatonin", melatonin_target, "melatonin_half_life_minutes", None)?;
     t.recent_cues = t
         .history
         .get("recent_cues")

@@ -21,7 +21,6 @@ pub mod lifecycle;
 pub mod projection;
 pub mod reading;
 pub mod stages;
-pub mod support;
 pub mod wake;
 
 use serde_json::{Map, Value};
@@ -59,6 +58,26 @@ impl LoopError {
 impl From<fmt::Error> for LoopError {
     fn from(e: fmt::Error) -> Self {
         LoopError::Invalid(e.to_string())
+    }
+}
+
+impl From<simulacra_goals::GoalError> for LoopError {
+    fn from(e: simulacra_goals::GoalError) -> Self {
+        match e {
+            simulacra_goals::GoalError::Invalid(m) => LoopError::Invalid(m),
+            simulacra_goals::GoalError::Sqlite(e) => LoopError::Db(e),
+            simulacra_goals::GoalError::Json(e) => LoopError::Json(e),
+        }
+    }
+}
+
+impl From<simulacra_memory::MemoryError> for LoopError {
+    fn from(e: simulacra_memory::MemoryError) -> Self {
+        match e {
+            simulacra_memory::MemoryError::Invalid(m) => LoopError::Invalid(m),
+            simulacra_memory::MemoryError::Sqlite(e) => LoopError::Db(e),
+            simulacra_memory::MemoryError::Json(e) => LoopError::Json(e),
+        }
     }
 }
 
@@ -150,6 +169,30 @@ macro_rules! json_obj {
 /// 0-100 integer clamp, mirroring `golem_physiology.clamp`.
 pub fn clamp(val: f64) -> i64 {
     val.round().clamp(0.0, 100.0) as i64
+}
+
+/// Unicode scalar count, mirroring Python `len(text)` on a string.
+pub fn char_len(text: &str) -> usize {
+    text.chars().count()
+}
+
+/// Clip `text` to at most `limit` characters (Python `text[:limit]`).
+///
+/// Byte-index slicing would panic when a multibyte character sits exactly on
+/// the clip boundary (an em dash in real dialogue does this), so every clip
+/// of human-readable text goes through here.
+pub fn clip_chars(text: &str, limit: usize) -> String {
+    if char_len(text) <= limit {
+        text.to_string()
+    } else {
+        text.chars().take(limit).collect()
+    }
+}
+
+/// Adapter over `simulacra_memory::learning::topic_key` that accepts the
+/// loop's JSON-typed topic values (missing/null/non-string -> "").
+pub fn topic_key(v: &Json) -> Result<String> {
+    simulacra_memory::learning::topic_key(s(v).unwrap_or("")).map_err(LoopError::from)
 }
 
 /// Sub-additive summation of parallel 0-100 inputs (see golem_physiology).
@@ -292,6 +335,29 @@ mod tests {
         assert_eq!(combine_levels(&[50.0]), 50.0);
         assert!(combine_levels(&[50.0, 50.0]) < 100.0);
         assert!(combine_levels(&[50.0, 50.0]) > 50.0);
+    }
+
+    #[test]
+    fn clip_chars_truncates_on_multibyte_boundary_without_panicking() {
+        // Em dash (3 bytes), curly quote (3 bytes), emoji (4 bytes) straddling
+        // the byte boundary that the old `text[..limit]` slicing would split.
+        let em = format!("{}{}", "a".repeat(178), "—"); // byte 179 is inside the em dash
+        let clipped = clip_chars(&em, 179);
+        assert_eq!(clipped, format!("{}—", "a".repeat(178)));
+        assert_eq!(char_len(&clipped), 179);
+
+        let quote = format!("{}{}", "b".repeat(9), "’"); // curly quote at byte 10
+        assert_eq!(clip_chars(&quote, 10), format!("{}’", "b".repeat(9)));
+
+        let emoji = format!("{}{}", "c".repeat(6), "🙂"); // 4-byte emoji at byte 7
+        assert_eq!(clip_chars(&emoji, 7), format!("{}🙂", "c".repeat(6)));
+
+        // Within the limit: returned unchanged.
+        assert_eq!(clip_chars("short — text", 100), "short — text");
+        assert_eq!(clip_chars("", 5), "");
+        // char_len counts scalars, not bytes.
+        assert_eq!(char_len("a—🙂"), 3);
+        assert_eq!("a—🙂".len(), 8);
     }
 
     #[test]

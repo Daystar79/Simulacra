@@ -3,8 +3,8 @@
 
 use crate::db::{self, ensure_activity_schema, ensure_durable_schema, import_log_yaml, load_durable};
 use crate::golem;
-use crate::support::recall::cue_occurs;
-use crate::support::relationships;
+use simulacra_memory::recall::cue_occurs;
+use simulacra_goals::relationship_memory as relationships;
 use crate::{arr, b, get_b, get_i, get_s, obj, s, Json, LoopError, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -46,9 +46,14 @@ fn ensure_character_cache_table(conn: &Connection) -> Result<()> {
 
 /// Read the persisted hydrate for cross-process CLI hosts; None when stale.
 fn stored_character_cache(conn: &Connection, key: &str) -> Result<Option<Json>> {
+    // A fresh database has no character_cache table yet; treat that (and any
+    // read failure) as "no stored cache" rather than an error, matching
+    // cached_identity's leniency on read-only paths.
     let row = conn
         .query_row("SELECT data FROM character_cache WHERE id = 1", [], |r| r.get::<_, String>(0))
-        .optional()?;
+        .optional()
+        .ok()
+        .flatten();
     let Some(row) = row else { return Ok(None) };
     let stored: Json = serde_json::from_str(&row)?;
     if stored.get("key").and_then(|k| k.as_str()) != Some(key) {

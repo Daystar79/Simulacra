@@ -3,7 +3,7 @@
 
 use super::phys::{arousal_regions, canon_adult as phys_canon_adult, card_age, clamp_i, physiology_calibration, somatic_profile};
 use super::somatic::sensory_sensitivity;
-use crate::support::goals;
+use simulacra_goals::goal_evolution as goals;
 use crate::{arr, get_s, s, Json, LoopError, Result};
 use serde_json::{json, Map};
 use std::collections::BTreeSet;

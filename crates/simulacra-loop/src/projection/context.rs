@@ -208,9 +208,9 @@ fn memory_brief(memory: &Json) -> Option<Json> {
         }
     }
     if let Some(summary) = brief.get("summary").and_then(s) {
-        if summary.len() > 180 {
-            let clipped = &summary[..179];
-            let clipped = clipped.rsplit_once(' ').map(|(h, _)| h).unwrap_or(clipped);
+        if crate::char_len(summary) > 180 {
+            let clipped = crate::clip_chars(summary, 179);
+            let clipped = clipped.rsplit_once(' ').map(|(h, _)| h).unwrap_or(&clipped);
             brief.insert("summary".to_string(), json!(format!("{clipped}…")));
         }
     }
@@ -313,7 +313,7 @@ pub fn build_packet_tiers(request: &Json, context: &Json) -> Json {
                 if let Some(text) = get_s(last, key) {
                     if !text.trim().is_empty() {
                         let t = text.trim();
-                        p.insert(key.to_string(), json!(if t.len() <= 180 { t.to_string() } else { format!("{}…", t[..179].trim_end()) }));
+                        p.insert(key.to_string(), json!(if crate::char_len(t) <= 180 { t.to_string() } else { format!("{}…", crate::clip_chars(t, 179).trim_end()) }));
                     }
                 }
             }
@@ -720,5 +720,31 @@ mod tests {
         assert_eq!(ctx["event"]["caller_or_target"], json!("bob"));
         assert!(ctx.as_object().unwrap().contains_key("packet_tiers"));
         assert_eq!(ctx["conversation_intent"]["intent"], json!("ask"));
+    }
+
+    #[test]
+    fn memory_brief_clips_summary_on_multibyte_boundary() {
+        // Em dash straddles byte 179 of the 179-byte clip; old code panicked.
+        let summary = format!("{}{} tail", "a".repeat(178), "—");
+        let brief = memory_brief(&json!({"summary": summary})).unwrap();
+        let out = brief["summary"].as_str().unwrap();
+        assert!(out.ends_with('…'));
+        assert!(crate::char_len(out) <= 180);
+        // Short summary passes through untouched.
+        let brief = memory_brief(&json!({"summary": "short — one"})).unwrap();
+        assert_eq!(brief["summary"], json!("short — one"));
+    }
+
+    #[test]
+    fn packet_tiers_clips_prior_decision_on_multibyte_boundary() {
+        // Reply straddles byte 179 of the 180-char check; old code panicked.
+        let reply = format!("{}{} tail", "a".repeat(178), "—");
+        let context = json!({"recent": [{"id": "evt_1", "reply": reply}]});
+        let tiers = build_packet_tiers(&json!({}), &context);
+        let prior = &tiers["situational"]["most_relevant"];
+        assert_eq!(prior["source"], json!("prior_decision"));
+        let clipped = prior["reply"].as_str().unwrap();
+        assert!(clipped.ends_with('…'));
+        assert!(crate::char_len(clipped) <= 180);
     }
 }

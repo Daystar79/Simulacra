@@ -69,12 +69,9 @@ pub fn resolve_relationship_target(event: &Json, stimulus: Option<&Json>) -> Opt
     None
 }
 
+/// Character-boundary clip (Python `text[:limit]`); see [`crate::clip_chars`].
 fn clip(text: &str, limit: usize) -> String {
-    if text.len() <= limit {
-        text.to_string()
-    } else {
-        text[..limit].to_string()
-    }
+    crate::clip_chars(text, limit)
 }
 
 /// Decision-context projection of the recent ledger; the full ledger stays in SQLite.
@@ -314,5 +311,13 @@ mod tests {
         let pattern = repeated_reply_pattern(&replies, 5);
         assert_eq!(pattern["repeated_opener"], json!(false)); // "smiles" vs "nods" differ
         assert_eq!(pattern["echoing_user"], json!(true));
+    }
+
+    #[test]
+    fn clip_handles_multibyte_on_boundary() {
+        // Emoji occupies bytes 10-13; the old `text[..10]` panicked.
+        let text = format!("{}{}zz", "a".repeat(9), "🙂");
+        assert_eq!(clip(&text, 10), format!("{}🙂", "a".repeat(9)));
+        assert_eq!(clip(&text, 100), text);
     }
 }

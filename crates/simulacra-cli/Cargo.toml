@@ -14,3 +14,6 @@ simulacra-core = { path = "../simulacra-core" }
 icarus-host = { path = "../icarus-host" }
 mfp = { path = "../mfp" }
 clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+rusqlite = { workspace = true }

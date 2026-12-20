@@ -13,13 +13,13 @@ use crate::projection::{
     body_echo, compact_recent_events, message_text, repeated_action_pattern, repeated_reply_pattern,
     resolve_relationship_target,
 };
-use crate::support::learning::{
+use simulacra_memory::learning::{
     contextual_forecast, expectation_dimensions, recall_past_episodes, recall_stored_memories,
     relevant_expectations, relevant_learned_observations, RECENT_LIMIT,
 };
-use crate::support::recall::{physical_intensity, RECENT_MEMORY_DAYS};
-use crate::support::residue;
-use crate::support::{goals, voice};
+use simulacra_memory::recall::{physical_intensity, RECENT_MEMORY_DAYS};
+use simulacra_memory::residue;
+use simulacra_goals::goal_evolution as goals;
 use crate::{arr, get, get_f, get_s, human_duration, parse_event_time_str, s, subjective_time_scale, Json, LoopError, Result};
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -288,18 +288,18 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
     let rel_expects = relevant_expectations(
         config.get("expectations").unwrap_or(&Json::Object(Map::new())),
         &event,
-        &recent,
+        &Json::Array(recent.clone()),
         RECENT_LIMIT,
     );
     let mut forecasts = Map::new();
     if let Some(expect_obj) = rel_expects.as_object() {
         for topic in expect_obj.keys() {
-            let forecast = contextual_forecast(config, topic, &current_dimensions, Some(&at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
+            let forecast = contextual_forecast(config, topic, &current_dimensions);
             forecasts.insert(topic.clone(), forecast.unwrap_or(Value::Null));
         }
     }
     if event.get("expectation").is_some() {
-        let topic = crate::support::learning::topic_key(event.get("topic").unwrap_or(&Json::Null))?;
+        let topic = crate::topic_key(event.get("topic").unwrap_or(&Json::Null))?;
         forecasts.insert(topic, event["expectation"].clone());
     }
     let mut rel_target = relationship.as_ref().and_then(|r| get_s(r, "target").map(|t| t.to_string()));
@@ -374,8 +374,7 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
         &recall_event,
         Some(&recall_stimulus),
         if reflecting { 3 } else { 8 },
-        state.get("memories"),
-        get_s(&state, "_memory_version"),
+        state.get("memories").zip(get_s(&state, "_memory_version")),
         Some(&at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
         &search_sensory_cues,
     )?);
@@ -437,7 +436,9 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
             }
         }
     }
-    let voice_drift = voice::analyze_voice_drift(&full_recent, &card);
+    let drift_map = simulacra_voice::analyze_voice_drift(&full_recent, Some(&card), 6);
+    let voice_drift: Option<Json> =
+        if drift_map.is_empty() { None } else { Some(Json::Object(drift_map)) };
     let mut request = Map::new();
     if let Some(cid) = get_s(config, "character_id") {
         request.insert("character_id".to_string(), json!(cid));
@@ -446,10 +447,10 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
         request.insert("relationship_state".to_string(), rel.clone());
     }
     request.insert("identity_anchor".to_string(), build_identity_anchor(&card, &state));
-    request.insert("voice_contract".to_string(), voice::build_voice_contract(&card));
+    request.insert("voice_contract".to_string(), simulacra_voice::build_voice_contract(&card));
     request.insert(
         "voice_guidance".to_string(),
-        voice::build_voice_guidance(&card, &tick["psychosomatic_snapshot"], rel_target.as_deref(), voice_drift.as_ref()),
+        simulacra_voice::build_voice_guidance(&card, &tick["psychosomatic_snapshot"], rel_target.as_deref(), voice_drift.as_ref()),
     );
     if let Some(dialect) = config.get("dialect") {
         request.insert("dialect".to_string(), dialect.clone());

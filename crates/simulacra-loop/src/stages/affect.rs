@@ -104,7 +104,7 @@ pub fn stage_affect(t: &mut TickContext) -> Result<()> {
         phys::clamp_i(25.0 + 0.5 * t.release["reward"].as_f64().unwrap_or(0.0) + 0.25 * t.interest) as f64,
         "dopamine_half_life_minutes",
         None,
-    );
+    )?;
     let hunger_relief = t.accumulated_hunger - t.hunger_level;
     let mut meal_pulse = 0.05 * t.food_intake + 0.15 * hunger_relief;
     if t.food_intake > 0.0 {

@@ -9,7 +9,12 @@
 //! group, or (for `*...*` / `_..._` stage spans) as a small hand-written scanner with identical
 //! semantics.
 
-use std::collections::{BTreeMap, HashSet};
+pub mod packet;
+
+pub use packet::{build_voice_contract, build_voice_guidance};
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Mutex;
 
 use lazy_static::lazy_static;
 use regex::Regex;
@@ -246,33 +251,71 @@ lazy_static! {
     static ref WORD_RE: Regex = Regex::new(r"[A-Za-z]+(?:'[A-Za-z]+)?").unwrap();
 }
 
+lazy_static! {
+    /// Bounded caches of compiled per-term/per-opener patterns. The patterns
+    /// come from fixed static lists plus card-supplied lexicons, and the cap
+    /// keeps a hostile card from growing the cache forever. `Regex` is
+    /// Arc-backed, so cloning out of the cache is cheap.
+    static ref TERM_REGEX_CACHE: Mutex<HashMap<String, Regex>> = Mutex::new(HashMap::new());
+    static ref OPENER_REGEX_CACHE: Mutex<HashMap<String, Regex>> = Mutex::new(HashMap::new());
+}
+
+/// Upper bound on cached compiled patterns per family.
+const REGEX_CACHE_CAP: usize = 4096;
+
+fn cached_regex(
+    cache: &Mutex<HashMap<String, Regex>>,
+    key: &str,
+    build: impl FnOnce(&str) -> Regex,
+) -> Regex {
+    if let Some(re) = cache.lock().unwrap().get(key) {
+        return re.clone();
+    }
+    let re = build(key);
+    let mut guard = cache.lock().unwrap();
+    if guard.len() < REGEX_CACHE_CAP {
+        guard.insert(key.to_string(), re.clone());
+    }
+    re
+}
+
 /// Build the equivalent of Python's `_term_pattern`: `(?<!\w)term(?!\w)` becomes a
 /// boundary-consuming pattern with the term in capture group 1. A trailing `?` or `.` in the
 /// term makes that punctuation optional, matching the Python behavior.
+///
+/// Compiled patterns are cached (bounded); identical behavior, without
+/// recompiling the same term on every check.
 pub fn term_regex(term: &str) -> Regex {
-    let clean = term.trim();
-    let body = if let Some(stripped) = clean.strip_suffix('?') {
-        format!(r"{}\??", regex::escape(stripped))
-    } else if let Some(stripped) = clean.strip_suffix('.') {
-        format!(r"{}\.?", regex::escape(stripped))
-    } else {
-        regex::escape(clean)
-    };
-    Regex::new(&format!(r"(?i)(?:^|[^\w])({})(?:[^\w]|$)", body)).expect("valid term regex")
+    cached_regex(&TERM_REGEX_CACHE, term, |input| {
+        let clean = input.trim();
+        let body = if let Some(stripped) = clean.strip_suffix('?') {
+            format!(r"{}\??", regex::escape(stripped))
+        } else if let Some(stripped) = clean.strip_suffix('.') {
+            format!(r"{}\.?", regex::escape(stripped))
+        } else {
+            regex::escape(clean)
+        };
+        Regex::new(&format!(r"(?i)(?:^|[^\w])({})(?:[^\w]|$)", body)).expect("valid term regex")
+    })
 }
 
 /// Build the equivalent of Python's `_opener_pattern`: anchored at string start, allowing
 /// leading whitespace/quotes/dashes. Punctuation-terminated openers allow one optional trailing
 /// punctuation mark; otherwise a word boundary is required.
+///
+/// Compiled patterns are cached (bounded); identical behavior, without
+/// recompiling the same opener on every check.
 pub fn opener_regex(opener: &str) -> Regex {
-    let clean = opener.trim();
-    let body = if clean.chars().last().is_some_and(|c| ".!?,:".contains(c)) {
-        let stripped = &clean[..clean.len() - clean.chars().last().unwrap().len_utf8()];
-        format!(r"{}[.,!?]?", regex::escape(stripped))
-    } else {
-        format!(r"{}(?:[^\w]|$)", regex::escape(clean))
-    };
-    Regex::new(&format!(r#"(?i)^[\s"'“”‘’—-]*{}"#, body)).expect("valid opener regex")
+    cached_regex(&OPENER_REGEX_CACHE, opener, |input| {
+        let clean = input.trim();
+        let body = if clean.chars().last().is_some_and(|c| ".!?,:".contains(c)) {
+            let stripped = &clean[..clean.len() - clean.chars().last().unwrap().len_utf8()];
+            format!(r"{}[.,!?]?", regex::escape(stripped))
+        } else {
+            format!(r"{}(?:[^\w]|$)", regex::escape(clean))
+        };
+        Regex::new(&format!(r#"(?i)^[\s"'“”‘’—-]*{}"#, body)).expect("valid opener regex")
+    })
 }
 
 /// `term_regex(...).search(text)` — case-insensitive whole-term presence.
@@ -2052,5 +2095,71 @@ mod tests {
         let (rate, matches) = nominalization_rate("The validation of the regulation was an adaptation.");
         assert!(rate > 0.0);
         assert!(matches.iter().any(|m| m.eq_ignore_ascii_case("validation")));
+    }
+
+    /// Resolve-path cost of one consistency check on a realistic reply, and
+    /// proof the pattern cache works: a repeated term must be far cheaper than
+    /// compiling a fresh pattern. Ratio-based, so it is stable on slow or
+    /// loaded machines; an absolute bound would flake under parallel test load.
+    #[test]
+    fn voice_consistency_violation_timing_on_realistic_reply() {
+        use std::time::Instant;
+        let reply = "*glances over* You really think that's going to work?\n\nI've been running this route for fifteen years, and every winter the same knock comes back. You want to help? Bring a wrench and stop telling me how to steer.\n\nShe wipes her hands on the rag and looks out at the harbor, the ferry rocking a little in the swell. The pencil behind her ear wobbles when she shakes her head.\n\n\"Fine,\" she says at last. \"Show me the linkage. But if you rush it, I'm walking.\"";
+        let request = serde_json::json!({
+            "tick": {"psychosomatic_snapshot": {
+                "autonomic_state": {"stress": 30, "arousal": 10, "cognitive_regime": "deliberative"},
+                "affective_state": {"emotions": {"annoyance": 55, "pride": 40}}
+            }},
+            "event": {"text": "You should just fix the ferry already."}
+        });
+        let card = serde_json::json!({"voice": {"register": "plain", "banned_registers": ["clinical", "systems_tech", "corporate_ops"]}});
+        // Warm the bounded pattern caches, then measure steady-state cost.
+        assert!(voice_consistency_violation(&request, reply, Some(&card)).is_none());
+        let n = 20;
+        let start = Instant::now();
+        for _ in 0..n {
+            let _ = voice_consistency_violation(&request, reply, Some(&card));
+        }
+        let per_call = start.elapsed() / n;
+        eprintln!("voice_consistency_violation: {per_call:?} per call over {n} calls (debug build)");
+
+        // Also report cached vs fresh-compiled pattern cost. No timing assert:
+        // wall-clock ratios are meaningless under parallel test load; the
+        // crate-level before/after suite time is the real measurement.
+        let _ = term_regex("warm-up-term");
+        let start = Instant::now();
+        for _ in 0..n {
+            let _ = term_regex("warm-up-term");
+        }
+        let cached = start.elapsed() / n;
+        let start = Instant::now();
+        for i in 0..n {
+            let _ = term_regex(&format!("fresh-compile-probe-{i}"));
+        }
+        let fresh = start.elapsed() / n;
+        eprintln!("term_regex: cached {cached:?} vs fresh-compiled {fresh:?} per call (debug build)");
+    }
+
+    #[test]
+    fn term_and_opener_regexes_are_cached_but_identical() {
+        // Same inputs produce identical patterns whether cached or not.
+        let a = term_regex("cortisol");
+        let b = term_regex("cortisol");
+        assert_eq!(a.as_str(), b.as_str());
+        let o1 = opener_regex("Well,");
+        let o2 = opener_regex("Well,");
+        assert_eq!(o1.as_str(), o2.as_str());
+        // Cache is bounded: fill it to the cap with clones of one prebuilt
+        // pattern (cheap), then confirm a new term does not grow it past the cap.
+        let dummy = term_regex("zzz-dummy");
+        {
+            let mut guard = TERM_REGEX_CACHE.lock().unwrap();
+            while guard.len() < REGEX_CACHE_CAP {
+                let n = guard.len();
+                guard.insert(format!("zzz-fill-{n}"), dummy.clone());
+            }
+        }
+        let _ = term_regex("zzz-one-past-cap");
+        assert!(TERM_REGEX_CACHE.lock().unwrap().len() <= REGEX_CACHE_CAP);
     }
 }

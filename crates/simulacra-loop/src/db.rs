@@ -3,7 +3,7 @@
 
 use crate::behavior;
 use crate::host_notes;
-use crate::support::{recall, residue};
+use simulacra_memory::{recall, residue};
 use crate::{get_s, Json, LoopError, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -296,7 +296,7 @@ pub fn mirror_memories_durable(conn: &Connection, entries: &[Json], character_id
     Ok(changed)
 }
 
-use crate::support::memory;
+use simulacra_memory::golem_memory as memory;
 
 /// Merge host-approved goal amendments into the database durable state.
 pub fn merge_goal_updates_durable(conn: &Connection, changes: &Json, character_id: Option<&str>) -> Result<bool> {

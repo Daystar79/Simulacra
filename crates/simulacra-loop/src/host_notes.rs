@@ -34,7 +34,7 @@ pub fn append_note(conn: &Connection, entry: &Json, now: DateTime<Utc>) -> Resul
     let author = get_s(entry, "author").unwrap_or("");
     let note = get_s(entry, "note").unwrap_or("");
     for (label, value, limit) in [("id", note_id, 160), ("author", author, 160), ("note", note, 16000)] {
-        if value.trim().is_empty() || value.len() > limit {
+        if value.trim().is_empty() || crate::char_len(value) > limit {
             return Err(LoopError::invalid(format!("Host note {label} must be text of at most {limit} characters")));
         }
     }

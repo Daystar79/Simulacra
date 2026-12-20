@@ -1,396 +1,182 @@
-//! Port of `golem_physiology.py`: deterministic physiology scales, calibration,
-//! and leaf somatic math. Computational only; never touches stimulus history.
+//! Adapter over `simulacra-physiology` (port of `golem_physiology.py`).
+//!
+//! Track A5: the loop no longer carries a private copy of the physiology
+//! math. Every item here either re-exports the crate constant/function or
+//! converts the loop's `serde_json::Value` shapes to the crate's typed
+//! signatures. No computational logic lives in this file.
 
-use crate::{i, Json, LoopError, Result};
+use crate::{Json, LoopError, Result};
 use serde_json::{json, Map, Value};
-use std::collections::HashSet;
+use simulacra_physiology as phys;
+use std::collections::{HashMap, HashSet};
 
-pub const PLEASURE_HALF_LIFE_MINUTES: f64 = 2.0;
-pub const PHYSICAL_PAIN_HALF_LIFE_MINUTES: f64 = 2.0;
-pub const EMOTIONAL_DISTRESS_HALF_LIFE_MINUTES: f64 = 20.0;
-pub const SOMATIC_DISCOMFORT_HALF_LIFE_MINUTES: f64 = 20.0;
-pub const THERMAL_HALF_LIFE_MINUTES: f64 = 10.0;
-/// 50 is thermal neutrality on the 0-100 body-temperature scale.
-pub const THERMAL_BASELINE: f64 = 50.0;
-pub const ACTIVATION_RECOVERY_MINUTES: f64 = 1.0;
-pub const SLEEP_PULSE_HALF_LIFE_MINUTES: f64 = 2.0;
-pub const SCENE_DAY_SECONDS: f64 = 24.0 * 60.0 * 60.0;
-pub const APPRAISAL_HALF_LIFE_SECONDS: f64 = 10.0;
+pub use simulacra_physiology::{
+    PLEASURE_HALF_LIFE_MINUTES, PHYSICAL_PAIN_HALF_LIFE_MINUTES, EMOTIONAL_DISTRESS_HALF_LIFE_MINUTES,
+    SOMATIC_DISCOMFORT_HALF_LIFE_MINUTES, THERMAL_HALF_LIFE_MINUTES, THERMAL_BASELINE,
+    ACTIVATION_RECOVERY_MINUTES, SLEEP_PULSE_HALF_LIFE_MINUTES, SCENE_DAY_SECONDS, APPRAISAL_HALF_LIFE_SECONDS,
+    HORMONE_NAMES, APPRAISAL_SIGNALS, PLEASURE_SUBCHANNELS,
+};
+
+/// The loop passes cards around as `Json`; the crate wants the object view.
+fn obj(card: &Json) -> Map<String, Value> {
+    card.as_object().cloned().unwrap_or_default()
+}
+
+fn invalid(e: phys::PhysiologyError) -> LoopError {
+    LoopError::invalid(e.to_string())
+}
+
+fn f64_map(src: &HashMap<&'static str, f64>) -> Map<String, Json> {
+    src.iter().map(|(k, v)| (k.to_string(), json!(v))).collect()
+}
 
 pub fn default_physiology_calibration() -> Map<String, Json> {
-    [
-        ("hunger_awake_per_hour", 4.0),
-        ("hunger_sleeping_per_hour", 2.0),
-        ("fatigue_awake_per_hour", 0.8),
-        ("fatigue_exertion_per_hour", 0.04),
-        ("fatigue_resting_recovery_per_hour", 2.0),
-        ("fatigue_sleep_recovery_per_hour", 5.0),
-        ("sleep_debt_awake_per_hour", 2.5),
-        ("sleep_debt_resting_per_hour", 0.5),
-        ("sleep_debt_sleep_recovery_per_hour", 5.7),
-        ("max_elapsed_hours_per_tick", 12.0),
-        ("sexual_arousal_half_life_minutes", 12.0),
-        ("orgasm_threshold", 85.0),
-        ("orgasm_recovery_minutes", 10.0),
-        ("excitation_transfer_gain", 0.35),
-        ("tactile_excitation_gain", 0.5),
-        ("resolution_half_life_divisor", 4.0),
-        ("cortisol_rise_half_life_minutes", 15.0),
-        ("cortisol_decay_half_life_minutes", 45.0),
-        ("adrenaline_rise_half_life_minutes", 2.0),
-        ("adrenaline_decay_half_life_minutes", 8.0),
-        ("dopamine_half_life_minutes", 15.0),
-        ("serotonin_half_life_minutes", 240.0),
-        ("oxytocin_half_life_minutes", 20.0),
-        ("vasopressin_half_life_minutes", 30.0),
-        ("endorphin_half_life_minutes", 30.0),
-        ("melatonin_half_life_minutes", 120.0),
-        ("shock_ceiling_multiplier", 1.5),
-        ("exhaustion_onset_load", 45.0),
-    ]
-    .into_iter()
-    .map(|(k, v)| (k.to_string(), json!(v)))
-    .collect()
+    f64_map(&phys::DEFAULT_PHYSIOLOGY_CALIBRATION)
 }
-
-pub const HORMONE_NAMES: [&str; 7] = [
-    "adrenaline", "dopamine", "serotonin", "oxytocin", "vasopressin", "endorphins", "melatonin",
-];
 
 pub fn hormone_resting_levels() -> Map<String, Json> {
-    [
-        ("adrenaline", 8.0),
-        ("dopamine", 25.0),
-        ("serotonin", 50.0),
-        ("oxytocin", 15.0),
-        ("vasopressin", 5.0),
-        ("endorphins", 15.0),
-        ("melatonin", 0.0),
-        ("cortisol", 15.0),
-    ]
-    .into_iter()
-    .map(|(k, v)| (k.to_string(), json!(v)))
-    .collect()
+    phys::HORMONE_RESTING_LEVELS
+        .iter()
+        .map(|(k, v)| (k.to_string(), json!(v)))
+        .collect()
 }
 
-/// (factor, label, half_life_seconds, stress_weight, immediate_onset)
+/// (factor, label, half_life_seconds, stress_weight, immediate_onset), in the
+/// stable documented order.
 pub fn exposure_responses() -> Vec<(&'static str, &'static str, f64, f64, bool)> {
-    vec![
-        ("cold", "Cold discomfort", 300.0, 0.25, false),
-        ("heat", "Heat discomfort", 300.0, 0.25, false),
-        ("noise", "Noise discomfort", 2.0, 0.20, true),
-        ("bright_light", "Bright light discomfort", 5.0, 0.15, true),
-    ]
+    ["cold", "heat", "noise", "bright_light"]
+        .into_iter()
+        .map(|k| {
+            let e = &phys::EXPOSURE_RESPONSES[k];
+            (k, e.label, e.half_life_seconds, e.gain, e.rises_immediately)
+        })
+        .collect()
 }
-
-pub const APPRAISAL_SIGNALS: [&str; 10] = [
-    "interest", "attraction", "disgust", "unease", "uncertainty", "anticipation", "loss", "frustration", "delight", "relief",
-];
 
 pub fn appraisal_half_lives() -> Map<String, Json> {
-    [
-        ("interest", SCENE_DAY_SECONDS),
-        ("loss", SCENE_DAY_SECONDS),
-        ("anticipation", SCENE_DAY_SECONDS / 8.0),
-        ("attraction", SCENE_DAY_SECONDS / 48.0),
-        ("delight", SCENE_DAY_SECONDS / 24.0),
-        ("relief", SCENE_DAY_SECONDS / 24.0),
-        ("frustration", SCENE_DAY_SECONDS / 48.0),
-        ("unease", SCENE_DAY_SECONDS / 48.0),
-        ("uncertainty", SCENE_DAY_SECONDS / 48.0),
-        ("disgust", SCENE_DAY_SECONDS / 288.0),
-    ]
-    .into_iter()
-    .map(|(k, v)| (k.to_string(), json!(v)))
-    .collect()
+    f64_map(&phys::APPRAISAL_HALF_LIVES)
 }
 
 pub fn felt_emotion_half_lives() -> Map<String, Json> {
-    let mut base = appraisal_half_lives();
-    base.insert("curiosity".to_string(), base.get("interest").cloned().unwrap_or(Json::Null));
-    base.insert("grief".to_string(), base.get("loss").cloned().unwrap_or(Json::Null));
-    let extra: [(&str, f64); 24] = [
-        ("embarrassment", SCENE_DAY_SECONDS / 288.0),
-        ("shame", SCENE_DAY_SECONDS / 144.0),
-        ("humiliation", SCENE_DAY_SECONDS / 96.0),
-        ("contempt", SCENE_DAY_SECONDS / 96.0),
-        ("amusement", SCENE_DAY_SECONDS / 48.0),
-        ("jealousy", SCENE_DAY_SECONDS / 48.0),
-        ("envy", SCENE_DAY_SECONDS / 48.0),
-        ("dread", SCENE_DAY_SECONDS / 48.0),
-        ("guilt", SCENE_DAY_SECONDS / 24.0),
-        ("resentment", SCENE_DAY_SECONDS / 24.0),
-        ("longing", SCENE_DAY_SECONDS / 24.0),
-        ("wonder", SCENE_DAY_SECONDS / 24.0),
-        ("awe", SCENE_DAY_SECONDS / 24.0),
-        ("bitterness", SCENE_DAY_SECONDS / 12.0),
-        ("loneliness", SCENE_DAY_SECONDS / 12.0),
-        ("hope", SCENE_DAY_SECONDS / 4.0),
-        ("nostalgia", SCENE_DAY_SECONDS / 4.0),
-        ("contentment", SCENE_DAY_SECONDS / 8.0),
-        ("pride", SCENE_DAY_SECONDS / 8.0),
-        ("gratitude", SCENE_DAY_SECONDS / 8.0),
-        ("serenity", SCENE_DAY_SECONDS / 8.0),
-        ("affection", SCENE_DAY_SECONDS),
-        ("possessiveness", SCENE_DAY_SECONDS),
-        ("grief2", SCENE_DAY_SECONDS),
-    ];
-    for (k, v) in extra {
-        if k != "grief2" {
-            base.insert(k.to_string(), json!(v));
-        }
-    }
-    base
+    f64_map(&phys::FELT_EMOTION_HALF_LIVES)
 }
 
 pub fn somatic_baselines() -> Map<String, Json> {
-    [("estradiol", 50i64), ("testosterone", 50i64), ("resting_register", 50i64)]
-        .into_iter()
+    phys::SOMATIC_BASELINES
+        .iter()
         .map(|(k, v)| (k.to_string(), json!(v)))
         .collect()
 }
 
 pub fn adult_sex_profiles() -> Map<String, Json> {
-    json!({
-        "female": {"estradiol": 65, "testosterone": 30, "resting_register": 62},
-        "male": {"estradiol": 35, "testosterone": 70, "resting_register": 38},
-        "intersex": {}, "unspecified": {},
-    })
-    .as_object()
-    .cloned()
-    .unwrap()
+    phys::ADULT_SEX_PROFILES
+        .iter()
+        .map(|(k, m)| {
+            (
+                k.to_string(),
+                Json::Object(m.iter().map(|(ik, iv)| (ik.to_string(), json!(iv))).collect()),
+            )
+        })
+        .collect()
 }
 
 pub fn genital_response_sites() -> Map<String, Json> {
-    json!({
-        "clitoris": ["fullness", 0, 0.9], "labia": ["warmth", 10, 0.7],
-        "vagina": ["fullness", 20, 0.55], "penis": ["fullness", 0, 0.9],
-        "scrotum": ["tension", 20, 0.5],
-    })
-    .as_object()
-    .cloned()
-    .unwrap()
+    phys::GENITAL_RESPONSE_SITE_ORDER
+        .into_iter()
+        .map(|k| {
+            let s = &phys::GENITAL_RESPONSE_SITES[k];
+            (k.to_string(), json!([s.sensation, s.offset, s.gain]))
+        })
+        .collect()
 }
 
 pub fn default_arousal_regions() -> Map<String, Json> {
-    json!({
-        "female": ["clitoris", "labia", "vagina"], "male": ["penis", "scrotum"],
-        "intersex": [], "unspecified": [],
-    })
-    .as_object()
-    .cloned()
-    .unwrap()
+    phys::DEFAULT_AROUSAL_REGIONS
+        .iter()
+        .map(|(k, v)| (k.to_string(), json!(v)))
+        .collect()
 }
 
-/// Non-sexual pleasure sub-channels.
-pub const PLEASURE_SUBCHANNELS: [&str; 3] = ["social_comfort", "playful_stimulation", "visceral_comfort"];
-
-/// 0-100 integer clamp.
+/// 0-100 integer clamp (Python `round` half-to-even, as the crate implements).
 pub fn clamp_i(val: f64) -> i64 {
-    crate::clamp(val)
+    phys::clamp_default(val)
 }
 
 /// Sub-additive summation of parallel 0-100 inputs.
 pub fn combine_levels(levels: &[f64]) -> f64 {
-    crate::combine_levels(levels)
+    phys::combine_levels(levels)
 }
 
 pub fn biological_sex(card: &Json) -> Result<String> {
-    let sex = crate::get_s(card, "biological_sex").unwrap_or("unspecified");
-    let sex = if sex.is_empty() { "unspecified" } else { sex };
-    let lowered = sex.trim().to_lowercase();
-    if !["female", "male", "intersex", "unspecified"].contains(&lowered.as_str()) {
-        return Err(LoopError::invalid("biological_sex must be female, male, intersex, or unspecified"));
-    }
-    Ok(lowered)
+    phys::biological_sex(&obj(card)).map_err(invalid)
 }
 
 pub fn arousal_regions(card: &Json) -> Result<Vec<String>> {
-    let sites = genital_response_sites();
-    let default_for = |card: &Json| -> Vec<String> {
-        default_arousal_regions()[&biological_sex(card).unwrap_or_else(|_| "unspecified".to_string())]
-            .as_array()
-            .map(|a| a.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
-            .unwrap_or_default()
-    };
-    match card.get("arousal_regions") {
-        None | Some(Value::Null) => Ok(default_for(card)),
-        Some(Value::Array(list)) => {
-            let mut out = Vec::new();
-            for site in list {
-                let site = crate::s(site).ok_or_else(|| {
-                    LoopError::invalid(format!(
-                        "arousal_regions must be a list of sites from {}",
-                        sites.keys().cloned().collect::<Vec<_>>().join(", ")
-                    ))
-                })?;
-                if !sites.contains_key(site) {
-                    return Err(LoopError::invalid(format!(
-                        "arousal_regions must be a list of sites from {}",
-                        sites.keys().cloned().collect::<Vec<_>>().join(", ")
-                    )));
-                }
-                if !out.contains(&site.to_string()) {
-                    out.push(site.to_string());
-                }
-            }
-            Ok(out)
-        }
-        Some(_) => Err(LoopError::invalid("arousal_regions must be a list of known sites")),
-    }
+    phys::arousal_regions(&obj(card)).map_err(invalid)
 }
 
 /// Unknown or unparseable ages use the existing unknown-age default.
 pub fn card_age(card: &Json) -> i64 {
-    card.get("age").and_then(|v| v.as_i64()).unwrap_or(0)
+    phys::card_age(&obj(card))
 }
 
 pub fn canon_adult(card: &Json) -> bool {
-    card.get("canon_adult").and_then(|v| v.as_bool()).unwrap_or(false) && card_age(card) >= 18
+    phys::canon_adult(&obj(card))
 }
 
 pub fn somatic_profile(card: &Json) -> Result<Map<String, Json>> {
-    let sex = biological_sex(card)?;
-    let mut baselines = somatic_baselines();
-    if card_age(card) >= 18 {
-        if let Some(profile) = adult_sex_profiles().get(&sex).and_then(|p| p.as_object()) {
-            for (k, v) in profile {
-                baselines.insert(k.clone(), v.clone());
-            }
-        }
-    }
-    let custom = card.get("somatic_baselines").cloned().unwrap_or(Json::Object(Map::new()));
-    let custom_obj = custom.as_object().cloned().unwrap_or_default();
-    for k in custom_obj.keys() {
-        if !baselines.contains_key(k) {
-            return Err(LoopError::invalid("somatic_baselines accepts estradiol, testosterone, and resting_register"));
-        }
-    }
-    for (k, v) in &custom_obj {
-        match i(v) {
-            Some(n) if (0..=100).contains(&n) => {
-                baselines.insert(k.clone(), json!(n));
-            }
-            _ => return Err(LoopError::invalid(format!("somatic_baselines.{k} must be an integer from 0 to 100"))),
-        }
-    }
-    Ok(baselines)
+    let p = phys::somatic_profile(&obj(card)).map_err(invalid)?;
+    Ok([
+        ("estradiol".to_string(), json!(p.estradiol)),
+        ("testosterone".to_string(), json!(p.testosterone)),
+        ("resting_register".to_string(), json!(p.resting_register)),
+    ]
+    .into_iter()
+    .collect())
 }
 
 pub fn somatic_telemetry(
     profile: &Json, arousal: f64, stress_load: f64, cortisol: f64, exertion: f64, fatigue: f64, warmth: f64,
 ) -> Json {
-    let effort = 0.55 * exertion + 0.25 * arousal + 0.2 * stress_load;
-    let tension = clamp_i(0.45 * stress_load + 0.3 * arousal + 0.25 * exertion) as f64;
-    let resting_register = profile.get("resting_register").and_then(|v| v.as_f64()).unwrap_or(50.0);
+    let p = phys::SomaticProfile {
+        estradiol: profile.get("estradiol").and_then(|v| v.as_i64()).unwrap_or(50),
+        testosterone: profile.get("testosterone").and_then(|v| v.as_i64()).unwrap_or(50),
+        resting_register: profile.get("resting_register").and_then(|v| v.as_i64()).unwrap_or(50),
+    };
+    let t = phys::somatic_telemetry(&p, arousal, stress_load, cortisol, exertion, fatigue, warmth);
     json!({
-        "hrv": clamp_i(82.0 - 0.45 * arousal - 0.22 * cortisol - 0.12 * fatigue),
-        "peripheral_perfusion": clamp_i(55.0 + 0.25 * warmth - 0.35 * stress_load),
-        "muscle_tension": tension as i64,
-        "postural_bracing": clamp_i(0.55 * stress_load + 0.30 * tension),
-        "vocal_register": clamp_i(resting_register + 0.22 * tension - 0.08 * fatigue),
-        "register_shift": clamp_i(50.0 + 0.22 * tension - 0.08 * fatigue),
-        "energy_expenditure": clamp_i(effort),
+        "hrv": t.hrv,
+        "peripheral_perfusion": t.peripheral_perfusion,
+        "muscle_tension": t.muscle_tension,
+        "postural_bracing": t.postural_bracing,
+        "vocal_register": t.vocal_register,
+        "register_shift": t.register_shift,
+        "energy_expenditure": t.energy_expenditure,
     })
 }
 
 /// Approximate intermittent autonomic excitation during sustained adult sleep.
 pub fn sleep_excitation(minutes_asleep: f64) -> f64 {
-    let phase = minutes_asleep % 90.0;
-    let rising = if phase <= 75.0 { ((phase - 55.0) / 20.0).max(0.0) } else { 0.0 };
-    let since_peak = (minutes_asleep - 75.0) % 90.0;
-    let falling = if minutes_asleep >= 75.0 { 2f64.powf(-since_peak / SLEEP_PULSE_HALF_LIFE_MINUTES) } else { 0.0 };
-    24.0 * rising.max(falling)
+    phys::sleep_excitation(minutes_asleep)
 }
 
 pub fn physiology_calibration(card: &Json) -> Result<Map<String, Json>> {
-    let defaults = default_physiology_calibration();
-    let configured = card.get("physiology_calibration").cloned().unwrap_or(Json::Object(Map::new()));
-    let configured_obj = configured.as_object().cloned().unwrap_or_default();
-    for k in configured_obj.keys() {
-        if !defaults.contains_key(k) {
-            return Err(LoopError::invalid("physiology_calibration must contain only documented rate keys"));
-        }
-    }
-    let mut values = defaults.clone();
-    for (k, v) in &configured_obj {
-        values.insert(k.clone(), v.clone());
-    }
-    for (k, v) in &values {
-        match v.as_f64() {
-            Some(n) if n.is_finite() && n >= 0.0 => {}
-            _ => return Err(LoopError::invalid(format!("physiology_calibration.{k} must be a finite nonnegative number"))),
-        }
-    }
-    let positive = [
-        "max_elapsed_hours_per_tick", "sexual_arousal_half_life_minutes", "orgasm_recovery_minutes",
-        "resolution_half_life_divisor", "cortisol_rise_half_life_minutes", "cortisol_decay_half_life_minutes",
-        "adrenaline_rise_half_life_minutes", "adrenaline_decay_half_life_minutes", "dopamine_half_life_minutes",
-        "serotonin_half_life_minutes", "oxytocin_half_life_minutes", "vasopressin_half_life_minutes",
-        "endorphin_half_life_minutes", "melatonin_half_life_minutes",
-    ];
-    for key in positive {
-        if values[key].as_f64().unwrap_or(0.0) <= 0.0 {
-            return Err(LoopError::invalid(format!("physiology_calibration.{key} must be positive")));
-        }
-    }
-    if values["resolution_half_life_divisor"].as_f64().unwrap_or(0.0) < 1.0 {
-        return Err(LoopError::invalid("physiology_calibration.resolution_half_life_divisor must be at least 1"));
-    }
-    if values["cortisol_decay_half_life_minutes"].as_f64().unwrap_or(0.0)
-        < values["cortisol_rise_half_life_minutes"].as_f64().unwrap_or(0.0)
-    {
-        return Err(LoopError::invalid(
-            "physiology_calibration.cortisol_decay_half_life_minutes must be at least cortisol_rise_half_life_minutes",
-        ));
-    }
-    if values["adrenaline_decay_half_life_minutes"].as_f64().unwrap_or(0.0)
-        < values["adrenaline_rise_half_life_minutes"].as_f64().unwrap_or(0.0)
-    {
-        return Err(LoopError::invalid(
-            "physiology_calibration.adrenaline_decay_half_life_minutes must be at least adrenaline_rise_half_life_minutes",
-        ));
-    }
-    let shock = values["shock_ceiling_multiplier"].as_f64().unwrap_or(0.0);
-    if shock <= 0.0 || shock > 10.0 {
-        return Err(LoopError::invalid("physiology_calibration.shock_ceiling_multiplier must be between 0 and 10"));
-    }
-    let onset = values["exhaustion_onset_load"].as_f64().unwrap_or(0.0);
-    if !(0.0..=100.0).contains(&onset) {
-        return Err(LoopError::invalid("physiology_calibration.exhaustion_onset_load must be between 0 and 100"));
-    }
-    for key in ["excitation_transfer_gain", "tactile_excitation_gain"] {
-        if values[key].as_f64().unwrap_or(0.0) > 1.0 {
-            return Err(LoopError::invalid(format!("physiology_calibration.{key} must be between 0 and 1")));
-        }
-    }
-    let threshold = values["orgasm_threshold"].as_f64().unwrap_or(0.0);
-    if !(1.0..=100.0).contains(&threshold) {
-        return Err(LoopError::invalid("physiology_calibration.orgasm_threshold must be between 1 and 100"));
-    }
-    Ok(values.into_iter().map(|(k, v)| (k, json!(v.as_f64().unwrap()))).collect())
+    let values = phys::physiology_calibration(&obj(card)).map_err(invalid)?;
+    Ok(values.into_iter().map(|(k, v)| (k, json!(v))).collect())
 }
 
 /// A current observation replaces the carried level, including an explicit zero.
 pub fn felt_pleasure(stimulus: &Json, history: &Json, key: &str, remaining: f64) -> Result<f64> {
-    if let Some(v) = stimulus.get(key) {
-        match i(v) {
-            Some(n) if (0..=100).contains(&n) => return Ok(n as f64),
-            _ => return Err(LoopError::invalid(format!("{key} must be an integer from 0 to 100"))),
-        }
-    }
-    Ok(history.get(key).and_then(|v| v.as_f64()).unwrap_or(0.0) * remaining)
+    phys::felt_pleasure(&obj(stimulus), &obj(history), key, remaining).map_err(invalid)
 }
 
 pub fn recover_distress(previous: f64, baseline: f64, current_stimulus: f64, elapsed_minutes: f64, half_life_minutes: f64) -> f64 {
-    let remaining = 2f64.powf(-elapsed_minutes / half_life_minutes);
-    let residual = baseline + (previous - baseline) * remaining;
-    residual.max(baseline).max(current_stimulus)
+    phys::recover_distress(previous, baseline as i64, current_stimulus as i64, elapsed_minutes, half_life_minutes)
 }
 
 /// Exponential relaxation of a carried hormone level toward its target.
 pub fn relax_toward(previous: f64, target: f64, elapsed_minutes: f64, half_life_minutes: f64) -> f64 {
-    target + (previous - target) * 2f64.powf(-elapsed_minutes / half_life_minutes)
+    phys::relax_toward(previous, target, elapsed_minutes, half_life_minutes)
 }
 
 /// Integrate the interval before recording the new event's target.
@@ -400,35 +186,28 @@ pub fn advance_hormone(
     history: &Json, clock_state: &serde_json::Map<String, Json>, calibration: &serde_json::Map<String, Json>,
     recovery_scale: f64, hormone_targets: &mut serde_json::Map<String, Json>,
     elapsed_minutes: f64, name: &str, target: f64, decay_key: &str, rise_key: Option<&str>,
-) -> f64 {
-    let resting = hormone_resting_levels()[name].as_f64().unwrap_or(0.0);
-    hormone_targets.insert(name.to_string(), json!(target));
-    let (interval_target, starting_level) = if !clock_state.is_empty() {
-        let previous_targets = history.get("hormone_targets").and_then(|t| t.as_object()).cloned().unwrap_or_default();
-        (previous_targets.get(name).and_then(|v| v.as_f64()).unwrap_or(resting), resting)
-    } else {
-        (target, if name == "cortisol" { resting } else { target })
+) -> Result<f64> {
+    let mut hist = obj(history);
+    let to_f64s = |m: &serde_json::Map<String, Json>| -> HashMap<String, f64> {
+        m.iter().filter_map(|(k, v)| v.as_f64().map(|f| (k.clone(), f))).collect()
     };
-    let previous = if name == "cortisol" {
-        history.get("cortisol").and_then(|v| v.as_f64()).unwrap_or(starting_level)
-    } else {
-        history
-            .get("hormones")
-            .and_then(|h| h.get(name))
-            .and_then(|v| v.as_f64())
-            .unwrap_or(starting_level)
+    let cal = to_f64s(calibration);
+    let mut tick = phys::HormoneTick {
+        history: &mut hist,
+        hormone_targets: to_f64s(hormone_targets),
+        clock_state: !clock_state.is_empty(),
+        elapsed_minutes,
+        calibration: &cal,
+        recovery_scale,
     };
-    let half_life_key = match rise_key {
-        Some(rk) if interval_target > previous => rk,
-        _ => decay_key,
-    };
-    let half_life = calibration[half_life_key].as_f64().unwrap_or(10.0);
-    relax_toward(previous, interval_target, elapsed_minutes, half_life * recovery_scale)
+    let out = phys::advance_hormone(&mut tick, name, target, decay_key, rise_key).map_err(invalid)?;
+    hormone_targets.insert(name.to_string(), json!(tick.hormone_targets.get(name).copied().unwrap_or(target)));
+    Ok(out)
 }
 
 /// Set of valid biological-sex values for validation messages.
 pub fn known_sexes() -> HashSet<&'static str> {
-    HashSet::from(["female", "male", "intersex", "unspecified"])
+    phys::ADULT_SEX_PROFILES.keys().copied().collect()
 }
 
 #[cfg(test)]
@@ -475,5 +254,13 @@ mod tests {
         assert!(physiology_calibration(&json!({})).is_ok());
         assert!(physiology_calibration(&json!({"physiology_calibration": {"bogus": 1}})).is_err());
         assert!(physiology_calibration(&json!({"physiology_calibration": {"orgasm_threshold": 0}})).is_err());
+    }
+
+    #[test]
+    fn clamp_is_half_to_even_like_python() {
+        assert_eq!(clamp_i(2.5), 2);
+        assert_eq!(clamp_i(3.5), 4);
+        assert_eq!(clamp_i(50.5), 50);
+        assert_eq!(clamp_i(101.0), 100);
     }
 }

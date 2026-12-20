@@ -1,10 +1,38 @@
 //! SimulacraRust CLI — wires together the full Rust port of Simulacra/Golem
 //! with the Icarus SLM host and MFP (Model Function Protocol) tool hooks.
+//!
+//! Every golem loop command (`init`, `prepare`, `resolve`, `status`,
+//! `wake-status`, `context-notes`, ...) is delegated verbatim to
+//! [`simulacra_loop::wake::cli::main`], which owns argv parsing for them.
+//! Only the host-side helper commands (decision/somatic validators, mfp)
+//! are parsed locally with clap.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+
+/// Flags that consume a value in the delegated golem CLI; used only to locate
+/// the first positional token (the command) in raw argv.
+const VALUE_FLAGS: &[&str] = &[
+    "--db",
+    "--characters-dir",
+    "--character-id",
+    "--context-file",
+    "--card",
+    "--from-db",
+    "--slug",
+    "--log",
+    "--import-history",
+    "--history-at",
+    "--idle-seconds",
+    "--event",
+    "--decision",
+    "--limit",
+];
+
+/// Commands handled locally by this binary rather than by the golem loop CLI.
+const LOCAL_COMMANDS: &[&str] = &["validate-decision", "validate-somatic", "mfp-tools", "mfp-call"];
 
 #[derive(Parser)]
 #[command(name = "simulacra-cli", about = "SimulacraRust — persistent virtual people runtime (Rust port)")]
@@ -21,21 +49,6 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Initialize a new character database from a card YAML
-    Init {
-        #[arg(long)]
-        card: PathBuf,
-        #[arg(long)]
-        log: Option<PathBuf>,
-        #[arg(long)]
-        slug: Option<String>,
-        #[arg(long, default_value = "900")]
-        idle_seconds: u64,
-    },
-    /// Show pending events
-    Pending,
-    /// Show runtime status
-    Status,
     /// Validate a decision JSON against the Golem contract
     ValidateDecision {
         #[arg(long)]
@@ -56,7 +69,43 @@ enum Commands {
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    if first_positional(&raw).is_some_and(|c| LOCAL_COMMANDS.contains(&c.as_str())) {
+        return run_local(raw);
+    }
+    // Delegate the full golem loop CLI (init, prepare, resolve, status,
+    // wake-status, context-notes, ...) to the library entry point verbatim.
+    ExitCode::from(simulacra_loop::wake::cli::main(&raw) as u8)
+}
+
+/// First bare (non-flag) argument, skipping values of known value-taking flags.
+fn first_positional(args: &[String]) -> Option<String> {
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--" {
+            return args.get(i + 1).cloned();
+        }
+        if a.starts_with("--") {
+            let has_value = a.contains('=');
+            let name = &a[..a.find('=').unwrap_or(a.len())];
+            i += if has_value || !VALUE_FLAGS.contains(&name) { 1 } else { 2 };
+            continue;
+        }
+        return Some(a.to_string());
+    }
+    None
+}
+
+fn run_local(raw: Vec<String>) -> ExitCode {
+    let argv = std::iter::once("simulacra-cli".to_string()).chain(raw);
+    let cli = match Cli::try_parse_from(argv) {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = e.print();
+            return ExitCode::from(if e.use_stderr() { 2 } else { 0 });
+        }
+    };
     match run(cli) {
         Ok(code) => code,
         Err(e) => {
@@ -70,29 +119,6 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     use serde_json::Value;
 
     match cli.command {
-        Commands::Init { card, log, slug, idle_seconds } => {
-            let dir = cli.characters_dir.clone().unwrap_or_else(|| PathBuf::from("."));
-            let cid = cli.character_id.clone().unwrap_or_else(|| "default".to_string());
-            let result = simulacra_loop::wake::provision::initialize_profile(
-                &dir, &cid, Some(&card), log.as_deref(), slug.as_deref(), idle_seconds, None, None, None,
-            );
-            match result {
-                Ok(v) => println!("{}", serde_json::to_string_pretty(&v)?),
-                Err(e) => { eprintln!("Init failed: {e}"); return Ok(ExitCode::from(1)); }
-            }
-            Ok(ExitCode::SUCCESS)
-        }
-        Commands::Pending | Commands::Status => {
-            let db = resolve_db(&cli)?;
-            let cmd = if matches!(cli.command, Commands::Pending) { "pending" } else { "status" };
-            let args = simulacra_loop::wake::cli::CliArgs {
-                command: cmd.to_string(),
-                ..Default::default()
-            };
-            let result = simulacra_loop::wake::cli::execute(&db, &args)?;
-            println!("{}", serde_json::to_string_pretty(&result)?);
-            Ok(ExitCode::SUCCESS)
-        }
         Commands::ValidateDecision { event_id, decision } => {
             let raw = std::fs::read_to_string(&decision)?;
             let opts = icarus_host::decision::ParseDecisionOptions::new();
@@ -109,9 +135,6 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Commands::ValidateSomatic { file } => {
             let raw = std::fs::read_to_string(&file)?;
             let value: Value = serde_json::from_str(&raw)?;
-            let issues = simulacra_core::somatic::somatic_map_lenient(&value, &[], &mut Vec::new());
-            let _ = issues;
-            // Use the strict validator for a simple valid/invalid report
             let result = simulacra_core::somatic::somatic_map(&value, &[]);
             let report = match result {
                 Ok(_) => serde_json::json!({ "valid": true, "issues": [] }),
@@ -144,14 +167,4 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             Ok(if resp.ok { ExitCode::SUCCESS } else { ExitCode::from(1) })
         }
     }
-}
-
-fn resolve_db(cli: &Cli) -> anyhow::Result<PathBuf> {
-    if let Some(db) = &cli.db {
-        return Ok(db.clone());
-    }
-    if let (Some(dir), Some(cid)) = (&cli.characters_dir, &cli.character_id) {
-        return Ok(dir.join(cid).join("runtime.sqlite3"));
-    }
-    anyhow::bail!("Provide --db <path> or --characters-dir <dir> --character-id <id>")
 }

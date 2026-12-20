@@ -2,7 +2,7 @@
 
 use super::phys;
 use crate::stages::{self, TickContext};
-use crate::support::memory;
+use simulacra_memory::golem_memory as memory;
 use crate::{get_s, s, Json, Result};
 use serde_json::{json, Map};
 use std::collections::BTreeSet;
@@ -52,13 +52,19 @@ pub fn finalize_tick(t: &mut TickContext) -> Result<Json> {
         .cloned()
         .unwrap_or_default();
     let guarded = t.cognitive_regime == "reactive" || t.stress >= 40;
+    // The crate takes parsed [target, topic] string pairs; the tick stores them as JSON.
+    let inquiry_pairs: Vec<Vec<String>> = t
+        .recent_inquiries
+        .iter()
+        .filter_map(|p| p.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()))
+        .collect();
     let intent = memory::conversation_intent(
         &t.stimulus.get("conversation").cloned().unwrap_or(Json::Object(Map::new())),
         t.interest,
         guarded,
         guarded || t.arousal >= 40,
         &t.target,
-        &t.recent_inquiries,
+        &inquiry_pairs,
     )?;
     if let Some(intent) = &intent {
         if get_s(intent, "intent") == Some("ask") {

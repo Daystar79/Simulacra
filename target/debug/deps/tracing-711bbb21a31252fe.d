@@ -1,0 +1,12 @@
+/mnt/Books/Source/SimulacraRust/target/debug/deps/tracing-711bbb21a31252fe.d: /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/lib.rs /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/macros.rs /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/dispatcher.rs /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/field.rs /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/instrument.rs /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/level_filters.rs /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/span.rs /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/subscriber.rs
+
+/mnt/Books/Source/SimulacraRust/target/debug/deps/libtracing-711bbb21a31252fe.rmeta: /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/lib.rs /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/macros.rs /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/dispatcher.rs /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/field.rs /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/instrument.rs /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/level_filters.rs /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/span.rs /home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/subscriber.rs
+
+/home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/lib.rs:
+/home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/macros.rs:
+/home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/dispatcher.rs:
+/home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/field.rs:
+/home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/instrument.rs:
+/home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/level_filters.rs:
+/home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/span.rs:
+/home/daystars/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.45/src/subscriber.rs:

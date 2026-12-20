@@ -1,0 +1,16 @@
+[package]
+name = "simulacra-cli"
+version.workspace = true
+edition.workspace = true
+description = "CLI binary wiring the full SimulacraRust runtime together."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+simulacra-loop = { path = "../simulacra-loop" }
+simulacra-core = { path = "../simulacra-core" }
+icarus-host = { path = "../icarus-host" }
+mfp = { path = "../mfp" }
+clap = { version = "4", features = ["derive"] }

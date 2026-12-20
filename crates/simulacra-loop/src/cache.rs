@@ -1,0 +1,469 @@
+//! Resident character hydration, runtime config, and setup
+//! (port of `golem_loop_modules/cache.py`).
+
+use crate::db::{self, ensure_activity_schema, ensure_durable_schema, import_log_yaml, load_durable};
+use crate::golem;
+use crate::support::recall::cue_occurs;
+use crate::support::relationships;
+use crate::{arr, b, get, get_b, get_i, get_s, i, obj, s, Json, LoopError, Result};
+use chrono::{DateTime, Utc};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Map, Value};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+lazy_static::lazy_static! {
+    /// Resident character instances: the hydrated character survives between
+    /// cognitive wakes inside one host process; the database remains the
+    /// authoritative identity and health record.
+    static ref RESIDENT_CHARACTERS: Mutex<HashMap<String, Json>> = Mutex::new(HashMap::new());
+}
+
+fn character_cache_key(config: &Json, card_mtime: Option<u64>, log_mtime: Option<u64>) -> String {
+    let card_path = Path::new(get_s(config, "card").unwrap_or(""));
+    let log_path = get_s(config, "log").map(PathBuf::from);
+    let goal_changes = config.get("goal_changes").cloned().unwrap_or(Json::Object(Map::new()));
+    let key = json!([
+        card_path.canonicalize().unwrap_or_else(|_| card_path.to_path_buf()).to_string_lossy(),
+        log_path.and_then(|p| p.canonicalize().ok()).map(|p| p.to_string_lossy().to_string()),
+        config.get("slug"),
+        config.get("character_id"),
+        card_mtime,
+        log_mtime,
+        serde_json::to_string(&goal_changes).unwrap_or_default(),
+    ]);
+    serde_json::to_string(&key).unwrap_or_default()
+}
+
+fn ensure_character_cache_table(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS character_cache (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)",
+        [],
+    )?;
+    Ok(())
+}
+
+/// Read the persisted hydrate for cross-process CLI hosts; None when stale.
+fn stored_character_cache(conn: &Connection, key: &str) -> Result<Option<Json>> {
+    let row = conn
+        .query_row("SELECT data FROM character_cache WHERE id = 1", [], |r| r.get::<_, String>(0))
+        .optional()?;
+    let Some(row) = row else { return Ok(None) };
+    let stored: Json = serde_json::from_str(&row)?;
+    if stored.get("key").and_then(|k| k.as_str()) != Some(key) {
+        return Ok(None);
+    }
+    let inner = stored.get("entry").cloned().unwrap_or(Json::Object(Map::new()));
+    Ok(Some(inner))
+}
+
+fn store_character_cache(conn: &Connection, key: &str, entry: &Json) -> Result<()> {
+    ensure_character_cache_table(conn)?;
+    conn.execute(
+        "INSERT OR REPLACE INTO character_cache (id, data) VALUES (1, ?)",
+        params![serde_json::to_string(&json!({"key": key, "entry": entry}))?],
+    )?;
+    Ok(())
+}
+
+/// Return the resident hydrated character, hydrating once and reusing thereafter.
+/// The returned (state, card, durable) are treated as read-only.
+pub fn load_cached_character(
+    config: &Json, conn: Option<&Connection>,
+) -> Result<(Json, Json, Option<Json>)> {
+    let card_path = PathBuf::from(get_s(config, "card").ok_or_else(|| LoopError::invalid("config requires card"))?);
+    let log_path = get_s(config, "log").map(PathBuf::from);
+    let card_mtime = std::fs::metadata(&card_path).ok().and_then(|m| m.modified().ok())
+        .map(|t| t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0));
+    let log_mtime = log_path.as_ref().and_then(|p| {
+        if p.exists() {
+            std::fs::metadata(p).ok().and_then(|m| m.modified().ok())
+                .map(|t| t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0))
+        } else {
+            None
+        }
+    });
+    let mut durable = None;
+    if let Some(conn) = conn {
+        ensure_durable_schema(conn)?;
+        durable = load_durable(conn)?;
+        if durable.is_none() {
+            if let Some(log) = &log_path {
+                durable = import_log_yaml(conn, log)?;
+            }
+        }
+    }
+    // Durable commits change the row without touching file mtimes, so the
+    // durable revision/timestamp joins the cache key.
+    let durable_stamp: Option<(Value, Value)> = conn.and_then(|conn| {
+        conn.query_row(
+            "SELECT json_extract(data, '$.revision'), json_extract(data, '$.updated_at') FROM durable_state WHERE id=1",
+            [],
+            |r| Ok((r.get::<_, Option<Value>>(0)?, r.get::<_, Option<Value>>(1)?)),
+        )
+        .ok()
+    });
+    let base_key = character_cache_key(config, card_mtime, log_mtime);
+    let key = format!("{base_key}|{}", serde_json::to_string(&durable_stamp)?);
+    if let Some(entry) = RESIDENT_CHARACTERS.lock().unwrap().get(&key) {
+        return Ok((
+            entry["state"].clone(),
+            entry["card"].clone(),
+            entry.get("durable").cloned(),
+        ));
+    }
+    if let Some(conn) = conn {
+        if let Some(entry) = stored_character_cache(conn, &key)? {
+            RESIDENT_CHARACTERS.lock().unwrap().insert(key.clone(), entry.clone());
+            return Ok((entry["state"].clone(), entry["card"].clone(), entry.get("durable").cloned()));
+        }
+    }
+    let card = golem::load_character(&card_path, get_s(config, "slug"))?;
+    let (mut state, durable) = if let Some(durable) = &durable {
+        (golem::overlay_durable(&card, Some(durable), config.get("goal_changes"))?, Some(durable.clone()))
+    } else {
+        let (state, durable) = golem::overlay_log(&card, log_path.as_deref(), config.get("goal_changes"))?;
+        (state, durable)
+    };
+    db::check_character_files(config, &card, durable.as_ref())?;
+    if let Some(cid) = get_s(config, "character_id") {
+        state.as_object_mut().unwrap().insert("character_id".to_string(), json!(cid));
+    }
+    let memory_version = json!([key.split('|').next().unwrap_or(""), log_mtime]);
+    state.as_object_mut().unwrap().insert("_memory_version".to_string(), json!(serde_json::to_string(&memory_version)?));
+    let entry = json!({"card": card, "state": state, "durable": durable});
+    RESIDENT_CHARACTERS.lock().unwrap().insert(key.clone(), entry.clone());
+    if let Some(conn) = conn {
+        store_character_cache(conn, &key, &entry)?;
+    }
+    Ok((entry["state"].clone(), entry["card"].clone(), entry.get("durable").cloned()))
+}
+
+/// Owner fallback for legacy databases without a character id on the runtime row.
+pub fn cached_identity(conn: &Connection) -> Option<String> {
+    let row = conn
+        .query_row("SELECT data FROM character_cache WHERE id = 1", [], |r| r.get::<_, String>(0))
+        .optional().ok()??;
+    let entry: Json = serde_json::from_str(&row).ok()?;
+    entry
+        .pointer("/entry/state/character_id")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+}
+
+/// Move a legacy embedded character cache out of the runtime row (one-time).
+pub fn migrate_runtime_row(conn: &Connection, config: &mut Json) -> Result<()> {
+    if !config.as_object().unwrap().contains_key("cached_character") {
+        return Ok(());
+    }
+    let legacy = config.as_object_mut().unwrap().remove("cached_character").unwrap();
+    ensure_character_cache_table(conn)?;
+    let card_path = PathBuf::from(get_s(config, "card").unwrap_or(""));
+    let log_path = get_s(config, "log").map(PathBuf::from);
+    let key = character_cache_key(
+        config,
+        card_path.metadata().ok().and_then(|m| m.modified().ok()).map(|t| t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0)),
+        log_path.and_then(|p| p.metadata().ok()).and_then(|m| m.modified().ok()).map(|t| t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0)),
+    );
+    let stored = json!({
+        "card_mtime": legacy.get("card_mtime"),
+        "log_mtime": legacy.get("log_mtime"),
+        "goal_changes": legacy.get("goal_changes"),
+        "card": legacy.get("card"),
+        "state": legacy.get("state"),
+        "durable": legacy.get("durable"),
+    });
+    conn.execute(
+        "INSERT OR REPLACE INTO character_cache (id, data) VALUES (1, ?)",
+        params![serde_json::to_string(&json!({"key": key, "entry": stored}))?],
+    )?;
+    conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&*config)?])?;
+    Ok(())
+}
+
+/// Extract core identity and voice constraints without dumping full memories or history.
+pub fn build_identity_anchor(card: &Json, state: &Json) -> Json {
+    let mut anchor = Map::new();
+    for key in [
+        "name", "call_name", "character_id", "cognitive_bias", "cognitive_gift", "voice",
+        "pleasure_sources", "physical_pleasure_sources", "co_residents",
+    ] {
+        if let Some(v) = card.get(key) {
+            anchor.insert(key.to_string(), v.clone());
+        }
+    }
+    if let Some(boundaries) = arr(card.get("intimacy_boundaries").unwrap_or(&Json::Null))
+        .iter()
+        .filter_map(|v| s(v))
+        .filter(|v| !v.trim().is_empty())
+        .map(|v| v.to_string())
+        .collect::<Vec<_>>()
+    {
+        if !boundaries.is_empty() {
+            anchor.insert("intimacy_boundaries".to_string(), json!(boundaries));
+        }
+    }
+    if golem::canon_adult(state) {
+        if let Some(v) = card.get("sexual_pleasure_sources") {
+            anchor.insert("sexual_pleasure_sources".to_string(), v.clone());
+        }
+    }
+    for key in ["active_focus", "defense_posture", "social_facade"] {
+        if let Some(v) = state.get(key) {
+            anchor.insert(key.to_string(), v.clone());
+        }
+    }
+    Json::Object(anchor)
+}
+
+/// Match stored memory cues against incoming event text for on-demand recall.
+pub fn extract_memory_cues(event: &Json, stimulus: &Json, memories: &Json) -> Vec<String> {
+    let explicit: Vec<String> = arr(&stimulus.get("memory_cues").cloned().unwrap_or(Json::Null).or_empty())
+        .iter()
+        .filter_map(|c| s(c).map(|x| x.trim().to_casefold()))
+        .filter(|c| !c.is_empty())
+        .collect();
+    let mut seen: std::collections::HashSet<String> = explicit.iter().cloned().collect();
+    let conversation = stimulus.get("conversation").cloned().unwrap_or(Json::Object(Map::new()));
+    if !conversation.is_object() {
+        return explicit;
+    }
+    let haystack = crate::projection::memory_cue_text(event, &conversation);
+    if haystack.is_empty() || !memories.is_object() {
+        return explicit;
+    }
+    let mut matched = explicit.clone();
+    for bucket in ["detailed", "footnote", "dream"] {
+        for entry in arr(memories.get(bucket).unwrap_or(&Json::Null)) {
+            if !entry.is_object() {
+                continue;
+            }
+            for cue in arr(entry.get("cues").unwrap_or(&Json::Null)) {
+                let Some(cue_text) = s(cue).map(|c| c.trim().to_string()) else { continue };
+                if cue_text.is_empty() || seen.contains(&cue_text.to_casefold()) {
+                    continue;
+                }
+                if cue_occurs(&cue_text.to_casefold(), &haystack) {
+                    matched.push(cue_text.clone());
+                    seen.insert(cue_text.to_casefold());
+                }
+            }
+        }
+    }
+    matched
+}
+
+/// Read (and migrate) the runtime config row.
+pub fn runtime_config(conn: &Connection, character_id: Option<&str>) -> Result<Json> {
+    let row = conn
+        .query_row("SELECT data FROM runtime WHERE id = 1", [], |r| r.get::<_, String>(0))
+        .optional()?
+        .ok_or_else(|| LoopError::invalid("Initialize the character database first"))?;
+    let mut config: Json = serde_json::from_str(&row)?;
+    migrate_runtime_row(conn, &mut config)?;
+    if config.get("profile").and_then(b).unwrap_or(false) {
+        let db_file: String = conn.query_row("PRAGMA database_list", [], |r| r.get::<_, String>(2))?;
+        let directory = Path::new(&db_file).parent().unwrap().to_path_buf();
+        if directory.file_name().and_then(|n| n.to_str()) != get_s(&config, "character_id") {
+            return Err(LoopError::invalid("Profile database must stay in its character's directory"));
+        }
+        for (field, filename) in [("card", "character.yaml"), ("log", "character_log.yaml")] {
+            let path = directory.join(filename);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                let meta = std::fs::metadata(&path);
+                match meta {
+                    Ok(m) if m.nlink() == 1 && m.is_file() => {}
+                    _ => return Err(LoopError::invalid(format!("Profile requires a private {filename} in {}", directory.display()))),
+                }
+            }
+            config.as_object_mut().unwrap().insert(field.to_string(), json!(path.to_string_lossy()));
+        }
+    }
+    if let Some(cid) = character_id {
+        if get_s(&config, "character_id") != Some(cid) {
+            if get_s(&config, "character_id").is_some() || config.get("lifecycle").is_some() {
+                return Err(LoopError::invalid("Character ID does not match the selected database"));
+            }
+            // Adopt an existing single-character database in place.
+            config.as_object_mut().unwrap().insert("character_id".to_string(), json!(cid));
+            load_cached_character(&config, Some(conn))?;
+            conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&config)?])?;
+        }
+    }
+    if get_s(&config, "lifecycle") == Some("deleted") {
+        db::clear_activity_and_archive(conn)?;
+    } else if config.get("relationship_store_version").is_none() {
+        relationships::initialize(conn, &mut config)?;
+        conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&config)?])?;
+    }
+    let mut changed = false;
+    if crate::behavior::ensure_default(&mut config, crate::now_utc())? {
+        changed = true;
+    }
+    if crate::behavior::ensure_default_capabilities(&mut config) {
+        changed = true;
+    }
+    if changed {
+        conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&config)?])?;
+    }
+    Ok(config)
+}
+
+/// Setup arguments for `setup`.
+pub struct SetupArgs {
+    pub card: PathBuf,
+    pub log: Option<PathBuf>,
+    pub slug: Option<String>,
+    pub import_history: Option<PathBuf>,
+    pub history_at: Option<String>,
+    pub idle_seconds: u64,
+    pub character_id: Option<String>,
+}
+
+/// Create a new character runtime row, events table, and indexes.
+pub fn setup(conn: &Connection, args: &SetupArgs, now: DateTime<Utc>) -> Result<Json> {
+    ensure_activity_schema(conn)?;
+    ensure_durable_schema(conn)?;
+    let card = args.card.canonicalize().map_err(|e| LoopError::Invalid(e.to_string()))?;
+    let log = match &args.log {
+        Some(l) => Some(l.canonicalize().map_err(|e| LoopError::Invalid(e.to_string()))?),
+        None => None,
+    };
+    if let Some(log) = &log {
+        import_log_yaml(conn, log)?;
+    }
+    let owner = args.character_id.clone();
+    let mut slug = args.slug.clone();
+    let data: Json = serde_yaml::from_str(&std::fs::read_to_string(&card)?)?;
+    if owner.is_some() && slug.is_none() {
+        if let Some(characters) = data.get("characters").and_then(|c| c.as_object()) {
+            if characters.is_object() {
+                slug = owner.clone();
+            }
+        }
+    }
+    let mut history = match &args.import_history {
+        Some(p) => db::read_object(&p.to_string_lossy())?,
+        None => Json::Object(Map::new()),
+    };
+    if let Some(at) = &args.history_at {
+        if history.get("last_event_at").is_some() {
+            return Err(LoopError::invalid("Imported history already has a timestamp"));
+        }
+        history.as_object_mut().unwrap().insert(
+            "last_event_at".to_string(),
+            json!(crate::parse_event_time_str(at)?.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+        );
+    } else if let Some(last) = history.get("last_event_at").cloned() {
+        history.as_object_mut().unwrap().insert(
+            "last_event_at".to_string(),
+            json!(crate::parse_event_time(&last)?.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+        );
+    } else {
+        history.as_object_mut().unwrap().insert(
+            "last_event_at".to_string(),
+            json!(now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+        );
+    }
+    if args.idle_seconds < 1 {
+        return Err(LoopError::invalid("--idle-seconds must be at least 1"));
+    }
+    let mut config = Map::new();
+    config.insert("card".to_string(), json!(card.to_string_lossy()));
+    config.insert("log".to_string(), json!(log.as_ref().map(|p| p.to_string_lossy().to_string())));
+    config.insert("slug".to_string(), json!(slug));
+    if let Some(owner) = &owner {
+        config.insert("character_id".to_string(), json!(owner));
+    }
+    config.insert("idle_seconds".to_string(), json!(args.idle_seconds));
+    config.insert("history".to_string(), history);
+    config.insert(
+        "idle_at".to_string(),
+        json!((now + chrono::Duration::seconds(args.idle_seconds as i64)).timestamp() as f64),
+    );
+    let mut config = Json::Object(config);
+    crate::behavior::ensure_default(&mut config, now)?;
+    load_cached_character(&config, Some(conn))?;
+    conn.execute("CREATE TABLE runtime (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)", [])?;
+    conn.execute(
+        "CREATE TABLE events (
+            id TEXT PRIMARY KEY,
+            due REAL NOT NULL,
+            input TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'queued',
+            request TEXT,
+            decision TEXT
+        )",
+        [],
+    )?;
+    conn.execute("CREATE INDEX due_events ON events (status, due)", [])?;
+    ensure_contact_indexes_safe(conn)?;
+    conn.execute(
+        "CREATE TABLE observations (event_id TEXT PRIMARY KEY, topic TEXT NOT NULL, data TEXT NOT NULL)",
+        [],
+    )?;
+    conn.execute("CREATE INDEX observation_topics ON observations (topic)", [])?;
+    relationships::initialize(conn, &mut config)?;
+    conn.execute("INSERT INTO runtime VALUES (1, ?)", params![serde_json::to_string(&config)?])?;
+    Ok(json!({"initialized": true}))
+}
+
+fn ensure_contact_indexes_safe(conn: &Connection) -> Result<()> {
+    db::ensure_contact_indexes(conn)
+}
+
+trait OrEmptyArray {
+    fn or_empty(self) -> Json;
+}
+impl OrEmptyArray for Json {
+    fn or_empty(self) -> Json {
+        if self.is_null() { Json::Array(vec![]) } else { self }
+    }
+}
+
+#[allow(unused)]
+fn unused(_: Option<i64>, _: Option<bool>) {
+    let _ = (get_i(&Json::Null, ""), get_b(&Json::Null, ""));
+    let _ = obj(&Json::Null);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identity_anchor_extracts_core_fields() {
+        let card = json!({
+            "name": "Ava", "call_name": "Av", "character_id": "ava",
+            "cognitive_bias": "b", "cognitive_gift": "g",
+            "voice": {"register": "warm"}, "pleasure_sources": ["tea"],
+            "intimacy_boundaries": ["one", "  ", "two"],
+            "sexual_pleasure_sources": ["x"],
+            "history_anchors": "not included",
+        });
+        let state = json!({"canon_adult": true, "active_focus": "Realm X", "defense_posture": "none", "social_facade": "cool"});
+        let anchor = build_identity_anchor(&card, &state);
+        assert_eq!(anchor["name"], json!("Ava"));
+        assert_eq!(anchor["intimacy_boundaries"], json!(["one", "two"]));
+        assert_eq!(anchor["sexual_pleasure_sources"], json!(["x"]));
+        assert_eq!(anchor["active_focus"], json!("Realm X"));
+        assert!(anchor.get("history_anchors").is_none());
+        // Non-adult state drops sexual sources.
+        let anchor2 = build_identity_anchor(&card, &json!({"canon_adult": false}));
+        assert!(anchor2.get("sexual_pleasure_sources").is_none());
+    }
+
+    #[test]
+    fn extract_memory_cues_matches_authored_cues() {
+        let event = json!({"text": "It is raining again"});
+        let stimulus = json!({"memory_cues": ["Storm"]});
+        let memories = json!({"detailed": [{"cues": ["rain", "thunder"], "summary": "s"}]});
+        let cues = extract_memory_cues(&event, &stimulus, &memories);
+        assert!(cues.contains(&"storm".to_string()));
+        assert!(cues.contains(&"rain".to_string()));
+        assert!(!cues.contains(&"thunder".to_string()));
+    }
+}

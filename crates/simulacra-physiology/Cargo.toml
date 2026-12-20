@@ -1,0 +1,13 @@
+[package]
+name = "simulacra-physiology"
+version.workspace = true
+edition.workspace = true
+description = "Deterministic physiology scales, calibration, and leaf somatic math (port of golem_physiology.py + golem_time.py)."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+regex.workspace = true
+lazy_static.workspace = true
+thiserror.workspace = true

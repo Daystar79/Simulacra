@@ -1,0 +1,14 @@
+[package]
+name = "simulacra-core"
+version.workspace = true
+edition.workspace = true
+description = "Core types, somatic model, and decision contract validation (port of golem_somatic.py + lifecycle resolve validation)."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+simulacra-physiology = { path = "../simulacra-physiology" }
+regex.workspace = true
+lazy_static.workspace = true
+thiserror.workspace = true

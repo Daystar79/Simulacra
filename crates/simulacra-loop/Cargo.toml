@@ -1,0 +1,21 @@
+[package]
+name = "simulacra-loop"
+version.workspace = true
+edition.workspace = true
+description = "The persistent Golem loop: wake_character, resolve, advance, pending_request, projection (port of golem_loop.py + golem_loop_modules)."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+rusqlite.workspace = true
+chrono.workspace = true
+regex.workspace = true
+lazy_static.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+simulacra-physiology = { path = "../simulacra-physiology" }
+simulacra-core = { path = "../simulacra-core" }
+simulacra-voice = { path = "../simulacra-voice" }
+simulacra-memory = { path = "../simulacra-memory" }
+simulacra-goals = { path = "../simulacra-goals" }

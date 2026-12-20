@@ -1,0 +1,805 @@
+//! Turn resolution: validate a host decision against the pending request,
+//! apply activity/behavior/body effects, record memories and observations,
+//! and mark the event resolved (port of `lifecycle.resolve`).
+
+use super::core::{
+    apply_appraisal, copied_card_field, enqueue, record_body_check_stats, record_need_deferrals,
+    record_voice_drift_stats, require_consistent_reply, states_sleep_onset, stabilize_incomplete_stimulus,
+    validated_body_check, BODY_STIMULUS_FIELDS, PRESSING_NEED_BANDS,
+};
+use crate::activities::{active_activity, apply_activity_decision};
+use crate::cache::{cached_identity, load_cached_character, runtime_config};
+use crate::db::{completed_event, ensure_activity_schema};
+use crate::projection::{is_tuck_in, resolve_relationship_target};
+use crate::support::learning::{ensure_episode_index, index_episode, topic_key};
+use crate::support::memory::cue_keys;
+use crate::support::recall::{self, physical_intensity};
+use crate::support::residue;
+use crate::support::{goals, voice};
+use crate::{arr, b, get, get_s, i, s, Json, LoopError, Result};
+use chrono::{DateTime, Utc};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Map, Value};
+use std::collections::HashSet;
+
+fn body_field_set() -> HashSet<&'static str> {
+    BODY_STIMULUS_FIELDS.into_iter().collect()
+}
+
+fn keys_of(v: &Json) -> HashSet<String> {
+    v.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default()
+}
+
+/// True when the value is a present, nonempty JSON object.
+fn nonempty_object(v: &Json) -> bool {
+    v.as_object().map(|o| !o.is_empty()).unwrap_or(false)
+}
+
+/// Resolve one pending event with the host's decision.
+pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime<Utc>) -> Result<Json> {
+    let mut config = runtime_config(conn, None)?;
+    let owner = get_s(&config, "character_id").map(|s| s.to_string());
+    if let Some(owner) = &owner {
+        if decision.get("character_id").and_then(s) != Some(owner.as_str()) {
+            return Err(LoopError::invalid("Decision must include the pending character_id"));
+        }
+    } else if decision.get("character_id").is_some() {
+        if decision.get("character_id").and_then(s) != cached_identity(conn).as_deref() {
+            return Err(LoopError::invalid("Decision belongs to a different character"));
+        }
+    }
+    let event_id = match get_s(decision, "id") {
+        Some(id) => id.to_string(),
+        None => return Err(LoopError::invalid("Decision requires an event id")),
+    };
+    for key in ["action", "outcome"] {
+        if let Some(v) = decision.get(key) {
+            if !v.is_string() {
+                return Err(LoopError::invalid("Decision action and outcome must be text"));
+            }
+        }
+    }
+    if let Some(reply) = decision.get("reply") {
+        if !reply.is_string() {
+            return Err(LoopError::invalid("Character reply must be text"));
+        }
+    }
+    let plans_val = decision.get("plans").cloned().unwrap_or(Json::Array(vec![]));
+    if !plans_val.is_array() || arr(&plans_val).iter().any(|p| !p.is_object()) {
+        return Err(LoopError::invalid("Decision plans must be an array of event objects"));
+    }
+    if let Some(activity) = decision.get("activity") {
+        if !activity.is_object() {
+            return Err(LoopError::invalid("Decision activity must be an object"));
+        }
+    }
+    let mut learning: Option<Json> = None;
+    if let Some(learn) = decision.get("learning") {
+        if !learn.is_object() {
+            return Err(LoopError::invalid("Decision learning must be an object"));
+        }
+        topic_key(learn.get("topic").unwrap_or(&Json::Null))?;
+        match learn.get("observation") {
+            Some(obs) if matches!(s(obs), Some(t) if !t.trim().is_empty()) => {}
+            _ => return Err(LoopError::invalid("Decision learning requires an observation")),
+        }
+        let sources = learn.get("sources").cloned().unwrap_or(Json::Array(vec![]));
+        if !sources.is_array() || arr(&sources).iter().any(|x| !x.is_string()) {
+            return Err(LoopError::invalid("Learning sources must be an array of text references"));
+        }
+        learning = Some(learn.clone());
+    }
+    let mut remember_entries: Vec<Json> = Vec::new();
+    if let Some(raw_rem) = decision.get("remember") {
+        let raw_list: Vec<Json> = if raw_rem.is_object() {
+            vec![raw_rem.clone()]
+        } else if raw_rem.is_array() && arr(raw_rem).iter().all(|x| x.is_object()) {
+            arr(raw_rem).to_vec()
+        } else {
+            return Err(LoopError::invalid("Decision remember must be a memory object or list of memory objects"));
+        };
+        for (idx, item) in raw_list.iter().enumerate() {
+            let fallback_id = if raw_list.len() == 1 {
+                format!("mem:{event_id}")
+            } else {
+                format!("mem:{event_id}:{}", idx + 1)
+            };
+            let mem_id = match item.get("id") {
+                None | Some(Value::Null) => fallback_id,
+                Some(Value::String(st)) if st.is_empty() => fallback_id,
+                Some(Value::String(st)) => st.clone(),
+                Some(_) => return Err(LoopError::invalid("Remembered memory id must be nonempty text")),
+            };
+            if mem_id.trim().is_empty() {
+                return Err(LoopError::invalid("Remembered memory id must be nonempty text"));
+            }
+            if mem_id.trim().starts_with("dream:") {
+                return Err(LoopError::invalid("The dream: memory ID prefix is reserved for waking recall"));
+            }
+            let kind = match item.get("kind") {
+                Some(v) if v.is_string() => s(v).unwrap_or("").trim().to_string(),
+                _ => String::new(),
+            };
+            let kind = if item.get("kind").is_none() { "detailed".to_string() } else { kind };
+            if !["detailed", "footnote", "dream"].contains(&kind.as_str()) {
+                return Err(LoopError::invalid("Remembered memory kind must be detailed, footnote, or dream"));
+            }
+            let summary = match item.get("summary") {
+                Some(v) if matches!(s(v), Some(t) if !t.trim().is_empty()) => s(v).unwrap().trim().to_string(),
+                _ => return Err(LoopError::invalid("Remembered memory requires a nonempty summary")),
+            };
+            let reason = match item.get("reason") {
+                None | Some(Value::Null) => "Saved during turn".to_string(),
+                Some(Value::String(st)) if st.is_empty() => "Saved during turn".to_string(),
+                Some(Value::String(st)) if !st.trim().is_empty() => st.trim().to_string(),
+                _ => return Err(LoopError::invalid("Remembered memory reason must be nonempty text")),
+            };
+            let mut cues: Vec<String> = cue_keys(item.get("cues").unwrap_or(&Json::Null))?.into_iter().collect();
+            cues.sort();
+            if cues.is_empty() {
+                return Err(LoopError::invalid("Remembered memory requires at least one recall cue"));
+            }
+            let mut entry = recall::retention_fields(item)?;
+            let entry_obj = entry.as_object_mut().unwrap();
+            entry_obj.insert("id".to_string(), json!(mem_id.trim()));
+            entry_obj.insert("kind".to_string(), json!(kind));
+            entry_obj.insert("summary".to_string(), json!(summary));
+            entry_obj.insert("reason".to_string(), json!(reason));
+            entry_obj.insert("cues".to_string(), json!(cues));
+            remember_entries.push(entry);
+        }
+    }
+    let row = conn
+        .query_row(
+            "SELECT status, decision, request FROM events WHERE id = ?",
+            params![&event_id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?)),
+        )
+        .optional()?;
+    if let Some((status, saved_decision, _)) = &row {
+        if status == "resolved" {
+            let mut accepted: Json = serde_json::from_str(saved_decision.as_deref().unwrap_or("null"))?;
+            if let Some(owner) = &owner {
+                accepted
+                    .as_object_mut()
+                    .unwrap()
+                    .entry("character_id".to_string())
+                    .or_insert(json!(owner));
+            }
+            if accepted == *decision {
+                let mut out = json!({"id": event_id, "resolved": false});
+                if let Some(receipt) = completed_event(conn, &event_id)? {
+                    if let Some(next) = receipt.get("next_wake_at") {
+                        out.as_object_mut().unwrap().insert("next_wake_at".to_string(), next.clone());
+                    }
+                }
+                return Ok(out);
+            }
+        }
+    }
+    if !matches!(&row, Some((status, _, Some(_))) if status == "pending") {
+        return Err(LoopError::invalid("Decision must refer to the pending event"));
+    }
+    let request_str = row.as_ref().unwrap().2.clone().unwrap();
+    let mut request: Json = serde_json::from_str(&request_str)?;
+
+    let fields = body_field_set();
+    let mut misplaced: HashSet<String> = keys_of(decision).into_iter().filter(|k| fields.contains(k.as_str())).collect();
+    if let Some(top) = decision.get("stimulus") {
+        if top.is_object() {
+            for k in keys_of(top) {
+                if fields.contains(k.as_str()) || k == "activity" {
+                    misplaced.insert(k);
+                }
+            }
+        }
+    }
+    if let Some(exp) = decision.get("experience") {
+        if exp.is_object() {
+            for k in keys_of(exp) {
+                if (fields.contains(k.as_str()) && k != "food_intake") || k == "activity" {
+                    misplaced.insert(k);
+                }
+            }
+        }
+    }
+    if !misplaced.is_empty() {
+        let mut paths: Vec<String> = misplaced.into_iter().collect();
+        paths.sort();
+        let paths = paths.iter().map(|k| format!("experience.stimulus.{k}")).collect::<Vec<_>>().join(", ");
+        return Err(LoopError::invalid(format!("Move misplaced stimulus fields to {paths}")));
+    }
+
+    let choice = crate::behavior::validate_choice(decision, &request)?;
+    let mut resolution: Option<Json> = None;
+    if let Some(choice) = &choice {
+        let speaker = resolve_relationship_target(&request["event"], None);
+        let res = crate::behavior::record_choice(conn, &config, &request, choice, speaker.as_deref(), now)?;
+        request.as_object_mut().unwrap().insert("behavior_resolution".to_string(), res.clone());
+        resolution = Some(res);
+    }
+    let original_decision = decision.clone();
+    let mut decision = decision.clone();
+    let mut raw_experience = decision.get("experience").cloned().unwrap_or(Json::Object(Map::new()));
+    let mut remember_entries = remember_entries;
+    let mut learning = learning;
+    if let Some(res) = &resolution {
+        if get_s(res, "status") == Some("blocked") || get_s(res, "status") == Some("unavailable") {
+            // Keep the attempted choice in the ledger. Its claimed consequences
+            // cannot change the body or persist as accomplished work.
+            let stripped: Map<String, Json> = decision
+                .as_object()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|(k, _)| {
+                    !["action", "outcome", "activity", "experience", "appraisal", "goal_events", "motivation_events", "learning", "remember", "dream", "notebook", "reply"]
+                        .contains(&k.as_str())
+                })
+                .collect();
+            decision = Json::Object(stripped);
+            decision.as_object_mut().unwrap().insert(
+                "body_check".to_string(),
+                json!({"ate": false, "slept": false, "sensation": "none"}),
+            );
+            raw_experience = Json::Object(Map::new());
+            remember_entries = Vec::new();
+            learning = None;
+        }
+    }
+    if get_s(&request["event"], "trigger") == Some("behavior_timer") && decision.get("reply").is_some() {
+        return Err(LoopError::invalid("Use behavior contact to send an autonomous message"));
+    }
+    let mut draft_reply: Option<String> = get_s(&decision, "reply").map(|s| s.to_string());
+    if let Some(res) = &resolution {
+        if get_s(res, "status") == Some("pending") {
+            draft_reply = get_s(&choice.clone().unwrap_or(Json::Null), "message").map(|s| s.to_string());
+            let contact_stimulus = if raw_experience.is_object() {
+                raw_experience.get("stimulus").cloned().unwrap_or(Json::Object(Map::new()))
+            } else {
+                Json::Null
+            };
+            let decision_keys = keys_of(&decision);
+            let bad = ["action", "activity", "outcome"].iter().any(|k| decision_keys.contains(*k))
+                || !raw_experience.is_object()
+                || keys_of(&raw_experience).iter().any(|k| !["appraisal", "stimulus"].contains(&k.as_str()))
+                || !contact_stimulus.is_object()
+                || keys_of(&contact_stimulus).iter().any(|k| k != "emotions");
+            if bad {
+                return Err(LoopError::invalid("Resolve the contact outcome after the host reports delivery or a response"));
+            }
+        }
+    }
+    let mut card: Option<Json> = None;
+    if draft_reply.is_some() || decision.get("dialect").is_some() {
+        let (_, c, _) = load_cached_character(&config, Some(conn))?;
+        card = Some(c);
+    }
+    if let Some(reply) = &draft_reply {
+        if let Some(field) = copied_card_field(card.as_ref().unwrap_or(&Json::Null), reply)? {
+            return Err(LoopError::invalid(format!(
+                "Draft reply copies card field {field}. Render this beat in the character's own words."
+            )));
+        }
+    }
+    let mut result = json!({"id": event_id, "resolved": true});
+    let mut activity_transition: Option<Json> = None;
+    let mut activity: Option<Json> = decision.get("activity").cloned();
+    let mut due_sleep = false;
+    if let Some(due_event) = get_s(&request["event"], "activity_due") {
+        let due = conn
+            .query_row(
+                "SELECT id, state FROM activities WHERE due_event_id=? AND status='due'",
+                params![due_event],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        if let Some((due_id, due_state)) = due {
+            due_sleep = due_state == "sleeping";
+            if activity.as_ref().map(|a| !nonempty_object(a)).unwrap_or(true) && due_sleep {
+                activity = Some(json!({"op": "complete", "id": due_id}));
+            }
+            let ok = match &activity {
+                Some(a) if nonempty_object(a) => {
+                    get_s(a, "id") == Some(due_id.as_str())
+                        && ["complete", "extend", "interrupt"].contains(&get_s(a, "op").unwrap_or(""))
+                }
+                _ => false,
+            };
+            if !ok {
+                return Err(LoopError::invalid("A due activity decision must complete, extend, or interrupt that activity"));
+            }
+        }
+    }
+    let observed_activity = request.pointer("/event/stimulus/activity").and_then(s).map(|s| s.to_string());
+    if activity.as_ref().map(|a| !nonempty_object(a)).unwrap_or(true)
+        && matches!(observed_activity.as_deref(), Some("awake") | Some("resting"))
+    {
+        let sleep = active_activity(conn)?;
+        if let Some(sleep) = sleep {
+            if get_s(&sleep, "state") == Some("sleeping") {
+                activity = Some(json!({"op": "interrupt", "id": get_s(&sleep, "id").unwrap_or(""), "state": observed_activity.as_deref().unwrap_or("")}));
+            }
+        }
+    }
+    if let Some(act) = &activity {
+        if nonempty_object(act) {
+            let mut act = act.clone();
+            if get_s(&act, "op") == Some("start") {
+                if let Some(action) = get_s(&decision, "action").filter(|a| !a.is_empty()) {
+                    if act.get("data").map(|d| d.is_object()).unwrap_or(true) {
+                        let mut data = act.get("data").cloned().unwrap_or(Json::Object(Map::new()));
+                        let mut data_obj = Map::new();
+                        data_obj.insert("action".to_string(), json!(action));
+                        if let Some(existing) = data.as_object() {
+                            for (k, v) in existing {
+                                data_obj.insert(k.clone(), v.clone());
+                            }
+                        }
+                        data = Json::Object(data_obj);
+                        act.as_object_mut().unwrap().insert("data".to_string(), data);
+                    }
+                }
+            }
+            activity_transition = Some(apply_activity_decision(conn, &act, &event_id, get_s(&request, "at").unwrap_or(""))?);
+        }
+    }
+    if get_s(&config["history"], "activity") != Some("sleeping")
+        && is_tuck_in(&request["event"])
+        && states_sleep_onset(&decision)
+        && activity_transition.as_ref().and_then(|t| get_s(t, "state")) != Some("sleeping")
+    {
+        return Err(LoopError::invalid("If the character falls asleep, include a timed sleeping activity in the decision"));
+    }
+    // Cross-checks compare structured fields against structured records only;
+    // the host never grades her feelings, only the paperwork and its contradictions.
+    let experience_fields = if raw_experience.is_object() { raw_experience.clone() } else { Json::Object(Map::new()) };
+    let observed_fields = experience_fields.get("stimulus").cloned().unwrap_or(Json::Object(Map::new()));
+    let observed_keys = keys_of(&observed_fields);
+    let scheduled_intake = activity_transition
+        .as_ref()
+        .and_then(|t| t.get("effects"))
+        .map(|e| e.get("food_intake").is_some())
+        .unwrap_or(false);
+    let meal_recorded = scheduled_intake || experience_fields.get("food_intake").is_some() || observed_fields.get("food_intake").is_some();
+    let slept_during_tick = get_s(&request["tick"]["next_history"], "activity") == Some("sleeping");
+    let completed_bodily_activity = get_s(&request["event"], "activity_due").is_some()
+        && activity_transition.as_ref().and_then(|t| get_s(t, "op")) == Some("complete")
+        && (scheduled_intake || due_sleep);
+    let body_check = if decision.get("body_check").is_none()
+        && completed_bodily_activity
+        && !(experience_fields.get("food_intake").is_some() || observed_keys.iter().any(|k| fields.contains(k.as_str())))
+    {
+        json!({"ate": scheduled_intake, "slept": slept_during_tick, "sensation": "none"})
+    } else {
+        validated_body_check(&decision)?
+    };
+    if meal_recorded && b(&body_check["ate"]) == Some(false) {
+        return Err(LoopError::invalid("Food intake is recorded this turn; body_check.ate contradicts the record"));
+    }
+    let sleeping_now = activity_transition.as_ref().and_then(|t| get_s(t, "state")) == Some("sleeping") || slept_during_tick;
+    if b(&body_check["slept"]) == Some(true) && !sleeping_now {
+        return Err(LoopError::invalid("body_check.slept is asserted without a sleeping activity this turn"));
+    }
+    if get_s(&body_check, "sensation") == Some("felt") && !observed_keys.iter().any(|k| fields.contains(k.as_str())) {
+        return Err(LoopError::invalid("body_check.sensation is \"felt\" without a bodily field in experience.stimulus"));
+    }
+    let pressing = request.get("pressing_needs").cloned().unwrap_or(Json::Array(vec![]));
+    if !arr(&pressing).is_empty() && get_s(&request["event"], "kind") == Some("idle") {
+        let deferral_val = decision.get("need_deferral").cloned().unwrap_or(Json::Null);
+        let deferrals: Vec<Json> = if deferral_val.is_object() {
+            vec![deferral_val]
+        } else if deferral_val.is_array() && arr(&deferral_val).iter().all(|x| x.is_object()) {
+            arr(&deferral_val).to_vec()
+        } else {
+            vec![]
+        };
+        for item in &deferrals {
+            let ok = matches!(s(item.get("need").unwrap_or(&Json::Null)), Some(n) if !n.trim().is_empty() && PRESSING_NEED_BANDS.iter().any(|band| band.0 == n.trim()))
+                && matches!(s(item.get("reason").unwrap_or(&Json::Null)), Some(r) if !r.trim().is_empty());
+            if !ok {
+                return Err(LoopError::invalid("A need deferral requires a pressing need and a nonempty reason"));
+            }
+        }
+        let mut addressed: HashSet<String> = HashSet::new();
+        if let Some(t) = &activity_transition {
+            match get_s(t, "state") {
+                Some("sleeping") => {
+                    addressed.insert("sleep_debt".to_string());
+                    addressed.insert("fatigue".to_string());
+                }
+                Some("resting") => {
+                    addressed.insert("fatigue".to_string());
+                }
+                _ => {}
+            }
+            if t.get("effects").and_then(|e| e.get("food_intake")).is_some() {
+                addressed.insert("hunger".to_string());
+            }
+        }
+        if let Some(exp) = decision.get("experience").filter(|e| e.is_object()) {
+            let stim = exp.get("stimulus").cloned().unwrap_or(Json::Object(Map::new()));
+            if stim.get("food_intake").is_some() {
+                addressed.insert("hunger".to_string());
+            }
+        }
+        let deferred: HashSet<String> = deferrals
+            .iter()
+            .filter_map(|item| s(item.get("need").unwrap_or(&Json::Null)).map(|n| n.trim().to_string()))
+            .collect();
+        let pressing_needs: HashSet<String> = arr(&pressing).iter().filter_map(|item| get_s(item, "need").map(|n| n.to_string())).collect();
+        let unmet: Vec<String> = arr(&pressing)
+            .iter()
+            .filter_map(|item| get_s(item, "need"))
+            .filter(|need| !addressed.contains(*need) && !deferred.contains(*need))
+            .map(|s| s.to_string())
+            .collect();
+        if !unmet.is_empty() {
+            return Err(LoopError::invalid(format!(
+                "Pressing need(s) {} on an idle turn require an addressing activity or an explicit need_deferral with a reason; the choice stays hers",
+                unmet.join(", ")
+            )));
+        }
+        if !deferrals.is_empty() {
+            let entries: Vec<Json> = deferrals
+                .iter()
+                .filter(|item| {
+                    get_s(item, "need").map(|n| pressing_needs.contains(n.trim())).unwrap_or(false)
+                })
+                .map(|item| {
+                    json!({
+                        "need": get_s(item, "need").unwrap_or("").trim(),
+                        "reason": get_s(item, "reason").unwrap_or(""),
+                        "at": get_s(&request, "at").unwrap_or(""),
+                        "event_id": event_id,
+                    })
+                })
+                .collect();
+            record_need_deferrals(conn, &entries)?;
+            config = runtime_config(conn, None)?;
+        }
+    }
+    if decision.get("experience").is_some() || decision.get("appraisal").is_some() || activity_transition.is_some() {
+        if !raw_experience.is_object() {
+            return Err(LoopError::invalid("Experience must be an object"));
+        }
+        let (mut experience, feedback_warnings) = stabilize_incomplete_stimulus(&request, &raw_experience);
+        if !feedback_warnings.is_empty() {
+            result.as_object_mut().unwrap().insert("body_feedback_warnings".to_string(), json!(feedback_warnings));
+        }
+        let mut stimulus_effects = experience.get("stimulus").cloned().unwrap_or(Json::Object(Map::new()));
+        if !stimulus_effects.is_object() {
+            return Err(LoopError::invalid("Experience stimulus must be an object"));
+        }
+        let observed_activity = get_s(&stimulus_effects, "activity").map(|s| s.to_string());
+        if activity_transition.is_none() && matches!(observed_activity.as_deref(), Some("awake") | Some("resting")) {
+            let sleep = active_activity(conn)?;
+            if let Some(sleep) = sleep {
+                if get_s(&sleep, "state") == Some("sleeping") {
+                    activity_transition = Some(apply_activity_decision(
+                        conn,
+                        &json!({"op": "interrupt", "id": get_s(&sleep, "id").unwrap_or(""), "state": observed_activity.as_deref().unwrap_or("")}),
+                        &event_id,
+                        get_s(&request, "at").unwrap_or(""),
+                    )?);
+                }
+            }
+        }
+        if let Some(t) = &activity_transition {
+            if get_s(t, "op") == Some("start") && (experience.get("food_intake").is_some() || stimulus_effects.get("food_intake").is_some()) {
+                return Err(LoopError::invalid("Duration activity effects apply at completion, not at start"));
+            }
+        }
+        if let Some(t) = &activity_transition {
+            let mut stim_obj = stimulus_effects.as_object().cloned().unwrap_or_default();
+            stim_obj.insert("activity".to_string(), json!(get_s(t, "state").unwrap_or("")));
+            experience.as_object_mut().unwrap().insert("stimulus".to_string(), Json::Object(stim_obj));
+            if let Some(effects) = t.get("effects").and_then(|e| e.as_object()) {
+                for (k, v) in effects {
+                    experience.as_object_mut().unwrap().insert(k.clone(), v.clone());
+                }
+            }
+            stimulus_effects = experience.get("stimulus").cloned().unwrap_or(Json::Object(Map::new()));
+        }
+        if decision.get("appraisal").is_some() && experience.get("appraisal").is_some() {
+            return Err(LoopError::invalid("Supply the turn appraisal once"));
+        }
+        if let Some(food) = experience.get("food_intake") {
+            if !matches!(i(food), Some(n) if (0..=100).contains(&n)) {
+                return Err(LoopError::invalid("Food intake must be an integer score from 0 to 100"));
+            }
+        }
+        let appraisal = decision
+            .get("appraisal")
+            .cloned()
+            .or_else(|| experience.get("appraisal").cloned())
+            .unwrap_or(Json::Object(Map::new()));
+        let draft = if let Some(reply) = &draft_reply {
+            let mut d = decision.clone();
+            d.as_object_mut().unwrap().insert("reply".to_string(), json!(reply));
+            d
+        } else {
+            decision.clone()
+        };
+        let body_response = apply_appraisal(conn, &mut request, &appraisal, Some(&experience), Some(&draft))?;
+        result.as_object_mut().unwrap().insert("body_response".to_string(), body_response);
+    } else if let Some(reply) = &draft_reply {
+        require_consistent_reply(&request["tick"], reply, Some(&request), card.as_ref())?;
+    }
+    if ["goal_events", "motivation_events", "dialect"].iter().any(|k| decision.get(k).is_some()) {
+        config = runtime_config(conn, None)?;
+        if let Some(changes) = decision.get("goal_events") {
+            goals::record_goal_events(&mut config, &request, changes)?;
+        }
+        if let Some(changes) = decision.get("motivation_events") {
+            goals::record_motivation_events(&mut config, &request, changes)?;
+        }
+        if let Some(dialect) = decision.get("dialect") {
+            let clean = match dialect {
+                Value::Null => None,
+                Value::String(st) if !st.trim().is_empty() => Some(st.trim().to_string()),
+                _ => return Err(LoopError::invalid("Decision dialect must be descriptive text or null")),
+            };
+            voice::validate_dialect_choice(clean.as_deref(), card.as_ref().unwrap_or(&Json::Null))?;
+            config.as_object_mut().unwrap().insert(
+                "dialect".to_string(),
+                clean.map(Value::String).unwrap_or(Value::Null),
+            );
+        }
+        conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&config)?])?;
+    }
+    if decision.get("dream").is_some()
+        || get_s(history, "activity") == Some("sleeping")
+        || config.get("sleep_dream").is_some()
+        || config.get("waking_dream").is_some()
+    {
+        // Appraisal may just have completed or interrupted a sleep activity.
+        config = runtime_config(conn, None)?;
+        crate::dreams::finish_turn(&mut config, &request, &decision, &mut remember_entries)?;
+        conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&config)?])?;
+    }
+    for plan in arr(&plans_val) {
+        let mut follow_up = plan.as_object().cloned().unwrap_or_default();
+        follow_up.insert("kind".to_string(), json!("plan"));
+        if !follow_up.contains_key("context") && ["idle", "plan"].contains(&get_s(&request["event"], "kind").unwrap_or("")) {
+            let context = get_s(&decision, "outcome").filter(|c| !c.is_empty()).or_else(|| get_s(&decision, "action").filter(|c| !c.is_empty()));
+            if let Some(context) = context {
+                follow_up.insert("context".to_string(), json!(context));
+            }
+        }
+        enqueue(conn, &Json::Object(follow_up), history, now, None)?;
+    }
+    if let Some(learn) = &learning {
+        conn.execute(
+            "INSERT INTO observations VALUES (?, ?, ?)",
+            params![&event_id, topic_key(learn.get("topic").unwrap_or(&Json::Null))?, serde_json::to_string(learn)?],
+        )?;
+    }
+    if let Some(reading) = request.get("reading") {
+        if reading.is_object() && reading.get("chunk_index").is_some() {
+            let mut cfg = runtime_config(conn, None)?;
+            crate::reading::advance_progress(conn, &mut cfg, &request, now)?;
+        }
+    }
+    if let Some(command) = decision.get("notebook") {
+        let page = recall::use_notebook(conn, command, &event_id, get_s(&request, "at").unwrap_or(""))?;
+        if let Some(page) = page {
+            config = runtime_config(conn, None)?;
+            config.as_object_mut().unwrap().insert("notebook_page".to_string(), page.clone());
+            result.as_object_mut().unwrap().insert("notebook_page".to_string(), page);
+            conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&config)?])?;
+        }
+    }
+    if !remember_entries.is_empty() {
+        ensure_activity_schema(conn)?;
+        let created_at = get_s(&request, "at").unwrap_or("").to_string();
+        let affect = request.pointer("/tick/psychosomatic_snapshot/affective_state").cloned().unwrap_or(Json::Object(Map::new()));
+        let emotions = result
+            .pointer("/body_response/after/emotions")
+            .cloned()
+            .or_else(|| affect.get("emotions").cloned())
+            .unwrap_or(Json::Object(Map::new()));
+        let max_emotion = emotions
+            .as_object()
+            .map(|o| o.values().filter_map(|v| v.as_f64()).fold(0.0f64, f64::max))
+            .unwrap_or(0.0);
+        let mut new_entries: Vec<Json> = Vec::new();
+        for mut entry in remember_entries {
+            let existing = conn
+                .query_row(
+                    "SELECT kind, summary, reason, cues FROM memories WHERE id=?",
+                    params![get_s(&entry, "id").unwrap_or("")],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)),
+                )
+                .optional()?;
+            if let Some((kind, summary, reason, cues)) = existing {
+                let same_memory = kind == get_s(&entry, "kind").unwrap_or("")
+                    && summary == get_s(&entry, "summary").unwrap_or("")
+                    && reason == get_s(&entry, "reason").unwrap_or("");
+                let stored_cues: Vec<String> = cue_keys(&serde_json::from_str::<Json>(&cues)?)?.into_iter().collect();
+                let mut stored_sorted = stored_cues;
+                stored_sorted.sort();
+                let entry_cues: Vec<String> = arr(entry.get("cues").unwrap_or(&Json::Null))
+                    .iter()
+                    .filter_map(|c| s(c).map(|x| x.to_string()))
+                    .collect();
+                if !same_memory || stored_sorted != entry_cues {
+                    return Err(LoopError::invalid(format!("Memory ID already exists: {}", get_s(&entry, "id").unwrap_or(""))));
+                }
+                continue;
+            }
+            conn.execute(
+                "INSERT INTO memories (id, kind, summary, reason, cues, created_at, event_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                params![
+                    get_s(&entry, "id").unwrap_or(""),
+                    get_s(&entry, "kind").unwrap_or(""),
+                    get_s(&entry, "summary").unwrap_or(""),
+                    get_s(&entry, "reason").unwrap_or(""),
+                    serde_json::to_string(entry.get("cues").unwrap_or(&Json::Null))?,
+                    &created_at,
+                    &event_id,
+                ],
+            )?;
+            let emotional_default = get_f(&affect, "emotional_intensity").unwrap_or(0.0).max(max_emotion);
+            entry
+                .as_object_mut()
+                .unwrap()
+                .entry("emotional_intensity".to_string())
+                .or_insert(json!(emotional_default));
+            let body = request.pointer("/tick/psychosomatic_snapshot/autonomic_state").cloned().unwrap_or(Json::Object(Map::new()));
+            let after_body = result.pointer("/body_response/after").cloned().unwrap_or(Json::Object(Map::new()));
+            let physical_default = physical_intensity(&body).max(physical_intensity(&after_body));
+            entry
+                .as_object_mut()
+                .unwrap()
+                .entry("physical_intensity".to_string())
+                .or_insert(json!(physical_default));
+            entry.as_object_mut().unwrap().insert("at".to_string(), json!(created_at));
+            recall::index_entry(conn, &entry, "stored", crate::parse_event_time_str(&created_at)?.timestamp() as f64)?;
+            new_entries.push(entry);
+        }
+        for entry in &new_entries {
+            conn.execute(
+                "INSERT OR IGNORE INTO memory_log_queue (id, entry) VALUES (?, ?)",
+                params![get_s(entry, "id").unwrap_or(""), serde_json::to_string(entry)?],
+            )?;
+        }
+        if !new_entries.is_empty() {
+            result.as_object_mut().unwrap().insert(
+                "remembered".to_string(),
+                json!(new_entries.iter().filter_map(|e| get_s(e, "id").map(|s| s.to_string())).collect::<Vec<_>>()),
+            );
+        }
+    }
+    result.as_object_mut().unwrap().insert("body_check_stats".to_string(), record_body_check_stats(conn, &body_check)?);
+    if let Some(voice_stats) = record_voice_drift_stats(conn, &request, &decision)? {
+        result.as_object_mut().unwrap().insert("voice_drift_stats".to_string(), voice_stats);
+    }
+    if let Some(res) = &mut resolution {
+        if get_s(res, "status") == Some("selected") {
+            let op = activity_transition.as_ref().and_then(|t| get_s(t, "op")).unwrap_or("");
+            if ["start", "resume", "extend"].contains(&op) {
+                res.as_object_mut().unwrap().insert("status".to_string(), json!("ongoing"));
+            } else if op == "complete" || decision.get("outcome").is_some() {
+                res.as_object_mut().unwrap().insert("status".to_string(), json!("completed"));
+            }
+        }
+        let status = get_s(res, "status").unwrap_or("").to_string();
+        result.as_object_mut().unwrap().insert("behavior_status".to_string(), json!(status));
+        if status == "inactive" && get_s(&request["event"], "trigger") == Some("behavior_timer") {
+            let queued: Option<f64> = conn
+                .query_row("SELECT min(due) FROM events WHERE status='queued'", [], |r| r.get::<_, Option<f64>>(0))
+                .optional()?
+                .flatten();
+            let timer = get_f(&config, "behavior_due_at").unwrap_or_else(|| get_f(&config, "idle_at").unwrap_or(0.0));
+            let due = match queued {
+                Some(q) => timer.min(q),
+                None => timer,
+            };
+            let next_wake = DateTime::<Utc>::from_timestamp_millis((due * 1000.0) as i64)
+                .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+                .unwrap_or_default();
+            res.as_object_mut().unwrap().insert("next_wake_at".to_string(), json!(next_wake));
+            result.as_object_mut().unwrap().insert("next_wake_at".to_string(), json!(next_wake));
+        }
+        request.as_object_mut().unwrap().insert("behavior_resolution".to_string(), res.clone());
+        conn.execute("UPDATE events SET request=? WHERE id=?", params![serde_json::to_string(&request)?, &event_id])?;
+    }
+    let sensory_cues: Vec<String> = arr(request.get("sensory_memory_cues").unwrap_or(&Json::Null))
+        .iter()
+        .filter_map(|c| s(c).map(|x| x.to_string()))
+        .collect();
+    if get_s(&request["event"], "kind") != Some("idle") || !sensory_cues.is_empty() {
+        ensure_episode_index(conn)?;
+        index_episode(conn, &request["event"], &decision, &sensory_cues)?;
+    }
+    conn.execute(
+        "UPDATE events SET status = 'resolved', decision = ? WHERE id = ?",
+        params![serde_json::to_string(&original_decision)?, &event_id],
+    )?;
+    residue::record_decision(
+        conn,
+        &request,
+        &original_decision,
+        matches!(resolution, Some(ref r) if ["blocked", "unavailable"].contains(&get_s(r, "status").unwrap_or(""))),
+    )?;
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db;
+    use serde_json::json;
+
+    /// Minimal runtime DB: runtime row + events + the tables touched by
+    /// runtime_config's lazy migrations.
+    fn test_conn() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE runtime (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL);
+             CREATE TABLE events (id TEXT PRIMARY KEY, due REAL NOT NULL, input TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', request TEXT, decision TEXT);
+             CREATE TABLE observations (event_id TEXT PRIMARY KEY, topic TEXT NOT NULL, data TEXT NOT NULL);",
+        )
+        .unwrap();
+        db::ensure_activity_schema(&conn).unwrap();
+        let config = json!({
+            "card": "card.yaml", "log": Value::Null, "slug": Value::Null,
+            "character_id": "ava", "idle_seconds": 900, "idle_at": 0.0,
+            "history": {"activity": "awake", "last_event_at": "2024-01-01T00:00:00Z"},
+            "relationship_store_version": 1,
+        });
+        conn.execute("INSERT INTO runtime VALUES (1, ?)", params![serde_json::to_string(&config).unwrap()])
+            .unwrap();
+        conn
+    }
+
+    fn pending_event(conn: &Connection, id: &str) {
+        let event = json!({"id": id, "kind": "world", "stimulus": {}});
+        let request = json!({"event": event, "at": "2024-01-01T00:10:00Z", "tick": {"next_history": {"activity": "awake"}, "psychosomatic_snapshot": {"autonomic_state": {}, "affective_state": {}}}});
+        conn.execute(
+            "INSERT INTO events (id, due, input, status, request) VALUES (?, 0, ?, 'pending', ?)",
+            params![id, serde_json::to_string(&event).unwrap(), serde_json::to_string(&request).unwrap()],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn resolve_requires_event_id_and_pending_status() {
+        let conn = test_conn();
+        let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
+        assert!(resolve(&conn, &json!({}), &json!({}), now).is_err());
+        assert!(resolve(&conn, &json!({"id": "nope"}), &json!({}), now).is_err());
+        pending_event(&conn, "e1");
+        // Wrong character id is rejected.
+        let err = resolve(&conn, &json!({"id": "e1", "character_id": "bob"}), &json!({}), now);
+        assert!(err.is_err());
+        // Valid shape but no body_check -> validation error, event stays pending.
+        let err = resolve(&conn, &json!({"id": "e1", "character_id": "ava"}), &json!({}), now);
+        assert!(err.is_err());
+        let status: String = conn.query_row("SELECT status FROM events WHERE id='e1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(status, "pending");
+    }
+
+    #[test]
+    fn resolve_rejects_misplaced_stimulus_fields() {
+        let conn = test_conn();
+        pending_event(&conn, "e2");
+        let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
+        let decision = json!({"id": "e2", "character_id": "ava", "pain": 20});
+        let err = resolve(&conn, &decision, &json!({}), now).unwrap_err();
+        assert!(err.to_string().contains("Move misplaced stimulus fields to experience.stimulus.pain"));
+    }
+
+    #[test]
+    fn resolve_accepts_minimal_body_check_only_decision() {
+        let conn = test_conn();
+        pending_event(&conn, "e3");
+        let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
+        let decision = json!({"id": "e3", "character_id": "ava", "body_check": {"ate": false, "slept": false, "sensation": "none"}});
+        let out = resolve(&conn, &decision, &json!({"activity": "awake"}), now).unwrap();
+        assert_eq!(out["resolved"], json!(true));
+        let status: String = conn.query_row("SELECT status FROM events WHERE id='e3'", [], |r| r.get(0)).unwrap();
+        assert_eq!(status, "resolved");
+    }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "simulacra-memory"
+version.workspace = true
+edition.workspace = true
+description = "Memory recall, retention, learning observations, and residue (port of golem_memory.py + recall/learning/residue modules)."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+chrono.workspace = true
+simulacra-physiology = { path = "../simulacra-physiology" }
+regex.workspace = true
+lazy_static.workspace = true
+thiserror.workspace = true

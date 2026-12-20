@@ -1,0 +1,23 @@
+[package]
+name = "icarus-host"
+version.workspace = true
+edition.workspace = true
+description = "Icarus SLM host binding: config, decision parsing, loop host, SLM client (port of icarus/*.py)."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+rusqlite.workspace = true
+chrono.workspace = true
+regex.workspace = true
+lazy_static.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+# TODO: re-enable once those crates land their sources (src/ is currently empty,
+# so depending on them breaks the workspace build).
+# simulacra-loop = { path = "../simulacra-loop" }
+# simulacra-core = { path = "../simulacra-core" }
+# mfp = { path = "../mfp" }

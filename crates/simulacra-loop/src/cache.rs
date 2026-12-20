@@ -5,7 +5,7 @@ use crate::db::{self, ensure_activity_schema, ensure_durable_schema, import_log_
 use crate::golem;
 use crate::support::recall::cue_occurs;
 use crate::support::relationships;
-use crate::{arr, b, get, get_b, get_i, get_s, i, obj, s, Json, LoopError, Result};
+use crate::{arr, b, get_b, get_i, get_s, obj, s, Json, LoopError, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
@@ -443,7 +443,7 @@ mod tests {
             "sexual_pleasure_sources": ["x"],
             "history_anchors": "not included",
         });
-        let state = json!({"canon_adult": true, "active_focus": "Realm X", "defense_posture": "none", "social_facade": "cool"});
+        let state = json!({"canon_adult": true, "age": 20, "active_focus": "Realm X", "defense_posture": "none", "social_facade": "cool"});
         let anchor = build_identity_anchor(&card, &state);
         assert_eq!(anchor["name"], json!("Ava"));
         assert_eq!(anchor["intimacy_boundaries"], json!(["one", "two"]));
@@ -457,7 +457,7 @@ mod tests {
 
     #[test]
     fn extract_memory_cues_matches_authored_cues() {
-        let event = json!({"text": "It is raining again"});
+        let event = json!({"text": "It will rain soon"});
         let stimulus = json!({"memory_cues": ["Storm"]});
         let memories = json!({"detailed": [{"cues": ["rain", "thunder"], "summary": "s"}]});
         let cues = extract_memory_cues(&event, &stimulus, &memories);

@@ -16,8 +16,6 @@ thiserror.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
 reqwest.workspace = true
-# TODO: re-enable once those crates land their sources (src/ is currently empty,
-# so depending on them breaks the workspace build).
-# simulacra-loop = { path = "../simulacra-loop" }
-# simulacra-core = { path = "../simulacra-core" }
-# mfp = { path = "../mfp" }
+simulacra-loop = { path = "../simulacra-loop" }
+simulacra-core = { path = "../simulacra-core" }
+mfp = { path = "../mfp" }

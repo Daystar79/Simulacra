@@ -57,8 +57,7 @@ pub fn relevant_expectations(expectations: &Json, event: &Json, recent: &[Json],
         if !haystack.is_empty() {
             for key in expectations_obj.keys() {
                 if !topics.contains(key) {
-                    let re = Regex::new(&format!(r"(?<!\w){}(?!\w)", regex::escape(key))).unwrap();
-                    if re.is_match(&haystack) {
+                    if crate::support::recall::cue_occurs(key, &haystack) {
                         topics.push(key.clone());
                         if topics.len() >= limit {
                             break;
@@ -78,7 +77,7 @@ pub fn relevant_expectations(expectations: &Json, event: &Json, recent: &[Json],
 /// learned_observations: exact-topic observations.
 pub fn learned_observations(conn: &Connection, topic: &Json, limit: i64) -> Result<Vec<Json>> {
     let topic = topic_key(topic)?;
-    let rows = conn.prepare(
+    let mut rows = conn.prepare(
         "SELECT events.id, observations.data FROM observations JOIN events ON events.id = observations.event_id WHERE observations.topic = ? ORDER BY events.due DESC, events.rowid DESC LIMIT ?",
     )?;
     let collected: Vec<(String, String)> = rows
@@ -116,7 +115,7 @@ pub fn relevant_learned_observations(conn: &Connection, event: &Json, limit: usi
     if haystack_words.is_empty() {
         return Ok(vec![]);
     }
-    let topics_rows = conn.prepare("SELECT DISTINCT topic FROM observations")?;
+    let mut topics_rows = conn.prepare("SELECT DISTINCT topic FROM observations")?;
     let obs_topics: Vec<String> = topics_rows
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<std::result::Result<_, _>>()?;
@@ -154,7 +153,7 @@ pub fn relevant_learned_observations(conn: &Connection, event: &Json, limit: usi
         return Ok(vec![]);
     }
     let scores_json = serde_json::to_string(&topic_scores)?;
-    let rows = conn.prepare(
+    let mut rows = conn.prepare(
         "SELECT id, data FROM (
            SELECT events.id, observations.data, events.due, events.rowid AS sequence
            FROM json_each(?1) AS scores
@@ -210,7 +209,8 @@ pub fn next_expectation(prior: Option<&Json>, observed: &Json) -> Json {
 
 /// expectation_dimensions: relational/situational/contextual cues.
 pub fn expectation_dimensions(event: &Json, experience: Option<&Json>) -> Result<Json> {
-    let experience = experience.unwrap_or(&Json::Object(Map::new()));
+    let empty_experience = Json::Object(Map::new());
+    let experience = experience.unwrap_or(&empty_experience);
     let supplied = get(experience, "expectation_context")
         .or_else(|| get(event, "expectation_context"))
         .cloned()
@@ -242,7 +242,8 @@ pub fn expectation_dimensions(event: &Json, experience: Option<&Json>) -> Result
                         Value::String(t) => t.clone(),
                         other => other.to_string(),
                     };
-                    let key = if k.len() > 60 { k[..60].to_string() } else { k.clone() };
+                    let key = k.trim().to_lowercase();
+                    let key = if key.len() > 60 { key[..60].to_string() } else { key };
                     let val = text.trim().to_lowercase();
                     let val = if val.len() > 120 { val[..120].to_string() } else { val };
                     sub.insert(key, json!(val));
@@ -328,9 +329,9 @@ pub fn record_contextual_expectation(
     for entry in records_arr.iter_mut() {
         if get(entry, "dimensions") == Some(dimensions) {
             let predicted = next_expectation(get(entry, "predicted"), observed);
+            let n = get_i(entry, "observations").unwrap_or(1) + 1;
             let entry_obj = entry.as_object_mut().unwrap();
             entry_obj.insert("predicted".to_string(), predicted.clone());
-            let n = get_i(entry, "observations").unwrap_or(1) + 1;
             entry_obj.insert("observations".to_string(), json!(n));
             entry_obj.insert("last_observed_at".to_string(), json!(at));
             return Some(predicted);
@@ -435,7 +436,7 @@ pub fn ensure_episode_index(conn: &Connection) -> Result<()> {
         "CREATE TABLE episode_terms (term TEXT NOT NULL, event_id TEXT NOT NULL, PRIMARY KEY (term, event_id)) WITHOUT ROWID",
         [],
     )?;
-    let rows = conn.prepare(
+    let mut rows = conn.prepare(
         "SELECT id, input, decision, json_extract(request, '$.behavior_resolution.status') AS behavior_status, json_extract(request, '$.sensory_memory_cues') AS sensory_cues FROM events WHERE status='resolved' AND (coalesce(json_extract(input, '$.kind'), 'incoming') != 'idle' OR json_extract(request, '$.sensory_memory_cues') IS NOT NULL)",
     )?;
     let collected: Vec<(String, String, String, Option<String>, Option<String>)> = rows
@@ -500,7 +501,7 @@ pub fn recall_past_episodes(
     let search_json = serde_json::to_string(&search.iter().collect::<BTreeSet<_>>())?;
     let sensory_json = serde_json::to_string(&sensory_terms.union(&single_terms).cloned().collect::<BTreeSet<_>>())?;
     let minimum = if terms.len() >= 2 { 2 } else { 1 };
-    let rows = conn.prepare(
+    let mut rows = conn.prepare(
         r#"WITH matches AS (
            SELECT t.event_id, count(*) AS overlap, max(t.term = ?1) AS topic_match,
                   max(t.term IN (SELECT value FROM json_each(?2))) AS sensory_match
@@ -625,7 +626,7 @@ pub fn recall_past_episodes(
 pub fn recalculate_expectations(conn: &Connection, config: &mut Json) -> Result<Json> {
     let mut rebuilt: HashMap<String, Json> = HashMap::new();
     let mut contextual_scratch: Json = json!({});
-    let rows = conn.prepare(
+    let mut rows = conn.prepare(
         "SELECT json_extract(request, '$.assessment'), json_extract(request, '$.at') FROM events WHERE status = 'resolved' AND json_type(request, '$.assessment') = 'object' ORDER BY due, rowid",
     )?;
     let collected: Vec<(String, Option<String>)> = rows

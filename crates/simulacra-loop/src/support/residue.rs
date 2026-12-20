@@ -189,7 +189,7 @@ pub fn relevant_for_event(conn: &Connection, event: &Json, goals: &Json, at: &st
     {
         return Ok(None);
     }
-    let rows = conn.prepare(
+    let mut rows = conn.prepare(
         "SELECT event_id, at, chosen, available_because, consequence, drives, goals, interlocutor, topic FROM decision_residue ORDER BY id DESC LIMIT 8",
     )?;
     let collected: Vec<(String, String, String, String, String, String, String, String, String)> = rows

@@ -3,11 +3,11 @@
 
 use crate::behavior;
 use crate::host_notes;
-use crate::support::{recall, relationships, residue};
+use crate::support::{recall, residue};
 use crate::{get_s, Json, LoopError, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Map};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -236,6 +236,9 @@ pub fn ensure_durable_schema(conn: &Connection) -> Result<()> {
 
 /// The durable character state row, or None when never initialized.
 pub fn load_durable(conn: &Connection) -> Result<Option<Json>> {
+    if !table_exists(conn, "durable_state")? {
+        return Ok(None);
+    }
     match conn.query_row("SELECT data FROM durable_state WHERE id=1", [], |r| r.get::<_, String>(0)).optional()? {
         Some(data) => Ok(Some(serde_json::from_str(&data)?)),
         None => Ok(None),
@@ -346,10 +349,11 @@ pub fn merge_goal_updates_durable(conn: &Connection, changes: &Json, character_i
 }
 
 pub fn pending_log_entries(conn: &Connection) -> Result<Vec<Json>> {
-    let rows = conn.prepare("SELECT entry FROM memory_log_queue ORDER BY rowid")?;
-    Ok(rows
+    let mut rows = conn.prepare("SELECT entry FROM memory_log_queue ORDER BY rowid")?;
+    let raw = rows
         .query_map([], |r| r.get::<_, String>(0))?
-        .collect::<std::result::Result<Vec<_>, _>>()?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(raw
         .into_iter()
         .map(|s| serde_json::from_str(&s).map_err(LoopError::from))
         .collect::<Result<Vec<_>>>()?)
@@ -365,7 +369,10 @@ pub fn character_database(characters_dir: &Path, character_id: &str) -> Result<P
     }
     let root = characters_dir.canonicalize().unwrap_or_else(|_| characters_dir.to_path_buf());
     let path = root.join(character_id).join("runtime.sqlite3");
-    if path.canonicalize().ok().as_ref() != Some(&path) {
+    // Python's Path.resolve() is non-strict: a not-yet-created path resolves
+    // to its absolute form, which already equals `path` here.
+    let resolved = path.canonicalize().unwrap_or_else(|_| path.clone());
+    if resolved != path {
         return Err(LoopError::invalid("Character runtime directories and databases must have distinct physical paths"));
     }
     if path.exists() {
@@ -485,7 +492,7 @@ pub fn compact_event_requests(conn: &Connection, apply: bool) -> Result<Json> {
         "CREATE TABLE IF NOT EXISTS request_archive (event_id TEXT PRIMARY KEY, compressed BLOB NOT NULL, FOREIGN KEY(event_id) REFERENCES events(id))",
         [],
     )?;
-    let rows = conn.prepare(
+    let mut rows = conn.prepare(
         "SELECT id, request FROM events WHERE status IN ('resolved','failed') AND request IS NOT NULL AND id NOT IN (SELECT event_id FROM request_archive)",
     )?;
     let collected: Vec<(String, String)> = rows
@@ -705,7 +712,7 @@ mod tests {
         let result = compact_event_requests(&conn, true).unwrap();
         assert_eq!(result["eligible"], json!(1));
         let request: String = conn.query_row("SELECT request FROM events WHERE id='e1'", [], |r| r.get(0)).unwrap();
-        let slim: Value = serde_json::from_str(&request).unwrap();
+        let slim: serde_json::Value = serde_json::from_str(&request).unwrap();
         assert_eq!(slim["emotional_intensity"], json!(42));
         assert!(slim.get("big").is_none());
         let archived: i64 = conn.query_row("SELECT count(*) FROM request_archive", [], |r| r.get(0)).unwrap();

@@ -262,7 +262,7 @@ mod tests {
         assert_eq!(human_duration(10.0), "moments");
         assert_eq!(human_duration(70.0), "about a minute");
         assert_eq!(human_duration(300.0), "5 minutes");
-        assert_eq!(human_duration(5400.0), "about an hour");
+        assert_eq!(human_duration(5400.0), "2 hours"); // Python round(1.5) == 2
         assert_eq!(human_duration(7200.0), "2 hours");
         assert_eq!(human_duration(90000.0), "about a day");
         assert_eq!(human_duration(2.0 * 86400.0), "2 days");

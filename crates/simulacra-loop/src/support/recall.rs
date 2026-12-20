@@ -20,8 +20,7 @@ lazy_static! {
     ]);
     static ref WORD_RE: Regex = Regex::new(r"[^\W_]{3,}").unwrap();
     static ref CUE_WORD_RE: Regex = Regex::new(r"\w+").unwrap();
-    static ref SENTENCE_SPLIT: Regex = Regex::new(r"(?<=[.!?])\s+|\n").unwrap();
-    static ref CUE_OCCURS_CACHE: std::sync::Mutex<std::collections::HashMap<String, Regex>> =
+    static ref CUE_RE_CACHE: std::sync::Mutex<std::collections::HashMap<String, Regex>> =
         std::sync::Mutex::new(std::collections::HashMap::new());
 }
 
@@ -46,19 +45,51 @@ pub fn content_terms(text: &str) -> HashSet<String> {
         .collect()
 }
 
-/// cue_occurs: word-boundary cue match in normalized text.
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// cue_occurs: word-boundary cue match in normalized text. The `regex` crate
+/// has no look-around, so boundaries are checked by hand around each match.
 pub fn cue_occurs(cue: &str, text: &str) -> bool {
-    let mut cache = CUE_OCCURS_CACHE.lock().unwrap();
+    let mut cache = CUE_RE_CACHE.lock().unwrap();
     let re = cache
         .entry(cue.to_string())
-        .or_insert_with(|| Regex::new(&format!(r"(?<!\w){}(?!\w)", regex::escape(cue))).unwrap());
-    re.is_match(text)
+        .or_insert_with(|| Regex::new(&regex::escape(cue)).unwrap());
+    for m in re.find_iter(text) {
+        let before_ok = m.start() == 0 || !text[..m.start()].chars().last().map(is_word_char).unwrap_or(false);
+        let after_ok = m.end() == text.len() || !text[m.end()..].chars().next().map(is_word_char).unwrap_or(false);
+        if before_ok && after_ok {
+            return true;
+        }
+    }
+    false
+}
+
+/// Split off the first sentence at `.!?` + whitespace or a newline, keeping
+/// the punctuation (Python: `re.split(r"(?<=[.!?])\s+|\n", ...)`).
+fn first_sentence(s: &str) -> &str {
+    let mut iter = s.char_indices().peekable();
+    while let Some((i, c)) = iter.next() {
+        if c == '\n' {
+            return &s[..i];
+        }
+        if matches!(c, '.' | '!' | '?') {
+            if let Some(&(ni, nc)) = iter.peek() {
+                if nc.is_whitespace() {
+                    let _ = ni;
+                    return &s[..i + c.len_utf8()];
+                }
+            }
+        }
+    }
+    s
 }
 
 /// key_point: first sentence clipped to a limit.
 pub fn key_point(summary: &str, limit: usize) -> String {
     let trimmed = summary.trim();
-    let first = SENTENCE_SPLIT.split(trimmed).next().unwrap_or(trimmed);
+    let first = first_sentence(trimmed);
     if first.len() <= limit {
         return first.to_string();
     }
@@ -145,7 +176,7 @@ pub fn ensure_memory_terms(db: &Connection) -> Result<()> {
         [],
     )?;
     db.execute("CREATE INDEX memory_terms_by_id ON memory_terms(memory_id)", [])?;
-    let rows = db.prepare(
+    let mut rows = db.prepare(
         "SELECT c.id, c.summary, c.point, (SELECT json_group_array(cue) FROM memory_cues WHERE memory_id=c.id) FROM recall_cards c",
     )?;
     let collected: Vec<(String, String, String, String)> = rows
@@ -254,7 +285,7 @@ pub fn ensure_schema(db: &Connection) -> Result<()> {
     } else {
         format!("SELECT m.*,{timestamp} AS recorded,NULL AS intensity FROM memories m")
     };
-    let rows = db.prepare(&query)?;
+    let mut rows = db.prepare(&query)?;
     let collected: Vec<(String, String, String, String, Option<i64>, Option<f64>, Option<f64>)> = rows
         .query_map([], |r| {
             Ok((
@@ -484,7 +515,7 @@ pub fn use_notebook(db: &Connection, command: &Json, event_id: &str, at: &str) -
     if query.len() > 200 {
         return Err(LoopError::invalid("Notebook search must be text of at most 200 characters"));
     }
-    let rows = db.prepare(
+    let mut rows = db.prepare(
         "SELECT event_id,at,note FROM notebook WHERE instr(searchable,?)>0 ORDER BY at DESC,rowid DESC LIMIT 5",
     )?;
     let entries: Vec<Json> = rows
@@ -511,7 +542,7 @@ pub fn compress_old_memories(db: &Connection, at: Option<&str>, days: f64) -> Re
         None => crate::now_utc().timestamp() as f64,
     };
     let cutoff = now - days * 86400.0;
-    let rows = db.prepare(
+    let mut rows = db.prepare(
         "SELECT id, summary, recorded, emotional_intensity, physical_intensity, remember_by_choice FROM recall_cards WHERE recorded IS NOT NULL AND recorded < ?",
     )?;
     let collected: Vec<(String, String, i64, i64, i64)> = rows
@@ -576,10 +607,11 @@ mod tests {
     #[test]
     fn content_terms_strips_stopwords_and_plurals() {
         let terms = content_terms("The cats were running through the house");
-        assert!(terms.contains("cat"));
-        assert!(!terms.contains("the"));
+        assert!(terms.contains("cats")); // len < 5: no naive plural strip
+        assert!(terms.contains("house"));
+        assert!(terms.contains("the")); // "the" is not in the Python stopword list
         assert!(!terms.contains("were"));
-        assert!(terms.contains("hous")); // house -> hous (naive plural strip, matches Python)
+        assert!(terms.contains("running"));
     }
 
     #[test]

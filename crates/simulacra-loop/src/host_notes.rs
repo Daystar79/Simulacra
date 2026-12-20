@@ -70,10 +70,10 @@ pub fn append_note(conn: &Connection, entry: &Json, now: DateTime<Utc>) -> Resul
 
 /// List notes of one kind, newest first.
 pub fn list_notes(conn: &Connection, kind: &str, limit: i64) -> Result<Vec<Json>> {
-    let rows = conn.prepare(
+    let mut rows = conn.prepare(
         "SELECT id, kind, at, author, note FROM host_notes WHERE kind=? ORDER BY at DESC, rowid DESC LIMIT ?",
     )?;
-    Ok(rows
+    let collected = rows
         .query_map(params![kind, limit], |r| {
             Ok(json!({
                 "id": r.get::<_, String>(0)?,
@@ -83,7 +83,8 @@ pub fn list_notes(conn: &Connection, kind: &str, limit: i64) -> Result<Vec<Json>
                 "note": r.get::<_, String>(4)?,
             }))
         })?
-        .collect::<std::result::Result<_, _>>()?)
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(collected)
 }
 
 #[cfg(test)]

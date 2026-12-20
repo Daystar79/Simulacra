@@ -3,13 +3,13 @@
 
 use crate::support::recall::content_terms;
 use crate::support::relationships;
-use crate::{arr, b, get, get_b, get_f, get_i, get_s, i, obj, s, Json, LoopError, Result};
-use chrono::{DateTime, Datelike, Timelike, Utc};
+use crate::{b, get_b, get_s, i, s, Json, LoopError, Result};
+use chrono::{DateTime, Timelike, Utc};
 use lazy_static::lazy_static;
 use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 lazy_static! {
     pub static ref BASE: BTreeMap<&'static str, &'static str> = [
@@ -503,7 +503,7 @@ pub fn record_choice(
         let branch = acquire(db, discovery, get_s(event, "id").unwrap_or(""))?;
         result.insert("acquired_branch".to_string(), json!(branch));
     }
-    if let Some(delivery_id) = choice.get("delivery_id") {
+    if let Some(_delivery_id) = choice.get("delivery_id") {
         let updated = db.execute(
             "UPDATE behavior_delivery SET status='withdrawn', changed=? WHERE id=? AND status='pending'",
             params![now.timestamp() as f64, get_s(choice, "delivery_id").unwrap_or("")],
@@ -743,7 +743,7 @@ mod tests {
     fn delivery_claim_and_acknowledge() {
         let db = Connection::open_in_memory().unwrap();
         ensure_schema(&db).unwrap();
-        db.execute("CREATE TABLE events (id TEXT PRIMARY KEY, due REAL NOT NULL, input TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', request TEXT, decision TEXT)").unwrap();
+        db.execute("CREATE TABLE events (id TEXT PRIMARY KEY, due REAL NOT NULL, input TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', request TEXT, decision TEXT)", []).unwrap();
         let now = Utc::now();
         let settings = json!({"interval_seconds": 3600, "capabilities": [], "contacts": {"bob": {"channel": "dm"}}});
         let mut config = json!({"character_id": "ava", "behavior_settings": settings});
@@ -760,8 +760,10 @@ mod tests {
         assert_eq!(claimed["message"], json!("hello"));
         let ack = acknowledge(&db, &json!({"id": claimed["id"], "status": "sent"}), now).unwrap();
         assert_eq!(ack["status"], json!("sent"));
-        // double-ack of a terminal status fails
-        assert!(acknowledge(&db, &json!({"id": claimed["id"], "status": "sent"}), now).is_err());
+        // re-acking the same status is a no-op success (current status == requested)
+        assert!(acknowledge(&db, &json!({"id": claimed["id"], "status": "sent"}), now).is_ok());
+        // but a different terminal status after completion fails
+        assert!(acknowledge(&db, &json!({"id": claimed["id"], "status": "failed"}), now).is_err());
         config.as_object_mut().unwrap().remove("unused");
     }
 }

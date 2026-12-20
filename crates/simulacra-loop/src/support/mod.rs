@@ -42,6 +42,6 @@ pub fn obj_of(v: &Json) -> &serde_json::Map<String, Json> {
 }
 
 /// Re-export for submodules.
-pub(crate) use crate::{arr, b, get, get_b, get_f, get_i, get_obj, get_s, i, is_int, obj, s, LoopError, Result};
+pub(crate) use crate::{arr, b, get, get_b, get_i, get_s, i, obj, s, LoopError, Result};
 
 

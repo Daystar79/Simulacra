@@ -258,6 +258,6 @@ mod tests {
         let current = current_motivations(&authored, &json!({"curiosity": {"strength": 80}}));
         assert_eq!(current["curiosity"]["reason"], json!("likes learning"));
         assert_eq!(current["curiosity"]["strength"], json!(80));
-        assert_eq!(current["drive"]["strength"], json!(40));
+        assert_eq!(current["drive"], json!(40)); // un-amended entries stay as authored
     }
 }

@@ -2,7 +2,7 @@
 //! `initialize_profile`): create a runtime once, or publish a complete,
 //! physically independent character directory in one rename.
 
-use super::{get_str, with_transaction};
+use super::with_transaction;
 use crate::cache::{load_cached_character, runtime_config, setup, SetupArgs};
 use crate::db::{character_database, ensure_activity_schema};
 use crate::golem::{overlay_log, selected_card};

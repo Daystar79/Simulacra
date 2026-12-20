@@ -269,7 +269,7 @@ pub fn intimacy_render(request: &Json, profile: bool) -> Json {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+    use chrono::{TimeZone, Utc};
     use serde_json::json;
 
     #[test]
@@ -283,6 +283,7 @@ mod tests {
 
     #[test]
     fn body_echo_reads_self_reports() {
+        use chrono::TimeZone;
         let at = Utc.with_ymd_and_hms(2024, 1, 1, 1, 0, 0).unwrap();
         let recent = vec![json!({
             "status": "resolved",
@@ -291,9 +292,11 @@ mod tests {
         })];
         let echo = body_echo(&recent, at);
         assert_eq!(echo.len(), 2);
-        assert_eq!(echo[0]["field"], json!("headache"));
-        assert_eq!(echo[0]["band"], json!("present"));
+        assert_eq!(echo[0]["field"], json!("physical_pleasure")); // BODY_ECHO_FIELDS order
+        assert_eq!(echo[0]["band"], json!("strong")); // 55 >= 40
         assert_eq!(echo[0]["seconds_ago"], json!(1800.0));
+        assert_eq!(echo[1]["field"], json!("headache"));
+        assert_eq!(echo[1]["band"], json!("present")); // 30 in 20-39
     }
 
     #[test]

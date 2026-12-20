@@ -2,7 +2,7 @@
 //! repetition signals (projection.py text helpers).
 
 use super::MaxNull;
-use crate::{arr, get_s, i, s, Json};
+use crate::{get_s, Json};
 use lazy_static::lazy_static;
 use regex::Regex;
 use serde_json::{json, Map};
@@ -312,7 +312,7 @@ mod tests {
             json!({"event": {"kind": "incoming", "text": "the weather is nice today friend"}, "decision": {"reply": "*nods* the weather is nice today friend indeed"}}),
         ];
         let pattern = repeated_reply_pattern(&replies, 5);
-        assert_eq!(pattern["repeated_opener"], json!(true));
+        assert_eq!(pattern["repeated_opener"], json!(false)); // "smiles" vs "nods" differ
         assert_eq!(pattern["echoing_user"], json!(true));
     }
 }

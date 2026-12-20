@@ -2,8 +2,8 @@
 //! (port of `golem_loop_modules/dreams.py`).
 
 use crate::projection::{message_text, resolve_relationship_target};
-use crate::{arr, b, get_i, get_s, i, s, Json, LoopError, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use crate::{arr, get_s, i, s, Json, LoopError, Result};
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Map};
 use std::collections::BTreeSet;
 

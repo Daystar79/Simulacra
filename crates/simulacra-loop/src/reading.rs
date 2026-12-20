@@ -1,7 +1,7 @@
 //! Reading shelf: real book text delivered into turns during a reading
 //! activity (port of `golem_loop_modules/reading.py`).
 
-use crate::{get_s, s, Json, LoopError, Result};
+use crate::{get_s, Json, LoopError, Result};
 use chrono::{DateTime, Utc};
 use lazy_static::lazy_static;
 use regex::Regex;
@@ -240,7 +240,7 @@ pub fn advance_progress(conn: &Connection, config: &mut Json, request: &Json, no
     let reading = config.get("reading").cloned().unwrap_or(Json::Object(Map::new()));
     let books = reading.get("books").and_then(|b| b.as_object()).cloned().unwrap_or_default();
     let book_id = get_s(carried, "book").unwrap_or("");
-    let Some(book) = books.get(book_id) else { return Ok(false) };
+    let Some(_book) = books.get(book_id) else { return Ok(false) };
     let mut progress = reading.get("progress").and_then(|p| p.as_object()).cloned().unwrap_or_default();
     let mut state = progress.get(book_id).and_then(|s| s.as_object()).cloned().unwrap_or_default();
     let carried_index = carried.get("chunk_index").and_then(|v| v.as_u64()).unwrap_or(0);
@@ -251,7 +251,7 @@ pub fn advance_progress(conn: &Connection, config: &mut Json, request: &Json, no
     state.insert("updated_at".to_string(), json!(now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
     progress.insert(book_id.to_string(), Json::Object(state));
     let cfg = config.as_object_mut().unwrap();
-    let mut reading_obj = cfg.entry("reading".to_string()).or_insert(Json::Object(Map::new()));
+    let reading_obj = cfg.entry("reading".to_string()).or_insert(Json::Object(Map::new()));
     reading_obj.as_object_mut().unwrap().insert("progress".to_string(), Json::Object(progress));
     conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&*config)?])?;
     Ok(true)

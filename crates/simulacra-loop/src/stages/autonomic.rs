@@ -22,12 +22,12 @@ pub fn stage_autonomic(t: &mut TickContext) -> Result<()> {
         }
     }
     let effective_pain_tolerance = phys::clamp_i(t.physical_pain_tolerance + 0.5 * (t.endorphins - 15.0)) as f64;
-    t.physical_load = ((t.physical_pain_level
+    t.physical_load = (t.physical_pain_level
         + t.musculoskeletal_soreness_level
         + t.ocular_fatigue_level
         + t.headache_level)
         * (150.0 - effective_pain_tolerance)
-        / 100.0);
+        / 100.0;
     t.emotional_load = t.emotional_distress_level * (150.0 - t.emotional_distress_tolerance) / 100.0;
     t.distress_load = t.physical_load + t.emotional_load;
     t.appraisal_activation = 0.25 * t.interest + 0.25 * t.disgust + 0.20 * t.unease;

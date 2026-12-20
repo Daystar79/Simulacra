@@ -93,11 +93,14 @@ pub fn context_guid(value: &str) -> Result<String> {
     let mut parts = Vec::new();
     let mut nonzero = false;
     for g in groups {
-        if pos + g > v.len() || (pos > 0 && v.as_bytes()[pos] != b'-') {
-            return Err(LoopError::invalid("Host context GUID must be a UUID"));
-        }
         if pos > 0 {
+            if v.as_bytes()[pos] != b'-' {
+                return Err(LoopError::invalid("Host context GUID must be a UUID"));
+            }
             pos += 1;
+        }
+        if pos + g > v.len() {
+            return Err(LoopError::invalid("Host context GUID must be a UUID"));
         }
         let part = &v[pos..pos + g];
         if !part.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -142,10 +145,10 @@ pub enum ContextFile {
 }
 
 impl ContextFile {
-    fn resolve(&self) -> Option<&Path> {
+    fn resolve(&self) -> Option<PathBuf> {
         match self {
-            ContextFile::Path(p) => Some(p.as_path()),
-            ContextFile::Callback(f) => f().as_deref(),
+            ContextFile::Path(p) => Some(p.clone()),
+            ContextFile::Callback(f) => f(),
         }
     }
 }
@@ -161,7 +164,7 @@ pub fn verify_host_context(config: &Json, context_file: Option<&ContextFile>) ->
     let Some(path) = context_file.and_then(|c| c.resolve()) else {
         return Err(LoopError::invalid("This character requires a host context file"));
     };
-    let text = std::fs::read_to_string(path).map_err(|_| LoopError::invalid("Cannot read host context file"))?;
+    let text = std::fs::read_to_string(&path).map_err(|_| LoopError::invalid("Cannot read host context file"))?;
     let manifest: Json = serde_json::from_str(&text).map_err(|_| LoopError::invalid("Cannot read host context file"))?;
     let manifest_obj = manifest.as_object().ok_or_else(|| LoopError::invalid("Cannot read host context file"))?;
     let guid_ok = manifest_obj
@@ -309,14 +312,10 @@ pub fn report_abuse(db: &Path, actor_id: &str, event_id: &str) -> Result<Json> {
             return Ok(status.unwrap());
         }
         if status.as_deref() != Some("deleting") {
-            let incidents = config
-                .as_object_mut()
-                .unwrap()
-                .entry("abuse_incidents".to_string())
-                .or_insert(Json::Object(Map::new()));
-            let previous = incidents.get(&actor).cloned();
+            let previous = config.get("abuse_incidents").and_then(|i| i.get(&actor)).cloned();
             config.as_object_mut().unwrap().insert("lifecycle".to_string(), json!("ended"));
-            if previous.is_some() && previous != Some(json!(incident)) && config.get("owned_files").is_some() {
+            let owned_files = config.get("owned_files").is_some();
+            if previous.is_some() && previous != Some(json!(incident)) && owned_files {
                 conn.execute_batch("PRAGMA secure_delete=ON")?;
                 let mut minimal = Map::new();
                 for key in ["owned_files", "character_id"] {
@@ -327,6 +326,11 @@ pub fn report_abuse(db: &Path, actor_id: &str, event_id: &str) -> Result<Json> {
                 minimal.insert("lifecycle".to_string(), json!("deleting"));
                 config = Json::Object(minimal);
             } else {
+                let incidents = config
+                    .as_object_mut()
+                    .unwrap()
+                    .entry("abuse_incidents".to_string())
+                    .or_insert(Json::Object(Map::new()));
                 incidents.as_object_mut().unwrap().insert(actor.clone(), json!(incident));
                 conn.execute("UPDATE events SET status='cancelled', request=NULL WHERE status IN ('pending','queued')", [])?;
             }

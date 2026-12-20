@@ -64,8 +64,9 @@ pub fn state_at(conn: &Connection, target: &str, at: Option<&str>, baselines: &J
                 }
             }
             for (a, alias) in SAFETY_ALIASES {
-                if let Some(v) = base.get(a) {
-                    base.entry(alias.to_string()).or_insert_with(|| v.clone());
+                let v = base.get(a).cloned();
+                if let Some(v) = v {
+                    base.entry(alias.to_string()).or_insert(v);
                 }
             }
             Ok(json!({
@@ -91,9 +92,9 @@ pub fn state_at(conn: &Connection, target: &str, at: Option<&str>, baselines: &J
                     crate::parse_event_time_str(&at),
                 ) {
                     let days = (at_dt - last_dt).num_seconds().max(0) as f64 / 86400.0;
+                    let baseline = entry.get("baseline").cloned().unwrap_or(Json::Object(Map::new()));
                     let values = entry.entry("values".to_string()).or_insert(Json::Object(Map::new()));
                     let values_obj = values.as_object_mut().unwrap();
-                    let baseline = entry.get("baseline").cloned().unwrap_or(Json::Object(Map::new()));
                     let baseline_obj = baseline.as_object().cloned().unwrap_or_default();
                     let keys: Vec<String> = drift_obj.keys().cloned().collect();
                     for key in keys {
@@ -146,9 +147,9 @@ pub fn apply_change(
     let mut entry = state_at(conn, &target, Some(at), baselines)?;
     {
         let entry_obj = entry.as_object_mut().unwrap();
+        let baseline = entry_obj.get("baseline").cloned().unwrap_or(Json::Object(Map::new()));
         let values = entry_obj.entry("values".to_string()).or_insert(Json::Object(Map::new()));
         let values_obj = values.as_object_mut().unwrap();
-        let baseline = entry_obj.get("baseline").cloned().unwrap_or(Json::Object(Map::new()));
         let baseline_obj = baseline.as_object().cloned().unwrap_or_default();
         for (key, amount) in &deltas {
             if key.is_empty() || key.len() > 60 {

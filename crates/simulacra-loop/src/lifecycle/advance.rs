@@ -20,11 +20,11 @@ use crate::support::learning::{
 use crate::support::recall::{physical_intensity, RECENT_MEMORY_DAYS};
 use crate::support::residue;
 use crate::support::{goals, voice};
-use crate::{arr, get, get_f, get_s, human_duration, i, parse_event_time, parse_event_time_str, s, subjective_time_scale, Json, LoopError, Result};
+use crate::{arr, get, get_f, get_s, human_duration, parse_event_time_str, s, subjective_time_scale, Json, LoopError, Result};
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 /// Next queued event due at or before `now` (incoming first, then rowid).
 pub fn next_queued_event(conn: &Connection, now: DateTime<Utc>) -> Result<Option<Json>> {
@@ -761,6 +761,7 @@ mod tests {
             "character_id": "ava", "idle_seconds": 900, "idle_at": 0.0,
             "history": {"activity": "awake", "last_event_at": "2024-01-01T00:00:00Z"},
             "relationship_store_version": 1,
+            "behavior_settings": {"interval_seconds": 3600},
         });
         conn.execute("INSERT INTO runtime VALUES (1, ?)", params![serde_json::to_string(&config).unwrap()]).unwrap();
         conn
@@ -781,12 +782,12 @@ mod tests {
         let now = crate::parse_event_time_str("2024-01-01T01:00:00Z").unwrap();
         let e1 = json!({"id": "world:1", "kind": "world"});
         let e2 = json!({"id": "in:1", "kind": "incoming"});
-        conn.execute("INSERT INTO events (id, due, input) VALUES ('world:1', 100, ?)", params![serde_json::to_string(&e1).unwrap()]).unwrap();
-        conn.execute("INSERT INTO events (id, due, input) VALUES ('in:1', 100, ?)", params![serde_json::to_string(&e2).unwrap()]).unwrap();
+        conn.execute("INSERT INTO events (id, due, input) VALUES ('world:1', 1704067200, ?)", params![serde_json::to_string(&e1).unwrap()]).unwrap();
+        conn.execute("INSERT INTO events (id, due, input) VALUES ('in:1', 1704067200, ?)", params![serde_json::to_string(&e2).unwrap()]).unwrap();
         let row = next_queued_event(&conn, now).unwrap().unwrap();
         assert_eq!(row["id"], json!("in:1"));
         // Nothing due yet.
-        let early = crate::parse_event_time_str("2024-01-01T00:00:30Z").unwrap();
+        let early = crate::parse_event_time_str("2023-12-31T23:59:59Z").unwrap();
         assert!(next_queued_event(&conn, early).unwrap().is_none());
     }
 

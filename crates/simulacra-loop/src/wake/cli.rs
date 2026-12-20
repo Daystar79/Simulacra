@@ -307,7 +307,7 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
         // status
         let activities: Vec<Json> = {
             let mut stmt = conn.prepare("SELECT * FROM activities ORDER BY started_at")?;
-            let cols = stmt.column_names().to_vec();
+            let cols: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
             let rows = stmt.query_map([], |r| {
                 let mut obj = Map::new();
                 for (i, name) in cols.iter().enumerate() {

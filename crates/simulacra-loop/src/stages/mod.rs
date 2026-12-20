@@ -15,7 +15,7 @@ pub mod maintenance;
 pub mod presentation;
 pub mod staging;
 
-use crate::{get_f, get_i, get_s, Json};
+use crate::{get_f, get_i, get_s};
 
 pub(crate) fn stim_f(t: &TickContext, key: &str, default: f64) -> f64 {
     get_f(&t.stimulus, key).unwrap_or(default)

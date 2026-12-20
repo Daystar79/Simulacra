@@ -2,7 +2,7 @@
 //! extend (port of `golem_loop_modules/activities.py`).
 
 use crate::support::learning::{expectation_dimensions, scores, topic_key};
-use crate::{get_b, get_i, get_s, i, s, Json, LoopError, Result};
+use crate::{get_i, get_s, i, s, Json, LoopError, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map};
 
@@ -144,7 +144,7 @@ pub fn recover_missed_activity_completion(conn: &Connection, history: &Json) -> 
 
 /// Persist a selected duration activity and its scheduled transition atomically.
 pub fn apply_activity_decision(conn: &Connection, activity: &Json, event_id: &str, at: &str) -> Result<Json> {
-    let Some(activity_obj) = activity.as_object() else {
+    let Some(_activity_obj) = activity.as_object() else {
         return Err(LoopError::invalid("Decision activity must be an object"));
     };
     let op = get_s(activity, "op").unwrap_or("");

@@ -1,4 +1,0 @@
-Vec<(std::string::String, std::string::String, Option<std::string::String>, Option<std::string::String>, std::string::String)>
-(std::string::String, std::string::String, Option<std::string::String>, std::string::String, std::string::String)
-std::result::Result<Vec<(std::string::String, std::string::String, Option<std::string::String>, Option<std::string::String>, std::string::String)>, rusqlite::Error>
-FromIterator<std::result::Result<(std::string::String, std::string::String, Option<std::string::String>, std::string::String, std::string::String), rusqlite::Error>>

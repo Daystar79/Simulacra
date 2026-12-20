@@ -2,18 +2,15 @@
 //! consistency checks, enqueue, recent_events, body_tick, apply_appraisal.
 
 use crate::behavior;
-use crate::cache::{build_identity_anchor, cached_identity, extract_memory_cues, load_cached_character, runtime_config};
-use crate::db::{ensure_activity_schema, last_incoming};
-use crate::projection::{
-    is_tuck_in, message_text, resolve_relationship_target,
-};
+use crate::cache::{cached_identity, extract_memory_cues, load_cached_character, runtime_config};
+use crate::projection::resolve_relationship_target;
 use crate::support::learning::{expectation_dimensions, next_expectation, contextual_forecast, record_contextual_expectation, scores, topic_key};
-use crate::support::recall::{physical_intensity, retention_fields};
+use crate::support::recall::physical_intensity;
 use crate::support::relationships;
 use crate::support::voice;
-use crate::support::{goals, memory};
+use crate::support::memory;
 use crate::golem;
-use crate::{arr, b, get, get_b, get_f, get_i, get_s, i, obj, s, Json, LoopError, Result};
+use crate::{arr, b, get_s, i, s, Json, LoopError, Result};
 use chrono::{DateTime, Utc};
 use lazy_static::lazy_static;
 use regex::Regex;
@@ -574,7 +571,7 @@ pub fn enqueue(conn: &Connection, event: &Json, history: &Json, now: DateTime<Ut
             _ => return Err(LoopError::invalid("The response must come from the recipient of an attempted delivery")),
         }
     }
-    if let Some(ir) = event.get("interpersonal_response") {
+    if let Some(_ir) = event.get("interpersonal_response") {
         let valid = ["accepted", "declined", "deferred", "withdrawn"].contains(&get_s(&event, "interpersonal_response").unwrap_or(""));
         if event.get("related_delivery_id").is_none() || !valid {
             return Err(LoopError::invalid("A structured interpersonal response requires a linked delivery and a valid response"));
@@ -852,11 +849,6 @@ pub fn apply_appraisal(
             if event.get("topic").is_some() && topic != topic_key(&event["topic"])? {
                 return Err(LoopError::invalid("Experience must refer to the event topic"));
             }
-            let estimates = config
-                .as_object_mut()
-                .unwrap()
-                .entry("expectations".to_string())
-                .or_insert(Json::Object(Map::new()));
             let mut dimensions = expectation_dimensions(&event, Some(experience))?;
             if let Some(target) = &target {
                 let mut rel = state.pointer("/relationship_state/values").cloned().unwrap_or(Json::Object(Map::new()));
@@ -865,16 +857,20 @@ pub fn apply_appraisal(
                 }
                 dimensions.as_object_mut().unwrap().insert("relationship".to_string(), rel);
             }
-            let forecast = event.get("expectation").cloned().or_else(|| {
-                request.pointer("/situational_expectations").and_then(|s| s.get(&topic)).cloned()
-            }).or_else(|| {
-                let config_for_forecast = &config;
-                contextual_forecast(config_for_forecast, &topic, &dimensions, Some(get_s(request, "at").unwrap_or("")))
-            });
-            let prior = estimates.get(&topic).cloned().or_else(|| forecast.clone());
+            let forecast = event.get("expectation").cloned()
+                .or_else(|| request.pointer("/situational_expectations").and_then(|s| s.get(&topic)).cloned())
+                .or_else(|| contextual_forecast(&config, &topic, &dimensions, Some(get_s(request, "at").unwrap_or(""))));
+            let prior = config.get("expectations").and_then(|e| e.get(&topic)).cloned().or_else(|| forecast.clone());
             let next = next_expectation(prior.as_ref(), &observed);
-            estimates.as_object_mut().unwrap().insert(topic.clone(), next);
             let contextual = record_contextual_expectation(&mut config, &topic, &dimensions, &observed, get_s(request, "at").unwrap_or(""));
+            config
+                .as_object_mut()
+                .unwrap()
+                .entry("expectations".to_string())
+                .or_insert(Json::Object(Map::new()))
+                .as_object_mut()
+                .unwrap()
+                .insert(topic.clone(), next);
             let activity_data = if event.get("activity_due").is_some() {
                 request.get("activity").and_then(|a| a.get("data")).cloned().unwrap_or(Json::Object(Map::new()))
             } else {
@@ -922,17 +918,18 @@ pub fn apply_appraisal(
             assessment.insert("before".to_string(), Json::Object(initial.clone()));
             assessment.insert("after".to_string(), Json::Object(final_meas.clone()));
             assessment.insert("evidence".to_string(), observed);
-            assessment.insert("next_expectation".to_string(), estimates.get(&topic).cloned().unwrap_or(Json::Null));
+            assessment.insert("next_expectation".to_string(), config.get("expectations").and_then(|e| e.get(&topic)).cloned().unwrap_or(Json::Null));
             request.as_object_mut().unwrap().insert("assessment".to_string(), Json::Object(assessment));
         }
     }
     if let Some(change) = experience.and_then(|e| e.get("relationship_change")) {
+        let rel_target = if get_s(&event, "kind") == Some("incoming") { resolve_relationship_target(&event, None) } else { None };
         relationships::apply_change(
             conn,
             change,
             get_s(request, "at").unwrap_or(""),
             &durable.and_then(|d| d.get("relational_baselines").cloned()).unwrap_or(Json::Object(Map::new())),
-            if get_s(&event, "kind") == Some("incoming") { resolve_relationship_target(&event, None).as_deref() } else { None },
+            rel_target.as_deref(),
         )?;
     }
     conn.execute("UPDATE runtime SET data = ? WHERE id = 1", params![serde_json::to_string(&config)?])?;

@@ -407,7 +407,7 @@ pub fn thermal_sensations(body_temperature: f64) -> Vec<(String, String, i64)> {
 /// Merge inferred and scene-local sensations; malformed observations are
 /// dropped with a recorded warning instead of failing the whole tick.
 pub fn somatic_map(
-    stimulus: &Json, body_signals: Vec<(String, String, i64)>, warnings: Option<&mut Vec<String>>,
+    stimulus: &Json, body_signals: Vec<(String, String, i64)>, mut warnings: Option<&mut Vec<String>>,
 ) -> Result<Json> {
     let mut regions: HashMap<String, Map<String, Json>> = HashMap::new();
     for (region, sensation, intensity) in body_signals {
@@ -494,7 +494,7 @@ pub fn body_cues(mapped_body: &Json, recent: &[String], excluded: &[String], obs
                 }
                 let site = region.replace('_', " ");
                 let cue = format!("{sensation} ({site})");
-                candidates.push((intensity, cue, zone, sensation.clone()));
+                candidates.push((intensity, cue, zone.clone(), sensation.clone()));
             }
         }
     }

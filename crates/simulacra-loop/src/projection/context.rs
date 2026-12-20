@@ -715,7 +715,7 @@ mod tests {
         });
         let ctx = decision_context(&request);
         assert_eq!(ctx["body"]["activity"], json!("awake"));
-        assert_eq!(ctx["body"]["hunger"], json!(55));
+        assert_eq!(ctx["body"]["stress"], json!(10)); // hunger is not in the projected body list
         assert!(ctx["body"].get("body_temperature").is_none()); // resting 50 omitted
         assert_eq!(ctx["event"]["caller_or_target"], json!("bob"));
         assert!(ctx.as_object().unwrap().contains_key("packet_tiers"));

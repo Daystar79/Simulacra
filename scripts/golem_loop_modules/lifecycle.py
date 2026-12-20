@@ -145,10 +145,12 @@ def render_presentation(presentation):
     says = presentation.get("says", "")
     if not isinstance(says, str):
         raise ValueError("presentation.says must be text")
-    says = says.strip()
+    # Speech keeps its paragraph breaks; the runtime only normalizes the
+    # spacing around them (CRLF, stray trailing spaces, runs of blank lines).
+    says = re.sub(r"\n{3,}", "\n\n", "\n".join(
+        line.rstrip() for line in says.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    )).strip()
     if says:
-        if "\n" in says or "\r" in says:
-            raise ValueError("presentation.says must be one line; the runtime owns line breaks")
         if lines:
             lines.append("")
         lines.append(says)
@@ -1026,7 +1028,9 @@ def resolve(connection, decision, history, now):
         if new_entries:
             result["remembered"] = [entry["id"] for entry in new_entries]
     result["body_check_stats"] = record_body_check_stats(connection, body_check)
-    if draft_reply is not None:
+    # A pending contact message belongs to the delivery queue alone. Putting
+    # it in the result too would let a host dispatch it twice.
+    if draft_reply is not None and not (resolution and resolution["status"] == "pending"):
         result["reply"] = draft_reply
     voice_stats = record_voice_drift_stats(connection, request, decision)
     if voice_stats is not None:

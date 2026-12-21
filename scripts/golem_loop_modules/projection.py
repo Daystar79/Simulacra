@@ -126,7 +126,15 @@ def compact_recent_events(events, older_limit=None):
             selected = decision.get("behavior", {})
             item["behavior"] = {key: selected[key] for key in ("choice", "branch", "reason") if key in selected}
         blocked = resolution and resolution["status"] in ("blocked", "unavailable", "pending")
-        for key in (("reply",) if blocked else ("action", "outcome", "reply")):
+        # An idle turn's own action/outcome text is not carried forward.
+        # Verbatim, it becomes a script the next idle worker copies —
+        # one quiet sentence landed twelve ticks in a row that way
+        # (2026-12-21). What she chose (the behavior choice and its
+        # reason) still carries; the wording does not.
+        keys = ("reply",) if blocked else ("action", "outcome", "reply")
+        if event.get("kind") == "idle":
+            keys = tuple(key for key in keys if key == "reply")
+        for key in keys:
             if isinstance(decision.get(key), str) and decision[key]:
                 item[key] = decision[key][:limit]
         assessment = entry.get("assessment") or {}
@@ -1179,6 +1187,8 @@ def _plain_recent(recent):
             if key in ("kind", "status", "behavior_resolution", "behavior",
                        "interpersonal_response"):
                 continue
+            if entry.get("kind") == "idle" and key in ("action", "outcome"):
+                continue  # Idle wording never echoes; see compact_recent_events.
             plain[key] = value
         if entry.get("kind"):
             plain["what_that_turn_was"] = _EVENT_PLAIN.get(
@@ -1702,8 +1712,10 @@ def _plain_pattern(key, pattern):
             "You've done much the same thing on several turns in a row. Repeat it "
             "only if you have a reason of your own; otherwise let the time go "
             "somewhere else, including nowhere.")}
-        if pattern.get("action"):
-            plain["what_kept_happening"] = pattern["action"]
+        # The repeated action's own text is deliberately not repeated
+        # back here: naming it verbatim hands the worker the very
+        # sentence it keeps copying. The count below still says how
+        # long the streak has run.
     else:
         plain = {"what_to_watch": (
             "Your recent replies have started the same way"

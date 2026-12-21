@@ -111,14 +111,17 @@ pub fn render_presentation(presentation: &Json) -> Result<String> {
                 .ok_or_else(|| LoopError::invalid(format!("presentation.{key} must be text")))?,
         };
         let value = raw.trim().trim_matches(|c: char| c == '*' || c == '_' || c == ' ');
-        if !value.is_empty() {
-            if value.contains('\n') || value.contains('\r') {
-                return Err(LoopError::invalid(format!(
-                    "presentation.{key} must be one line; the runtime owns line breaks"
-                )));
-            }
-            lines.push(format!("*{value}*"));
+        if value.is_empty()
+            || matches!(value.to_ascii_lowercase().as_str(), "none" | "n/a" | "null")
+        {
+            continue;
         }
+        if value.contains('\n') || value.contains('\r') {
+            return Err(LoopError::invalid(format!(
+                "presentation.{key} must be one line; the runtime owns line breaks"
+            )));
+        }
+        lines.push(format!("*{value}*"));
     }
     let raw_says = match obj.get("says") {
         None => "",
@@ -1203,6 +1206,17 @@ mod tests {
         // beats without says is a valid silent turn
         assert_eq!(render_presentation(&json!({"does": "nods"})).unwrap(), "*nods*");
         assert!(render_presentation(&json!({"tell": "line1\nline2"})).is_err());
+        // Literal placeholder sentinels in optional beats are omitted, never rendered as *none*.
+        assert_eq!(
+            render_presentation(&json!({
+                "does": "She turns toward the door.",
+                "emotion": "none",
+                "tell": "None",
+                "says": "Hello."
+            }))
+            .unwrap(),
+            "*She turns toward the door.*\n\nHello."
+        );
         assert!(render_presentation(&json!({"emotion": 5})).is_err());
     }
 }

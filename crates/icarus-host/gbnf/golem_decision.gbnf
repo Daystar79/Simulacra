@@ -14,7 +14,7 @@ core-pair  ::= "\"id\"" ws ":" ws string | "\"character_id\"" ws ":" ws string |
 plain-pair ::= core-pair | "\"reply\"" ws ":" ws string
 
 presentation-obj  ::= "{" ws ( presentation-pair ( ws "," ws presentation-pair )* )? ws "}"
-presentation-pair ::= "\"does\"" ws ":" ws string | "\"emotion\"" ws ":" ws string | "\"tell\"" ws ":" ws string | "\"says\"" ws ":" ws string
+presentation-pair ::= "\"does\"" ws ":" ws single-line-string | "\"emotion\"" ws ":" ws single-line-string | "\"tell\"" ws ":" ws single-line-string | "\"says\"" ws ":" ws string
 
 body-check-obj ::= "{" ws "\"ate\"" ws ":" ws boolean ws "," ws "\"slept\"" ws ":" ws boolean ws "," ws "\"sensation\"" ws ":" ws sensation-val ws "}"
 sensation-val  ::= "\"none\"" | "\"felt\""
@@ -43,15 +43,15 @@ experience-pair ::= "\"stimulus\"" ws ":" ws object | "\"appraisal\"" ws ":" ws 
 
 goal-events-obj  ::= "{" ws ( goal-event-pair ( ws "," ws goal-event-pair )* )? ws "}"
 goal-event-pair  ::= string ws ":" ws goal-event-entry
-goal-event-entry ::= "{" ws ( goal-field-pair ( ws "," ws goal-field-pair )* )? ws "}"
-goal-field-pair  ::= "\"evidence\"" ws ":" ws string | "\"choice\"" ws ":" ws goal-choice | "\"status\"" ws ":" ws goal-status | "\"progress\"" ws ":" ws string | "\"motivation\"" ws ":" ws string | "\"objective\"" ws ":" ws string | "\"commitment\"" ws ":" ws string | "\"horizon\"" ws ":" ws string
+goal-event-entry ::= "{" ws "\"evidence\"" ws ":" ws nonempty-string ws "," ws goal-field-pair ( ws "," ws goal-field-pair )* ws "}"
+goal-field-pair  ::= "\"choice\"" ws ":" ws goal-choice | "\"status\"" ws ":" ws goal-status | "\"progress\"" ws ":" ws string | "\"motivation\"" ws ":" ws string | "\"objective\"" ws ":" ws string | "\"commitment\"" ws ":" ws string | "\"horizon\"" ws ":" ws string
 goal-choice      ::= "\"pursued\"" | "\"passed\"" | "\"prevented\""
 goal-status      ::= "\"active\"" | "\"blocked\"" | "\"abandoned\"" | "\"dormant\"" | "\"completed\""
 
 motivation-events-obj  ::= "{" ws ( motivation-event-pair ( ws "," ws motivation-event-pair )* )? ws "}"
 motivation-event-pair  ::= string ws ":" ws motivation-event-entry
-motivation-event-entry ::= "{" ws ( motivation-field-pair ( ws "," ws motivation-field-pair )* )? ws "}"
-motivation-field-pair  ::= "\"evidence\"" ws ":" ws string | "\"reason\"" ws ":" ws string | "\"strength\"" ws ":" ws number | "\"status\"" ws ":" ws motivation-status
+motivation-event-entry ::= "{" ws "\"evidence\"" ws ":" ws nonempty-string ws "," ws motivation-field-pair ( ws "," ws motivation-field-pair )* ws "}"
+motivation-field-pair  ::= "\"reason\"" ws ":" ws string | "\"strength\"" ws ":" ws number | "\"status\"" ws ":" ws motivation-status
 motivation-status      ::= "\"active\"" | "\"dormant\"" | "\"abandoned\""
 
 string-arr     ::= "[" ws ( string ( ws "," ws string )* )? ws "]"
@@ -64,6 +64,8 @@ array          ::= "[" ws ( value ( ws "," ws value )* )? ws "]"
 boolean        ::= "true" | "false"
 value          ::= object | array | string | number | boolean | "null"
 
+single-line-string ::= "\"" ( [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bft] | "u" [0-9a-fA-F]{4} ) )* "\""
+nonempty-string    ::= "\"" ( [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bfnrt] | "u" [0-9a-fA-F]{4} ) )+ "\""
 string         ::= "\"" ( [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bfnrt] | "u" [0-9a-fA-F]{4} ) )* "\""
 number         ::= "-"? ( "0" | [1-9] [0-9]* ) ( "." [0-9]+ )? ( [eE] [+-]? [0-9]+ )?
 ws             ::= [ \t\n\r]?

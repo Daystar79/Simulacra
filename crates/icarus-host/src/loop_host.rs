@@ -504,8 +504,12 @@ impl DecideCallback {
             }
 
             last_issues = issues;
-            let (_stripped_think, body_only, _) = crate::decision::split_think_and_body(&raw);
-            let retry_assistant = if body_only.trim().is_empty() { raw.clone() } else { body_only };
+            let retry_assistant = if full.finish_reason.as_deref() == Some("length") {
+                "[truncated output omitted]".to_string()
+            } else {
+                let (_stripped_think, body_only, _) = crate::decision::split_think_and_body(&raw);
+                if body_only.trim().is_empty() { raw.clone() } else { body_only }
+            };
             messages.push(ChatMessage::assistant(retry_assistant));
             messages.push(ChatMessage::user(format!(
                 "Your previous JSON failed validation: {}. Respond with ONLY one valid JSON object whose \"id\" is \"{event_id}\".",
@@ -898,7 +902,11 @@ mod tests {
         assert!(g.contains(r#"pressing-need-val ::= "\"sleep_debt\"" | "\"hunger\"" | "\"fatigue\"""#));
         assert!(g.contains(r#"remember-kind  ::= "\"detailed\"" | "\"footnote\"" | "\"dream\"""#));
         assert!(g.contains(r#"goal-choice      ::= "\"pursued\"" | "\"passed\"" | "\"prevented\"""#));
-        assert!(g.contains(r#"\"n\""#) || g.contains("bfnrt"), "JSON string rule must permit escaped newlines for multi-paragraph says");
-        assert!(g.contains("presentation-pair ::= \"\\\"does\\\"\"") && g.contains("* )? ws \"}\""), "presentation allows empty/silent says");
+        assert!(g.contains("bfnrt"), "JSON string rule must permit escaped newlines for multi-paragraph says");
+        assert!(
+            g.contains(r#"presentation-obj  ::= "{" ws presentation-pair ( ws "," ws presentation-pair )* ws "}""#),
+            "Incoming grammar must require a non-empty presentation object (silent beats via does/emotion/tell remain allowed)"
+        );
+        assert!(g.contains(r#"\"does\""#) && g.contains(r#"\"says\""#));
     }
 }

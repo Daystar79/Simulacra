@@ -366,7 +366,7 @@ behavior-obj   ::= "{" ws "\"choice\"" ws ":" ws behavior-choice ( ws "," ws pai
 behavior-choice ::= "\"select\"" | "\"continue\"" | "\"interrupt\"" | "\"refuse\"" | "\"defer\"" | "\"withdraw\"" | "\"propose\"" | "\"inactive\""
 
 presentation-obj  ::= "{" ws ( presentation-pair ( ws "," ws presentation-pair )* )? ws "}"
-presentation-pair ::= "\"does\"" ws ":" ws string | "\"emotion\"" ws ":" ws string | "\"tell\"" ws ":" ws string | "\"says\"" ws ":" ws string
+presentation-pair ::= "\"does\"" ws ":" ws single-line-string | "\"emotion\"" ws ":" ws single-line-string | "\"tell\"" ws ":" ws single-line-string | "\"says\"" ws ":" ws string
 
 need-deferral-arr ::= "[" ws ( need-deferral-obj ( ws "," ws need-deferral-obj )* )? ws "]"
 need-deferral-obj ::= "{" ws "\"need\"" ws ":" ws pressing-need-val ws "," ws "\"reason\"" ws ":" ws string ws "}"
@@ -382,15 +382,15 @@ experience-pair ::= "\"stimulus\"" ws ":" ws object | "\"appraisal\"" ws ":" ws 
 
 goal-events-obj  ::= "{" ws ( goal-event-pair ( ws "," ws goal-event-pair )* )? ws "}"
 goal-event-pair  ::= string ws ":" ws goal-event-entry
-goal-event-entry ::= "{" ws ( goal-field-pair ( ws "," ws goal-field-pair )* )? ws "}"
-goal-field-pair  ::= "\"evidence\"" ws ":" ws string | "\"choice\"" ws ":" ws goal-choice | "\"status\"" ws ":" ws goal-status | "\"progress\"" ws ":" ws string | "\"motivation\"" ws ":" ws string | "\"objective\"" ws ":" ws string | "\"commitment\"" ws ":" ws string | "\"horizon\"" ws ":" ws string
+goal-event-entry ::= "{" ws "\"evidence\"" ws ":" ws nonempty-string ws "," ws goal-field-pair ( ws "," ws goal-field-pair )* ws "}"
+goal-field-pair  ::= "\"choice\"" ws ":" ws goal-choice | "\"status\"" ws ":" ws goal-status | "\"progress\"" ws ":" ws string | "\"motivation\"" ws ":" ws string | "\"objective\"" ws ":" ws string | "\"commitment\"" ws ":" ws string | "\"horizon\"" ws ":" ws string
 goal-choice      ::= "\"pursued\"" | "\"passed\"" | "\"prevented\""
 goal-status      ::= "\"active\"" | "\"blocked\"" | "\"abandoned\"" | "\"dormant\"" | "\"completed\""
 
 motivation-events-obj  ::= "{" ws ( motivation-event-pair ( ws "," ws motivation-event-pair )* )? ws "}"
 motivation-event-pair  ::= string ws ":" ws motivation-event-entry
-motivation-event-entry ::= "{" ws ( motivation-field-pair ( ws "," ws motivation-field-pair )* )? ws "}"
-motivation-field-pair  ::= "\"evidence\"" ws ":" ws string | "\"reason\"" ws ":" ws string | "\"strength\"" ws ":" ws number | "\"status\"" ws ":" ws motivation-status
+motivation-event-entry ::= "{" ws "\"evidence\"" ws ":" ws nonempty-string ws "," ws motivation-field-pair ( ws "," ws motivation-field-pair )* ws "}"
+motivation-field-pair  ::= "\"reason\"" ws ":" ws string | "\"strength\"" ws ":" ws number | "\"status\"" ws ":" ws motivation-status
 motivation-status      ::= "\"active\"" | "\"dormant\"" | "\"abandoned\""
 
 string-arr     ::= "[" ws ( string ( ws "," ws string )* )? ws "]"
@@ -403,6 +403,8 @@ array          ::= "[" ws ( value ( ws "," ws value )* )? ws "]"
 boolean        ::= "true" | "false"
 value          ::= object | array | string | number | boolean | "null"
 
+single-line-string ::= "\"" ( [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bft] | "u" [0-9a-fA-F]{4} ) )* "\""
+nonempty-string    ::= "\"" ( [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bfnrt] | "u" [0-9a-fA-F]{4} ) )+ "\""
 string         ::= "\"" ( [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bfnrt] | "u" [0-9a-fA-F]{4} ) )* "\""
 number         ::= "-"? ( "0" | [1-9] [0-9]* ) ( "." [0-9]+ )? ( [eE] [+-]? [0-9]+ )?
 ws             ::= [ \t\n\r]?
@@ -410,9 +412,28 @@ ws             ::= [ \t\n\r]?
 
 /// B6: renders the turn-scoped GBNF grammar. A turn's grammar can only emit
 /// that turn's fields; `id` is optional because the host fills it.
+/// For `TurnType::Incoming`, a non-empty `presentation` object is required by
+/// grammar (silent beats via `does`/`emotion`/`tell` remain fully allowed —
+/// agency stays with the character).
 pub fn render_turn_gbnf(turn: TurnType) -> String {
     let mut keys: Vec<&str> = COMMON_TURN_KEYS.to_vec();
     keys.extend(allowed_keys_for(turn));
+    if turn == TurnType::Incoming {
+        let non_pres_pairs: Vec<String> = keys
+            .iter()
+            .filter(|k| **k != "presentation")
+            .map(|k| gbnf_pair_fragment(k))
+            .collect();
+        let pres_shared = GBNF_SHARED_RULES.replace(
+            r#"presentation-obj  ::= "{" ws ( presentation-pair ( ws "," ws presentation-pair )* )? ws "}""#,
+            r#"presentation-obj  ::= "{" ws presentation-pair ( ws "," ws presentation-pair )* ws "}""#,
+        );
+        return format!(
+            "# Turn-scoped GBNF for {turn:?}.\nroot           ::= ws decision-obj ws\ndecision-obj   ::= \"{{\" ws ( decision-pair ( ws \",\" ws decision-pair )* ws \",\" ws )? \"\\\"presentation\\\"\" ws \":\" ws presentation-obj ( ws \",\" ws decision-pair )* ws \"}}\"\ndecision-pair  ::= {}\n{}",
+            non_pres_pairs.join(" | "),
+            pres_shared
+        );
+    }
     let pairs: Vec<String> = keys.iter().map(|k| gbnf_pair_fragment(k)).collect();
     format!(
         "# Turn-scoped GBNF for {turn:?}.\nroot           ::= ws decision-obj ws\ndecision-obj   ::= \"{{\" ws ( decision-pair ( ws \",\" ws decision-pair )* )? ws \"}}\"\ndecision-pair  ::= {}\n{}",

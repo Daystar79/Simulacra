@@ -99,7 +99,7 @@ impl IcarusConfig {
             presence_penalty: env_float("ICARUS_PRESENCE_PENALTY", 0.4),
             dry_multiplier: env_float("ICARUS_DRY_MULTIPLIER", 0.5),
             dry_allowed_length: env_int("ICARUS_DRY_ALLOWED_LENGTH", 6),
-            max_tokens: env_int("ICARUS_MAX_TOKENS", 768),
+            max_tokens: env_int("ICARUS_MAX_TOKENS", 1536),
             timeout_seconds: env_float("ICARUS_TIMEOUT_SECONDS", 120.0),
             compact_request: env_bool_default_true("ICARUS_COMPACT_REQUEST"),
             split_cache: env_bool_default_true("ICARUS_SPLIT_CACHE"), // B8: split-cache is the default host path
@@ -195,7 +195,7 @@ mod tests {
         assert!((cfg.presence_penalty - 0.4).abs() < 1e-9);
         assert!((cfg.dry_multiplier - 0.5).abs() < 1e-9);
         assert_eq!(cfg.dry_allowed_length, 6);
-        assert_eq!(cfg.max_tokens, 768);
+        assert_eq!(cfg.max_tokens, 1536);
         assert!((cfg.timeout_seconds - 120.0).abs() < 1e-9);
         assert!(cfg.compact_request);
         assert!(cfg.split_cache, "B8: split-cache is the default host path");

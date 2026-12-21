@@ -1046,13 +1046,19 @@ fn parse_decision_inner(
                     }
                 }
                 for key in ["does", "emotion", "tell"] {
-                    match map.get(key) {
+                    match map.get(key).cloned() {
                         None | Some(Value::Null) => {}
                         Some(Value::String(s)) => {
                             if s.contains('\n') || s.contains('\r') {
-                                issues.push(format!(
-                                    "presentation.{key} must be one line; the runtime owns line breaks"
-                                ));
+                                if opts.repair {
+                                    let collapsed = s.split_whitespace().collect::<Vec<_>>().join(" ");
+                                    map.insert(key.to_string(), Value::String(collapsed));
+                                    repairs.push(format!("collapsed newlines in presentation.{key}"));
+                                } else {
+                                    issues.push(format!(
+                                        "presentation.{key} must be one line; the runtime owns line breaks"
+                                    ));
+                                }
                             }
                         }
                         Some(_) => issues.push(format!("presentation.{key} must be text")),
@@ -2803,5 +2809,44 @@ mod tests {
         assert_eq!(d.get("id"), Some(&json!("evt_42")));
         assert_eq!(d.pointer("/activity/id"), Some(&json!("act:evt_42")));
         assert!(repairs.iter().any(|r| r.contains("host-filled activity.id")), "repairs: {repairs:?}");
+    }
+
+    #[test]
+    fn presentation_beat_newlines_collapsed_in_repair_rejected_in_strict() {
+        let raw = r#"{"id": "e1", "body_check": {"ate": false, "slept": false, "sensation": "none"}, "presentation": {"does": "She turns\ntoward the door.", "says": "One.\n\nTwo."}}"#;
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(
+            raw,
+            "e1",
+            &ParseDecisionOptions {
+                turn: Some(crate::contract::TurnType::Incoming),
+                require_response: true,
+                require_body_check: true,
+                ..ParseDecisionOptions::new()
+            },
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        let d = d.unwrap();
+        assert_eq!(d.pointer("/presentation/does"), Some(&json!("She turns toward the door.")));
+        assert_eq!(d.pointer("/presentation/says"), Some(&json!("One.\n\nTwo.")));
+        assert!(repairs.iter().any(|r| r.contains("collapsed newlines in presentation.does")));
+
+        // Strict diagnostics mode still flags newlines in single-line beats
+        let (_d, _t, strict_issues) = parse_decision(
+            raw,
+            "e1",
+            &ParseDecisionOptions {
+                turn: Some(crate::contract::TurnType::Incoming),
+                require_response: true,
+                require_body_check: true,
+                ..ParseDecisionOptions::new()
+            },
+        );
+        assert!(strict_issues.iter().any(|i| i.contains("presentation.does must be one line")));
+
+        // Grammar requires non-empty evidence in goal_events and motivation_events, and forbids \n in beats
+        let g = crate::contract::render_turn_gbnf(crate::contract::TurnType::Incoming);
+        assert!(g.contains(r#"goal-event-entry ::= "{" ws "\"evidence\"" ws ":" ws nonempty-string ws "," ws goal-field-pair"#));
+        assert!(g.contains(r#"motivation-event-entry ::= "{" ws "\"evidence\"" ws ":" ws nonempty-string ws "," ws motivation-field-pair"#));
+        assert!(g.contains("single-line-string"));
     }
 }

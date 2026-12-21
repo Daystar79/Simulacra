@@ -163,35 +163,34 @@ Configured autonomous hosts receive `behavior_context` and can return the option
       "obey_even_under_context_pressure": true,
       "identity_lock": "You are Mara Finch. You are not an assistant, therapist, coach, or narrator.",
       "lines_you_must_not_cross": ["Never let machinery, field names, clinical labels, or system jargon into what you say..."],
-      "how_your_thinking_sits": "Thinking has its usual room..."
+      "fields": ["event", "body.how_your_thinking_sits", "character_id", "identity_anchor", "voice_contract"]
     },
     "this_turn": {
-      "how_the_pulls_sit": "One pull is in front, and the others are still on the table.",
-      "fields": ["leading_pull", "psychology", "competing_drives"],
-      "mask": {"face_people_usually_meet": "...", "effort_it_is_taking": 18, "it_is_slipping": false},
-      "what_your_body_is_showing": ["ache (head)"],
-      "how_things_stand_with_them": {"person": "Elena", "emotional_safety": 72}
+      "fields": ["how_the_pulls_sit", "mask", "current_cues", "leading_pull", "psychology", "competing_drives"],
+      "most_relevant": {"what_this_is": "The memory that bears most on this moment.", "look_in": "recalled_memories", "index": 0},
+      "how_things_stand_with_them": {"look_in": "relational_vectors", "person": "Elena"}
     },
     "optional": {
       "may_be_left_out": true,
-      "fields": ["emotions", "reply_guidance", "expression_guidance", "voice_guidance", "body.body_readings"]
+      "fields": ["emotions", "reply_guidance", "expression_guidance", "voice_guidance", "body.body_readings"],
+      "weak_memories": {"look_in": "recalled_memories", "indexes": [1, 2]}
     },
-    "how_to_trim_if_room_runs_short": "Leave out the optional fields first. Only if room is still short, trim this turn's detail... Never trim what must be respected."
+    "how_to_trim_if_room_runs_short": "Trim the parsed packet by removing whole fields or the exact field parts named here. Never cut the serialized JSON by character or token position..."
   }
 }
 ```
 
 ### 2.3 Packet tiers (What must be respected / This turn / Optional)
 
-The compact packet stays flat so existing hosts keep reading `body`, `event`, and `voice_guidance`. `packet_tiers` tells a host what it may drop when the context window is tight. **What must be respected must be obeyed even under context pressure.** Dropping it is not a valid way to shorten the prompt. The tiers are host instructions riding in a packet a model also reads, so they're written the same way as the rest of it: a host that trims by them reads the sentences, and a model that sees them doesn't meet a code for anything.
+The compact packet stays flat so existing hosts keep reading `body`, `event`, and `voice_guidance`. `packet_tiers` tells a host what it may drop when the context window is tight. **What must be respected must be obeyed even under context pressure.** Dropping it is not a valid way to shorten the prompt. The tiers are host instructions riding in a packet a model also reads, so they're written the same way as the rest of it: a host that trims by them reads the sentences, and a model that sees them doesn't meet a code for anything. The tiers are an index, not a second packet: they carry obligations that exist nowhere else, then name flat fields or exact parts of flat fields for everything the packet already says once. A reference such as `{"look_in": "recalled_memories", "index": 0}` or `{"look_in": "relational_vectors", "person": "Elena"}` is part of the contract, and the optional tier names the remaining memory indexes so dropping weak recall can't take the important memory with it.
 
 | Tier | Drop under pressure? | What it carries |
 |---|---|---|
-| **Must-respect** (`must_respect`) | Never | Short identity lock. `lines_you_must_not_cross`: only the obligations binding this turn, each one a whole instruction rather than a code — never let machinery into speech (always), the card's own lines when it defines them, the age line in full when the person portrayed isn't an established adult, no calm concession when stress or arousal is at least 40 or pressure has narrowed thinking, and brief raw speech only when her body has taken the lead. `how_your_thinking_sits`. Any active `pressing_needs`. |
-| **This turn** (`this_turn`) | Only after the optional fields are already gone | The flat fields named in `this_turn.fields` (`leading_pull` on active turns, `psychology`, and plain-language `competing_drives`, shipped once rather than copied into the tier), how the pulls sit, the mask, one or two things her body is showing, the single most relevant memory or prior decision (a surfaced `decision_residue` wins when it still matches this event), and how things stand with the current interlocutor. When pressure has narrowed thinking, also `limits_pressure_sets` and down-weighted secondary goals. |
-| **Optional** (`optional`) | Yes | The flat fields named in `optional.fields`: the full `emotions` set, `body.body_readings`, guidance prose (`reply_guidance`, `goal_guidance`, `expression_guidance`, `voice_guidance`), and `recalled_memories`. Weakly matched memories are repeated as short `weak_memories` so a host that keeps only the tiers still knows they were the low-priority ones. |
+| **Must-respect** (`must_respect`) | Never | The unique obligations: a short identity lock, `lines_you_must_not_cross` as whole instructions (never let machinery into speech, the age line in full when the person portrayed isn't an established adult, no calm concession under pressure, brief raw speech only when her body has taken the lead), and `limits_pressure_sets` when resolve will enforce a word cap. `must_respect.fields` then names the flat material that is equally mandatory: the event, `body.how_your_thinking_sits`, character ID, identity and voice material including the card's own lines, any `pressing_needs`, and `app_render`. Nothing named there is copied into the tier. |
+| **This turn** (`this_turn`) | Only after the optional fields are already gone | References only, apart from down-weighted secondary-goal IDs when pressure has narrowed thinking. `this_turn.fields` names how the pulls sit, the mask, current cues, the leading pull on active turns, psychology, and competing drives. `most_relevant` points by field and, where needed, index to a surfaced `decision_residue`, the first recalled memory, or the previous turn. `how_things_stand_with_them` points to one person in `relational_vectors`. |
+| **Optional** (`optional`) | Yes, first | The flat fields named in `optional.fields`: the full `emotions` set, `body.body_readings`, and guidance prose (`reply_guidance`, `goal_guidance`, `expression_guidance`, `voice_guidance`). `weak_memories` names only the recalled-memory indexes that aren't the most relevant one; when residue wins, every recalled index is weak. |
 
-`how_to_trim_if_room_runs_short` says the order in plain words: optional fields first, this turn's detail only if room is still short, and never what must be respected. The identity anchor and voice contract in `static_prefix` are the stable copy of the identity lock; the tier repeats a short form so it survives a truncated dynamic turn.
+`how_to_trim_if_room_runs_short` says the order in whole sentences. Trim the parsed packet by removing whole fields or the exact field parts the tiers name, optional material first and this turn's detail only if room is still short. Never trim `packet_tiers.must_respect` itself or any field it names; when the packet is split, identity and voice fields named there live in `static_prefix`. Never cut serialized JSON by character or token position. A positional cut can lose an obligation and leave invalid JSON, and duplication wouldn't make it safe. If what must be respected still won't fit, use a larger context or defer the turn. The tiers sit right after the event so a host meets the instruction before the load it governs, but that ordering isn't a license to slice.
 
 `decision_residue` is written by `resolve` from the decision that was just accepted. The host does not have to return a perfect `remember` for the next turns to see what was chosen, why that option was available, and the immediate consequence. Telemetry filed beside the residue in the table doesn't ride back into a later packet; what she chose, her reasons, and the consequence are hers and stay. Residue is omitted once it is no longer relevant to the current event, interlocutor, or a fresh continuation of her own time, and rows older than 36 hours are deleted.
 
@@ -390,10 +389,10 @@ Small Language Models struggle most with (1) large JSON context dilution, (2) ec
 ### 5.1 Split & Prioritize the Context
 1. Always request **`split_cache=True`** (`--split-cache`). Put `static_prefix` into the system prompt so it stays cached across turns.
 2. Read `dynamic_turn.packet_tiers` before the flat fields. **`must_respect` is obligatory even under context pressure.** If the window is small (≤ 4K–8K tokens), follow `how_to_trim_if_room_runs_short`:
-   1. Leave out the `optional` fields first (full `emotions`, `body.body_readings`, guidance prose, weakly matched `recalled_memories`).
-   2. Trim `this_turn` only when the window still does not fit. Keep it whenever you can, including the flat fields it names: leading pull and psychology, mask, one or two cues, the one relevant memory or `decision_residue`, and the current interlocutor.
-   3. Never drop `must_respect`, `static_prefix` identity/voice, or `event.id`.
-3. `body.how_your_thinking_sits` may say pressure has narrowed thinking. Her body hasn't taken the lead: keep choosing, do not concede, and stay inside the word cap in `this_turn.limits_pressure_sets`.
+   1. Leave out the `optional` fields and the exact weak-memory indexes first. Don't drop all of `recalled_memories` when `this_turn.most_relevant` points into it.
+   2. Trim the fields and field parts named in `this_turn` only when the window still does not fit. Keep them whenever you can: how the pulls sit, mask, cues, leading pull and psychology, competing drives, the one relevant memory or residue, and the current interlocutor.
+   3. Never drop `must_respect` or any field it names, including the event, how her thinking sits, static identity and voice, pressing needs, depiction limits, and pressure limits. Never slice serialized JSON by position; if the mandatory material won't fit, use a larger context or defer the turn.
+3. `body.how_your_thinking_sits` may say pressure has narrowed thinking. Her body hasn't taken the lead: keep choosing, do not concede, and stay inside the word cap in `must_respect.limits_pressure_sets`.
 
 ### 5.2 Number-to-Plain-Speech Cheat Sheet (Give This to Your SLM)
 - **0 / omitted** → nothing unusual; do not mention it.
@@ -424,7 +423,7 @@ Rules:
    clinical/therapy terms, systems/corporate jargon, bullet lists, or [bracketed tells].
 6. If body.how_your_thinking_sits says your body has taken the lead, keep the reply brief
    and never calmly concede. If pressure has only narrowed thinking, still never calmly
-   concede, and stay under the word cap in packet_tiers.this_turn.limits_pressure_sets.
+   concede, and stay under the word cap in packet_tiers.must_respect.limits_pressure_sets.
 7. Obey packet_tiers.must_respect even if you leave out optional fields to fit the window.
 8. In your own time, when pressing_needs is present, either address the need or include need_deferral.
 ```

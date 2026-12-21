@@ -384,7 +384,8 @@ class TestModelPacketMachinery(unittest.TestCase):
         self.assertNotIn("psychology", situational)
         self.assertNotIn("competing_drives", situational)
         self.assertEqual(situational["fields"],
-                         ["leading_pull", "psychology", "competing_drives"])
+                         ["how_the_pulls_sit", "mask", "current_cues",
+                          "leading_pull", "psychology", "competing_drives"])
         # The block itself, not just its key, occurs once in the real output.
         rendered = json.dumps(packet, ensure_ascii=False)
         self.assertEqual(rendered.count(packet["psychology"]["what_stays_hard"]), 1)
@@ -881,8 +882,13 @@ class TestRemainingLabelSpecies(unittest.TestCase):
         self.assertTrue(any("Sexual content is not permitted here, without exception" in line
                             for line in lines))
         self.assertTrue(any("Don't concede calmly" in line for line in lines))
-        self.assertIn("Corporate speak", lines)
-        limits = packet["packet_tiers"]["this_turn"]["limits_pressure_sets"]
+        # Her card's own line ships once, in the mandatory voice material.
+        self.assertNotIn("Corporate speak", lines)
+        self.assertIn("Corporate speak",
+                      packet["voice_contract"]["things_you_never_say"])
+        self.assertIn("voice_contract",
+                      packet["packet_tiers"]["must_respect"]["fields"])
+        limits = packet["packet_tiers"]["must_respect"]["limits_pressure_sets"]
         self.assertEqual(limits["most_optional_marked_lines"], 2)
         self.assertIn("isn't available", limits["conceding"])
         # Residue keeps what she chose and why, and loses the telemetry that
@@ -929,6 +935,88 @@ class TestRemainingLabelSpecies(unittest.TestCase):
             lines = packet["packet_tiers"]["must_respect"]["lines_you_must_not_cross"]
             self.assertTrue(any("brief and raw" in line for line in lines))
             self.assertEqual(self.scan(packet), [])
+
+    def test_tiers_index_the_packet_without_copying_any_block(self):
+        # Equality over real output, not a list of keys somebody remembered
+        # to ban. Every nontrivial dictionary, list, and sentence in the
+        # tiers gets compared with every one in the flat packet, so the
+        # next copied block fails even when it arrives under a new name.
+        card = {"name": "Synthetic", "active_focus": "Realm III — Identity",
+                "cognitive_bias": "Closed Account", "defense_posture_default": "brace_stonewall",
+                "social_facade_default": "cool_politeness",
+                "voice": {"baseline": "Plain.", "register": "plain",
+                          "verbal_defense": "goes terse",
+                          "hard_bans": ["Never perform corporate cheerfulness for anyone"]}}
+        state, _ = golem.overlay_log(card, None)
+        tick = golem.run_golem(state, dict(THREAT), history={})
+        rich = self.rich(card, state, tick)
+
+        def blocks(value, path=""):
+            found = {}
+            if isinstance(value, (dict, list)) and value:
+                found[json.dumps(value, sort_keys=True, ensure_ascii=False)] = path
+                items = value.items() if isinstance(value, dict) else enumerate(value)
+                for key, item in items:
+                    found.update(blocks(item, f"{path}.{key}"))
+            elif isinstance(value, str) and len(value) >= 16:
+                found[json.dumps(value, ensure_ascii=False)] = path
+            return found
+
+        def resolve(packet, path):
+            value = packet
+            for part in path.split("."):
+                value = value[part]
+            return value
+
+        cases = []
+        cases.append(dict(rich))  # Residue wins; every memory is weak.
+        without_residue = dict(rich); without_residue.pop("decision_residue")
+        cases.append(without_residue)  # First memory matters, the rest don't.
+        prior_only = dict(without_residue); prior_only.pop("recalled_memories")
+        cases.append(prior_only)  # The previous turn is the focus.
+        for extra in cases:
+            packet = decision_context({
+                "tick": tick, "event": {"id": "x", "kind": "incoming",
+                                        "relationship_target": "Elena",
+                                        "text": "We need to talk."},
+                "at": "2026-12-21T09:00:00-08:00", "character": {}, **extra})
+            tiers = packet["packet_tiers"]
+            flat = {key: value for key, value in packet.items() if key != "packet_tiers"}
+            copied = set(blocks(tiers, "packet_tiers")) & set(blocks(flat))
+            self.assertEqual(copied, set(), copied)
+            # References have to land somewhere real, including material a
+            # cache split would put in the static prefix.
+            for tier in ("must_respect", "this_turn", "optional"):
+                for field in tiers[tier].get("fields", []):
+                    self.assertIsNotNone(resolve(packet, field), field)
+            focus = tiers["this_turn"]["most_relevant"]
+            selected = packet[focus["look_in"]]
+            if "index" in focus:
+                selected = selected[focus["index"]]
+            self.assertTrue(selected)
+            bond = tiers["this_turn"]["how_things_stand_with_them"]
+            self.assertTrue(packet[bond["look_in"]][bond["person"]])
+            weak = tiers["optional"].get("weak_memories", {}).get("indexes", [])
+            if focus["look_in"] == "recalled_memories":
+                self.assertNotIn(focus["index"], weak)
+                self.assertEqual(sorted([focus["index"], *weak]),
+                                 list(range(len(packet["recalled_memories"]))))
+            # The instruction leaves a host no honest way to misunderstand
+            # what survives, and it doesn't pretend positional cutting is
+            # a trimming strategy.
+            instruction = tiers["how_to_trim_if_room_runs_short"]
+            for phrase in ("parsed packet", "never cut the serialized JSON",
+                           "optional fields and weak memories first",
+                           "Never trim packet_tiers.must_respect itself or any field it names",
+                           "pressing needs", "depiction limits",
+                           "limits pressure sets", "static_prefix",
+                           "larger context or defer the turn"):
+                self.assertIn(phrase, instruction)
+            for field in ("event", "body.how_your_thinking_sits", "identity_anchor",
+                          "voice_contract", "pressing_needs", "app_render"):
+                self.assertIn(field, tiers["must_respect"]["fields"])
+            self.assertIn("limits_pressure_sets", tiers["must_respect"])
+            self.assertEqual(list(packet)[:3], ["event", "at", "packet_tiers"])
 
     def test_a_real_wake_turn_carries_no_labels_either(self):
         # decision_context is the only path, but the wake path is where a

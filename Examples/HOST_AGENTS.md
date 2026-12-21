@@ -23,6 +23,6 @@ Use the effective `request.app_render.depiction` from the prepared turn and hono
 
 ## Run the turn
 
-Use Golem's prepared packet to decide what the character thinks, feels, says, and does. Keep the technical packet private. If the context window is tight, drop `packet_tiers.advisory` first and keep `packet_tiers.must_respect` even under that pressure. Return one structured decision with the prepared event ID and, when required, the character ID. Forward the complete decision to the runtime. Deliver only the accepted reply, once per character and event.
+Use Golem's prepared packet to decide what the character thinks, feels, says, and does. Keep the technical packet private. If the context window is tight, trim the parsed packet by the fields and exact field parts in `packet_tiers`, optional material first; never slice serialized JSON by position, and keep `packet_tiers.must_respect` plus every field it names. Return one structured decision with the prepared event ID and, when required, the character ID. Forward the complete decision to the runtime. Deliver only the accepted reply, once per character and event.
 
 See the [runtime skill](../SKILL.md) and [LLM and SLM output contract](../Framework/LLM_SLM_CONTRACT.md) for packet fields and retry behavior.

@@ -100,18 +100,19 @@ class TestPacketTiers(unittest.TestCase):
             self.assertTrue(tiers["must_respect"]["obey_even_under_context_pressure"])
             self.assertTrue(any("system jargon" in line
                                 for line in tiers["must_respect"]["lines_you_must_not_cross"]))
-            self.assertTrue(tiers["must_respect"]["how_your_thinking_sits"])
+            self.assertIn("body.how_your_thinking_sits", tiers["must_respect"]["fields"])
             # Quiet claims no pull, so there's no winner to present. The
             # tier names the flat psychology fields rather than copying them.
             self.assertNotIn("winning_drive", tiers["this_turn"])
             self.assertNotIn("leading_pull", packet)
             self.assertIn("psychology", tiers["this_turn"]["fields"])
             self.assertNotIn("psychology", tiers["this_turn"])
-            self.assertIn("mask", tiers["this_turn"])
-            self.assertLessEqual(len(tiers["this_turn"]["what_your_body_is_showing"]), 2)
+            self.assertIn("mask", tiers["this_turn"]["fields"])
+            self.assertNotIn("mask", tiers["this_turn"])
             self.assertTrue(tiers["optional"]["may_be_left_out"])
-            self.assertIn("optional fields first", tiers["how_to_trim_if_room_runs_short"])
-            self.assertIn("Never trim what must be respected", tiers["how_to_trim_if_room_runs_short"])
+            self.assertIn("optional fields and weak memories "
+                                "first", tiers["how_to_trim_if_room_runs_short"])
+            self.assertIn("Never trim packet_tiers.must_respect", tiers["how_to_trim_if_room_runs_short"])
 
     def test_pressure_narrows_thinking_in_plain_words_and_limits_speech(self):
         with TemporaryDirectory() as directory:
@@ -136,11 +137,13 @@ class TestPacketTiers(unittest.TestCase):
             self.assertIn("Pressure has narrowed your thinking",
                           packet["body"]["how_your_thinking_sits"])
             self.assertIn("weigh less", packet["how_the_pulls_sit"])
-            self.assertEqual(packet["packet_tiers"]["must_respect"]["how_your_thinking_sits"],
-                             packet["body"]["how_your_thinking_sits"])
+            self.assertIn("body.how_your_thinking_sits",
+                          packet["packet_tiers"]["must_respect"]["fields"])
+            self.assertNotIn("how_your_thinking_sits",
+                             packet["packet_tiers"]["must_respect"])
             self.assertTrue(any("Don't concede calmly" in line for line in
                                 packet["packet_tiers"]["must_respect"]["lines_you_must_not_cross"]))
-            limits = packet["packet_tiers"]["this_turn"]["limits_pressure_sets"]
+            limits = packet["packet_tiers"]["must_respect"]["limits_pressure_sets"]
             self.assertIn("isn't available", limits["conceding"])
             self.assertEqual(limits["most_optional_marked_lines"], 2)
             self.assertEqual(limits["how_much_other_goals_weigh_now"], 0.35)

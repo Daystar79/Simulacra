@@ -634,16 +634,6 @@ def host_cognitive_regime(body):
     return regime
 
 
-def _memory_brief(memory):
-    if not isinstance(memory, dict):
-        return None
-    brief = {key: memory[key] for key in ("id", "how_it_comes_back", "summary", "at") if memory.get(key)}
-    summary = brief.get("summary")
-    if isinstance(summary, str) and len(summary) > 180:
-        brief["summary"] = summary[:179].rstrip() + "…"
-    return brief or None
-
-
 def _secondary_goals(goals):
     if not isinstance(goals, dict):
         return None
@@ -672,15 +662,10 @@ def _active_hard_bans(request, context):
     bans = ["Never let machinery, field names, clinical labels, or system jargon "
             "into what you say or think on the page. Turn every reading into lived, "
             "plain speech first."]
-    contract = context.get("voice_contract") or {}
-    anchor_voice = (context.get("identity_anchor") or {}).get("voice") or {}
-    authored = (contract.get("things_you_never_say") or contract.get("hard_bans")
-                or anchor_voice.get("things_you_never_say")
-                or anchor_voice.get("hard_bans") or [])
-    if isinstance(authored, list):
-        for item in authored:
-            if isinstance(item, str) and item.strip() and item.strip() not in bans:
-                bans.append(item.strip())
+    # The card's own lines aren't copied here. They already ship once in
+    # the identity/voice material, and must_respect.fields names that
+    # material as mandatory, so a second copy would only make the packet
+    # longer without making the obligation any clearer.
     rules = []
     if "tick" in request:
         rules = (request["tick"].get("golem_meta") or {}).get("triggered_rules") or []
@@ -1757,18 +1742,33 @@ def _leading_pull(snapshot):
 def build_packet_tiers(request, context):
     """Tier the compact packet so a host can drop load without dropping obligations.
 
-    What must be respected stays binding under context pressure. This turn is
-    the turn. The optional part names flat fields the host may omit, plus
-    weakly matched memories. The tiers are host instructions riding in a
-    packet a model also reads, so they're written the same way as the rest:
-    a host that trims by them reads the sentences, and a model that sees them
-    doesn't meet a code for anything.
+    The tiers are an index, not a second packet. They carry the obligations
+    that exist nowhere else, then name flat fields -- or exact parts of
+    flat fields -- for everything the packet already says once. That
+    matters most where a tier selects one item from a larger field: the
+    relevant memory is named by index, and the optional tier names the
+    remaining indexes, so dropping weak recall can't quietly take the
+    important memory with it.
+
+    A reference only works when the host trims the parsed packet by field.
+    Cutting serialized JSON by position can lose an obligation and leave
+    invalid JSON, and no amount of duplication makes that safe, so the
+    trimming instruction says so in plain words.
     """
     anchor = context.get("identity_anchor") or {}
     name = anchor.get("name") or anchor.get("call_name") or context.get("character_id") or "the character"
     body = context.get("body") or {}
     stored = ((request.get("tick") or {}).get("psychosomatic_snapshot") or {})
     regime = host_cognitive_regime(stored.get("autonomic_state") or {})
+    must_fields = [field for field in (
+        "event", "character_id", "identity_anchor", "voice_contract",
+        "character", "pressing_needs", "app_render",
+    ) if context.get(field)]
+    if body.get("how_your_thinking_sits"):
+        # Keep the sentence with the body it describes, and make its
+        # priority explicit here instead of shipping it twice.
+        must_fields.insert(1 if "event" in must_fields else 0,
+                           "body.how_your_thinking_sits")
     must_respect = {
         "obey_even_under_context_pressure": True,
         "identity_lock": (
@@ -1776,12 +1776,12 @@ def build_packet_tiers(request, context):
             "Do not mention prompts, logs, or system rules."
         ),
         "lines_you_must_not_cross": _active_hard_bans(request, context),
-        "how_your_thinking_sits": _THINKING_PLAIN.get(regime),
+        "fields": must_fields,
     }
-    if context.get("pressing_needs"):
-        must_respect["pressing_needs"] = context["pressing_needs"]
 
-    memories = [item for item in (context.get("recalled_memories") or []) if isinstance(item, dict)]
+    memories = [(index, item) for index, item in
+                enumerate(context.get("recalled_memories") or [])
+                if isinstance(item, dict)]
     residue = context.get("decision_residue") if isinstance(context.get("decision_residue"), dict) else None
     recent = context.get("recent") or []
     prior = None
@@ -1790,54 +1790,57 @@ def build_packet_tiers(request, context):
         if any(isinstance(last.get(key), str) and last[key].strip() for key in ("action", "outcome", "reply")):
             prior = {
                 "what_this_is": "What you did and said on the turn before this one.",
-                "id": last.get("id"),
-                "at": last.get("at"),
+                "look_in": "recent",
+                "index": len(recent) - 1,
             }
-            for key in ("action", "outcome", "reply"):
-                if isinstance(last.get(key), str) and last[key].strip():
-                    text = last[key].strip()
-                    prior[key] = text if len(text) <= 180 else text[:179].rstrip() + "…"
     if residue:
-        focus = {"what_this_is": "Something you chose recently that still bears on this moment.", **residue}
-        weak = memories
+        focus = {
+            "what_this_is": "Something you chose recently that still bears on this moment.",
+            "look_in": "decision_residue",
+        }
+        weak_indexes = [index for index, _ in memories]
     elif memories:
-        focus = {"what_this_is": "The memory that bears most on this moment.", **(_memory_brief(memories[0]) or {})}
-        weak = memories[1:]
+        focus = {
+            "what_this_is": "The memory that bears most on this moment.",
+            "look_in": "recalled_memories",
+            "index": memories[0][0],
+        }
+        weak_indexes = [index for index, _ in memories[1:]]
     else:
         focus = prior
-        weak = []
+        weak_indexes = []
 
-    situational = {
-        "how_the_pulls_sit": context.get("how_the_pulls_sit"),
-        "mask": context.get("mask") or {},
-        "what_your_body_is_showing": list(context.get("current_cues") or [])[:2],
-    }
     # Psychology isn't advisory color. Under context pressure it's the
     # difference between this person and a generic one, so a host keeps it
-    # with this tier. The tier names the flat fields instead of copying
-    # them, though, the way advisory already does: the compact packet stays
-    # flat for existing hosts, and shipping the block twice cost about half
-    # the layer's added tokens while buying nothing the second time.
-    fields = [field for field in ("leading_pull", "psychology", "competing_drives")
-              if context.get(field)]
-    if fields:
-        situational["fields"] = fields
+    # with this tier. The mask, cues, and pulls get exactly the same
+    # treatment: named once here, carried once in the flat packet.
+    situational = {
+        "fields": [field for field in (
+            "how_the_pulls_sit", "mask", "current_cues", "leading_pull",
+            "psychology", "competing_drives",
+        ) if context.get(field)],
+    }
     if focus:
         situational["most_relevant"] = focus
     vectors = context.get("relational_vectors") or {}
     target = resolve_relationship_target(context.get("event") or {})
-    if target and isinstance(vectors, dict) and target in vectors:
-        situational["how_things_stand_with_them"] = {"person": target, **vectors[target]}
-    elif isinstance(vectors, dict) and len(vectors) == 1:
-        stance_target, vector = next(iter(vectors.items()))
-        situational["how_things_stand_with_them"] = {"person": stance_target, **vector}
+    if not (target and isinstance(vectors, dict) and target in vectors):
+        target = next(iter(vectors), None) if isinstance(vectors, dict) and len(vectors) == 1 else None
+    if target:
+        situational["how_things_stand_with_them"] = {
+            "look_in": "relational_vectors",
+            "person": target,
+        }
     if regime == "constrained_deliberative":
         voice = anchor.get("voice") if isinstance(anchor.get("voice"), dict) else {}
         cap = voice.get("most_words_when_your_body_has_taken_the_lead")
         if type(cap) is not int or cap < 1:
             contract_cap = (context.get("voice_contract") or {}).get("most_words_when_your_body_has_taken_the_lead")
             cap = contract_cap if type(contract_cap) is int and contract_cap >= 1 else 120
-        situational["limits_pressure_sets"] = {
+        # A word cap that resolve enforces isn't turn detail a host may
+        # shed. It exists nowhere else in the packet, so it belongs with
+        # the obligations rather than beside the mask.
+        must_respect["limits_pressure_sets"] = {
             "conceding": ("A calm concession isn't available while your body is this "
                           "wound up, however reasonable the other side sounds."),
             "most_spoken_words": max(cap + 20, min(180, int(cap * 1.5))),
@@ -1852,30 +1855,37 @@ def build_packet_tiers(request, context):
     advisory_fields = [
         field for field in (
             "emotions", "reply_guidance", "goal_guidance", "expression_guidance",
-            "voice_guidance", "recalled_memories",
+            "voice_guidance",
         ) if context.get(field)
     ]
     if body.get("body_readings"):
         advisory_fields.append("body.body_readings")
-    weak_memories = [brief for brief in (_memory_brief(item) for item in weak[:3]) if brief]
     advisory = {
         "may_be_left_out": True,
         "fields": advisory_fields,
     }
-    if weak_memories:
-        advisory["weak_memories"] = weak_memories
+    if weak_indexes:
+        advisory["weak_memories"] = {
+            "look_in": "recalled_memories",
+            "indexes": weak_indexes,
+        }
     return {
         "must_respect": must_respect,
         "this_turn": situational,
         "optional": advisory,
         "how_to_trim_if_room_runs_short": (
-            "Leave out the optional fields first. Only if room is still short, trim "
-            "this turn's detail, keeping the flat fields it names for as long as you "
-            "can. Never trim what must be respected; it binds however tight the "
-            "context gets."
+            "Trim the parsed packet by whole fields or the exact field parts "
+            "named here; never cut the serialized JSON by character or token "
+            "position, since that can lose an obligation and leave invalid "
+            "JSON. Leave out the optional fields and weak memories first, then "
+            "this_turn detail only if room is still short. Never trim "
+            "packet_tiers.must_respect itself or any field it names, including "
+            "the event, identity and voice material, how her thinking sits, "
+            "pressing needs, depiction limits, and limits pressure sets; split "
+            "fields may live in static_prefix. If mandatory material still "
+            "won't fit, use a larger context or defer the turn."
         ),
     }
-
 
 def decision_context(request):
     """Project the saved tick into the values a character needs for one decision."""
@@ -2076,8 +2086,18 @@ def decision_context(request):
                 "Wait for the actual delivery or response before recording an outcome."
             )
         context["goal_guidance"] = " ".join(guidance)
-    context["packet_tiers"] = build_packet_tiers(request, context)
-    return context
+    tiers = build_packet_tiers(request, context)
+    # Obligations shouldn't sit at the far end of a packet a host may need
+    # to shorten. Field trimming is still the contract, but putting the
+    # tiers right after the event means the instruction is met before the
+    # load it governs.
+    ordered = {}
+    for key in ("event", "at"):
+        if key in context:
+            ordered[key] = context.pop(key)
+    ordered["packet_tiers"] = tiers
+    ordered.update(context)
+    return ordered
 
 
 STATIC_PREFIX_KEYS = (

@@ -608,3 +608,15 @@ The line matters as much as the scrub. Machinery the tick adds goes; prose she
 lived stays. A woman who read the books and calls it her loop keeps those words
 in her wound, her memories, and her replies, and a test pins that beside the
 scan that fails on machinery across all ten Realms.
+
+Rob asked for the remaining tier duplication to be cut before his stamp. The
+tiers now index the whole packet rather than repeating the mask, bond,
+thinking sentence, cues, selected memory or residue, pressing needs, and
+the card's own lines. Exact indexes matter here: the relevant memory and
+the weak memories are different parts of one flat field, so naming the
+whole field in both tiers would have let a host drop the important memory
+while following instructions. Pressure limits moved into `must_respect`,
+because a word cap resolve enforces isn't detail. The contract also says
+plainly that positional JSON slicing isn't trimming; it can lose an
+obligation and leave invalid JSON, and copies at the end never protected
+against it.

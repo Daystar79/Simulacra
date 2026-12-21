@@ -9,6 +9,7 @@
 
 use serde_json::{json, Map};
 
+use super::text::inactive_idle;
 use crate::{arr, b, get_b, get_s, s, Json};
 
 pub fn words(identifier: &str) -> String {
@@ -253,6 +254,12 @@ pub fn plain_recent(recent: &[Json]) -> Vec<Json> {
         let mut plain = Map::new();
         for (k, v) in obj {
             if matches!(k.as_str(), "kind" | "status" | "behavior_resolution" | "behavior" | "interpersonal_response") {
+                continue;
+            }
+            if matches!(k.as_str(), "action" | "outcome")
+                && inactive_idle(get_s(entry, "kind"), entry.get("behavior").unwrap_or(&Json::Null), entry.get("behavior_resolution").unwrap_or(&Json::Null))
+            {
+                // An inactive turn's wording never echoes; see compact_recent_events.
                 continue;
             }
             plain.insert(k.clone(), v.clone());

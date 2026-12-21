@@ -23,6 +23,18 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
+/// Python truthiness for the private-report check.
+fn is_falsy(v: &Json) -> bool {
+    match v {
+        Json::Null => true,
+        Json::Bool(b) => !b,
+        Json::Number(n) => n.as_f64().map(|f| f == 0.0).unwrap_or(false),
+        Json::String(s) => s.is_empty(),
+        Json::Array(a) => a.is_empty(),
+        Json::Object(o) => o.is_empty(),
+    }
+}
+
 fn body_field_set() -> HashSet<&'static str> {
     BODY_STIMULUS_FIELDS.into_iter().collect()
 }
@@ -242,6 +254,23 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
     }
 
     let choice = crate::behavior::validate_choice(decision, &request)?;
+    if get_s(&request["event"], "trigger") == Some("behavior_timer") && choice.is_none() {
+        let has_report = ["action", "outcome"]
+            .iter()
+            .any(|key| get_s(decision, key).map(|t| !t.trim().is_empty()).unwrap_or(false))
+            || [
+                "activity", "plans", "experience", "appraisal", "need_deferral", "dream", "notebook",
+                "remember", "learning", "goal_events", "motivation_events",
+            ]
+            .iter()
+            .any(|key| decision.get(key).map(|v| !is_falsy(v)).unwrap_or(false));
+        if !has_report {
+            return Err(LoopError::invalid(
+                "An autonomous turn needs behavior.choice or a private report of what happened. \
+                 Use behavior.choice=inactive if the character chose to do nothing.",
+            ));
+        }
+    }
     let mut resolution: Option<Json> = None;
     if let Some(choice) = &choice {
         let speaker = resolve_relationship_target(&request["event"], None);
@@ -884,6 +913,42 @@ mod tests {
         assert_eq!(out["resolved"], json!(true));
         let status: String = conn.query_row("SELECT status FROM events WHERE id='e3'", [], |r| r.get(0)).unwrap();
         assert_eq!(status, "resolved");
+    }
+
+    #[test]
+    fn resolve_timer_turn_needs_choice_or_private_report() {
+        let conn = test_conn();
+        let event = json!({"id": "idle:1", "kind": "idle", "trigger": "behavior_timer", "stimulus": {}});
+        let request = json!({"event": event, "at": "2024-01-01T00:10:00Z", "tick": {"next_history": {"activity": "awake"}, "psychosomatic_snapshot": {"autonomic_state": {}, "affective_state": {}}}});
+        conn.execute(
+            "INSERT INTO events (id, due, input, status, request) VALUES ('idle:1', 0, ?, 'pending', ?)",
+            params![serde_json::to_string(&event).unwrap(), serde_json::to_string(&request).unwrap()],
+        )
+        .unwrap();
+        let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
+        let body_check = json!({"ate": false, "slept": false, "sensation": "none"});
+        // A body check alone is incomplete on an autonomous turn.
+        let err = resolve(&conn, &json!({"id": "idle:1", "character_id": "ava", "body_check": body_check}), &json!({}), now).unwrap_err();
+        assert!(err.to_string().contains("needs behavior.choice or a private report"), "fail-closed error: {err}");
+        // An explicit inactive choice satisfies the requirement.
+        let out = resolve(
+            &conn,
+            &json!({"id": "idle:1", "character_id": "ava", "body_check": body_check, "behavior": {"choice": "inactive"}}),
+            &json!({}),
+            now,
+        );
+        assert!(out.is_ok() || !out.as_ref().unwrap_err().to_string().contains("private report"), "inactive choice passes the report check");
+        // A private report (action text) also satisfies it.
+        conn.execute("UPDATE events SET status='pending', decision=NULL WHERE id='idle:1'", []).unwrap();
+        let out = resolve(
+            &conn,
+            &json!({"id": "idle:1", "character_id": "ava", "body_check": body_check, "action": "waits quietly"}),
+            &json!({}),
+            now,
+        );
+        assert!(out.is_ok() || !out.as_ref().unwrap_err().to_string().contains("private report"), "a private report passes the report check");
+        let status: String = conn.query_row("SELECT status FROM events WHERE id='idle:1'", [], |r| r.get(0)).unwrap();
+        assert_ne!(status, "failed", "rejected attempts never mark the event failed");
     }
 
     #[test]

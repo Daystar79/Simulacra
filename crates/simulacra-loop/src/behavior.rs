@@ -630,11 +630,8 @@ pub fn metrics(db: &Connection) -> Result<Json> {
     let counts = db.query_row(
         "SELECT count(*) AS timer_evaluations,
             count(CASE WHEN status='resolved' THEN 1 END) AS resolved_evaluations,
-            count(CASE WHEN status='resolved'
-                AND (json_extract(decision,'$.behavior.choice')='inactive' OR NOT EXISTS (
-                    SELECT 1 FROM json_each(decision)
-                    WHERE key NOT IN ('id', 'character_id', 'body_check', 'need_deferral')
-                )) THEN 1 END) AS inactive_evaluations,
+            count(CASE WHEN status='resolved' AND json_extract(decision,'$.behavior.choice')='inactive'
+                THEN 1 END) AS inactive_evaluations,
             count(CASE WHEN json_extract(request,'$.behavior_resolution.status') IN ('completed','ongoing')
                 OR json_extract(request,'$.behavior_resolution.delivery_status')='sent'
                 THEN 1 END) AS applied_actions,
@@ -707,6 +704,42 @@ mod tests {
         assert!(validate_choice(&json!({"behavior": {"choice": "inactive", "request_choice": "accept"}}), &request).is_ok());
         let no_req = json!({"behavior_context": {}, "event": {"id": "e1"}});
         assert!(validate_choice(&json!({"behavior": {"choice": "inactive", "request_choice": "accept"}}), &no_req).is_err());
+    }
+
+    #[test]
+    fn metrics_counts_only_explicit_inactive_as_inactive() {
+        let db = Connection::open_in_memory().unwrap();
+        ensure_schema(&db).unwrap();
+        db.execute(
+            "CREATE TABLE events (id TEXT PRIMARY KEY, due REAL NOT NULL, input TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', request TEXT, decision TEXT)",
+            [],
+        )
+        .unwrap();
+        let timer = json!({"trigger": "behavior_timer", "kind": "idle"});
+        let insert = |id: &str, status: &str, decision: serde_json::Value, request: serde_json::Value| {
+            db.execute(
+                "INSERT INTO events (id, due, input, status, request, decision) VALUES (?, 0, ?, ?, ?, ?)",
+                rusqlite::params![
+                    id,
+                    serde_json::to_string(&timer).unwrap(),
+                    status,
+                    serde_json::to_string(&request).unwrap(),
+                    serde_json::to_string(&decision).unwrap(),
+                ],
+            )
+            .unwrap();
+        };
+        // Explicit inactive choice counts.
+        insert("t1", "resolved", json!({"id": "t1", "body_check": {}, "behavior": {"choice": "inactive"}}), json!({}));
+        // A bare body-check decision no longer counts as inactive.
+        insert("t2", "resolved", json!({"id": "t2", "body_check": {}}), json!({}));
+        // An applied action counts separately.
+        insert("t3", "resolved", json!({"id": "t3", "behavior": {"choice": "select", "branch": "read"}}), json!({"behavior_resolution": {"status": "completed"}}));
+        let m = metrics(&db).unwrap();
+        assert_eq!(m["timer_evaluations"], json!(3));
+        assert_eq!(m["resolved_evaluations"], json!(3));
+        assert_eq!(m["inactive_evaluations"], json!(1), "only the explicit inactive choice counts: {m}");
+        assert_eq!(m["applied_actions"], json!(1));
     }
 
     #[test]

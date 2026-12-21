@@ -182,6 +182,7 @@ fn wake_bridge_incoming_retry_idle_and_down_endpoint() {
                 "id": event_id,
                 "character_id": "ava",
                 "body_check": {"ate": false, "slept": false, "sensation": "none"},
+                "behavior": {"choice": "inactive"},
             })
             .to_string(), "stop"),
             _ => (json!({
@@ -583,6 +584,7 @@ fn idle_missing_deferral_names_pressing_need_then_accepts() {
                     "id": event_id,
                     "character_id": "ava",
                     "body_check": body_check_json(),
+                    "action": "keeps typing",
                     "presentation": {"does": "keeps typing"},
                 })
                 .to_string(),
@@ -711,6 +713,7 @@ fn idle_correction_exhaustion_keeps_event_pending_and_recoverable() {
                 "id": event_id,
                 "character_id": "ava",
                 "body_check": body_check_json(),
+                "action": "keeps working",
                 "presentation": {"does": "keeps working"},
             })
             .to_string(),
@@ -860,6 +863,7 @@ fn one_retry_budget_malformed_then_resolve_rejection_stops_after_two_calls() {
                     "id": event_id,
                     "character_id": "ava",
                     "body_check": body_check_json(),
+                    "action": "keeps working",
                     "presentation": {"does": "keeps working"},
                 })
                 .to_string(),
@@ -1096,6 +1100,7 @@ fn idle_hunger65_sleepdebt30_missing_deferral_names_both_in_plain_terms() {
                     "id": event_id,
                     "character_id": "ava",
                     "body_check": body_check_json(),
+                    "action": "keeps typing",
                     "presentation": {"does": "keeps typing"},
                 })
                 .to_string(),

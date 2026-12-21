@@ -287,6 +287,13 @@ pub fn build_packet_tiers(request: &Json, context: &Json) -> Json {
         .filter(|f| context.get(**f).is_some())
         .map(|f| f.to_string())
         .collect();
+    if get_s(&request["event"], "trigger") == Some("behavior_timer") {
+        for field in ["behavior_context", "goal_guidance"] {
+            if context.get(field).is_some() && !must_fields.iter().any(|f| f == field) {
+                must_fields.push(field.to_string());
+            }
+        }
+    }
     if body.get("how_your_thinking_sits").is_some() {
         let pos = if must_fields.iter().any(|f| f == "event") { 1 } else { 0 };
         must_fields.insert(pos, "body.how_your_thinking_sits".to_string());
@@ -374,7 +381,7 @@ pub fn build_packet_tiers(request: &Json, context: &Json) -> Json {
 
     let mut advisory_fields: Vec<String> = ["emotions", "reply_guidance", "goal_guidance", "expression_guidance", "voice_guidance"]
         .iter()
-        .filter(|f| context.get(**f).is_some())
+        .filter(|f| context.get(**f).is_some() && !must_fields.iter().any(|m| m == *f))
         .map(|f| f.to_string())
         .collect();
     if body.get("body_readings").map(|t| !t.is_null()).unwrap_or(false) {
@@ -428,6 +435,24 @@ pub fn decision_context(request: &Json) -> Json {
     if recent.first().map(|r| r.get("event").is_some()).unwrap_or(false) {
         recent = compact_recent_events(&recent, Some(120));
     }
+    // A pending request saved by an older runtime can already carry the note;
+    // an inactive idle turn's residue never reaches the packet.
+    let strip_residue = request
+        .get("decision_residue")
+        .filter(|r| r.is_object())
+        .map(|residue| {
+            let event_id = residue.get("event_id").cloned();
+            recent.iter().any(|item| {
+                item.is_object()
+                    && item.get("id").cloned() == event_id
+                    && super::text::inactive_idle(
+                        get_s(item, "kind"),
+                        item.get("behavior").unwrap_or(&Json::Null),
+                        item.get("behavior_resolution").unwrap_or(&Json::Null),
+                    )
+            })
+        })
+        .unwrap_or(false);
     let mut emotions = affect.get("emotions").cloned();
     if emotions.is_none() {
         let mut fallback = serde_json::Map::new();
@@ -527,6 +552,9 @@ pub fn decision_context(request: &Json) -> Json {
         "expectations", "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations",
         "relationship_state", "reply_guidance", "expression_guidance", "voice_guidance", "app_render",
     ] {
+        if key == "decision_residue" && strip_residue {
+            continue;
+        }
         if let Some(v) = request.get(key) {
             if v.is_null() {
                 continue;
@@ -582,7 +610,7 @@ pub fn decision_context(request: &Json) -> Json {
     let event = &request["event"];
     if get_s(event, "trigger") == Some("behavior_timer") && get_s(event, "kind") == Some("idle") {
         let mut parts: Vec<String> = vec![
-            "Use current needs, goals, activity, and behavior_context. Use behavior.choice=select with a branch ID, continue, interrupt, defer, or choose inactive. Consider listed interests and projects. Doing nothing is valid.".to_string(),
+            "For Autonomous Actions, consider current needs, goals, activity, and behavior_context. Use behavior.choice=select with a branch ID, continue, interrupt, or defer. Consider listed interests and projects. If you choose to do nothing, return behavior.choice=inactive. A body check alone is incomplete.".to_string(),
             "Use timed activity for sleep, meals, or ongoing work. Check available food and recent meals. Address pressing needs or give need_deferral. Record actual outcomes and experience.stimulus.".to_string(),
             "Every decision must include body_check with ate and slept booleans and sensation \"none\" or \"felt\". Use the prepared IDs.".to_string(),
             "To deliberately recall something private, give experience.stimulus.memory_cues for the next turn.".to_string(),

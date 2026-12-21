@@ -126,13 +126,17 @@ def compact_recent_events(events, older_limit=None):
             selected = decision.get("behavior", {})
             item["behavior"] = {key: selected[key] for key in ("choice", "branch", "reason") if key in selected}
         blocked = resolution and resolution["status"] in ("blocked", "unavailable", "pending")
-        # An idle turn's own action/outcome text is not carried forward.
-        # Verbatim, it becomes a script the next idle worker copies —
-        # one quiet sentence landed twelve ticks in a row that way
-        # (2026-12-21). What she chose (the behavior choice and its
-        # reason) still carries; the wording does not.
+        # Scope, corrected the same day: an "idle" event is the
+        # autonomous-action tick, and most of them are her actually
+        # doing something — starting the book, keeping the music on.
+        # Those actions are continuity and carry as always. The echo
+        # was narrower: a turn where she chose *inactivity* handed its
+        # exact quiet sentence to the next tick, which copied it —
+        # twelve in a row on 2026-12-21. Only an inactive idle turn
+        # loses its wording; its choice and reason still carry.
         keys = ("reply",) if blocked else ("action", "outcome", "reply")
-        if event.get("kind") == "idle":
+        if (event.get("kind") == "idle"
+                and (decision.get("behavior") or {}).get("choice") == "inactive"):
             keys = tuple(key for key in keys if key == "reply")
         for key in keys:
             if isinstance(decision.get(key), str) and decision[key]:
@@ -149,15 +153,17 @@ def repeated_action_pattern(events, window=5):
     """Describe repeated actions and routine notebook beats on idle turns."""
     actions = []
     for entry in events[-window:]:
-        action = (entry.get("decision") or {}).get("action") or ""
+        decision = entry.get("decision") or {}
+        action = decision.get("action") or ""
         normalized = re.sub(r"\W+", " ", action.casefold()).strip()
         if normalized:
-            actions.append((normalized, (entry.get("event") or {}).get("kind")))
+            actions.append((normalized, (entry.get("event") or {}).get("kind"),
+                            (decision.get("behavior") or {}).get("choice")))
     if len(actions) < 2:
         return {"repeated": False, "consecutive_count": 0}
 
     def pattern_key(item):
-        action, kind = item
+        action, kind, _choice = item
         if kind == "idle" and re.search(r"\b(?:notebook|journal)\b", action):
             return "the notebook again in her own time"
         return action
@@ -168,8 +174,11 @@ def repeated_action_pattern(events, window=5):
         if pattern_key(item) != latest:
             break
         count += 1
+    # An inactive streak's sentence is the echo itself, so the pattern
+    # reports the count without handing the wording back. A streak of
+    # actual doings keeps its name; that naming is the warning's point.
     return {"repeated": count >= 2, "consecutive_count": count,
-            **({"action": latest} if count >= 2 else {})}
+            **({"action": latest} if count >= 2 and actions[-1][2] != "inactive" else {})}
 
 
 def repeated_reply_pattern(events, window=5):
@@ -1187,8 +1196,10 @@ def _plain_recent(recent):
             if key in ("kind", "status", "behavior_resolution", "behavior",
                        "interpersonal_response"):
                 continue
-            if entry.get("kind") == "idle" and key in ("action", "outcome"):
-                continue  # Idle wording never echoes; see compact_recent_events.
+            if (entry.get("kind") == "idle" and key in ("action", "outcome")
+                    and ((entry.get("behavior") or {}).get("choice") == "inactive"
+                         or (entry.get("behavior_resolution") or {}).get("status") == "inactive")):
+                continue  # An inactive turn's wording never echoes; see compact_recent_events.
             plain[key] = value
         if entry.get("kind"):
             plain["what_that_turn_was"] = _EVENT_PLAIN.get(
@@ -1712,10 +1723,11 @@ def _plain_pattern(key, pattern):
             "You've done much the same thing on several turns in a row. Repeat it "
             "only if you have a reason of your own; otherwise let the time go "
             "somewhere else, including nowhere.")}
-        # The repeated action's own text is deliberately not repeated
-        # back here: naming it verbatim hands the worker the very
-        # sentence it keeps copying. The count below still says how
-        # long the streak has run.
+        # repeated_action_pattern withholds the action text itself when
+        # the streak is an inactive one (the wording is the echo), so
+        # whatever arrives here as `action` is safe to name.
+        if pattern.get("action"):
+            plain["what_kept_happening"] = pattern["action"]
     else:
         plain = {"what_to_watch": (
             "Your recent replies have started the same way"

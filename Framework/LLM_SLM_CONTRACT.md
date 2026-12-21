@@ -8,7 +8,7 @@ For a general-purpose host's agent instructions, copy the [host AGENTS.md exampl
 
 What changed on 2026-12-21, the eight design rulings Rob made that day, and what's genuinely still open for the contract work is in the [contract handoff](LLM_SLM_Contract_Handoff.md). Read it before rebuilding a plan from this document.
 
-Configured autonomous hosts receive `behavior_context` and can return the optional `behavior` decision. See the [endogenous behavior contract](Endogenous_Behavior.md) for scheduling, host delivery, and private state.
+Configured autonomous hosts receive `behavior_context` and can return the optional `behavior` decision. See [Autonomous Actions](Endogenous_Behavior.md) for scheduling, host delivery, and private state.
 
 - **Golem** is deterministic Python physiology + time + loop state. It emits JSON on `stdout` (errors on `stderr`, non-zero exit).
 - **The LLM/SLM** is the cognitive decider and renderer. It reads Golem's packet, decides what the character thinks, says, or does, and returns a decision JSON object.
@@ -271,7 +271,7 @@ Two things still look like identifiers in the packet and belong there. The outpu
 Hosts that branch on the turn type from the packet can match these two sentences exactly, though reading `event.kind` from the stored request is the better habit:
 
 - Her own time: `"This is your own time. Nobody new has arrived, and the moment is yours to spend or leave quiet."`
-- A behavior timer in her own time: `"This is your own time, and a moment has come to decide whether you want to do anything with it. Doing nothing is a real choice."`
+- An Autonomous Actions timer in her own time: `"This is your own time, and a moment has come to decide whether you want to do anything with it. Doing nothing is a real choice."`
 
 ---
 

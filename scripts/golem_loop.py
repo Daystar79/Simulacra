@@ -778,7 +778,7 @@ def main(argv):
     prepare.add_argument("--split-cache", action="store_true", help="Split output into static_prefix + dynamic_turn for KV caching")
     commands.add_parser("wake-status", help="Check for due work without opening a character turn")
     commands.add_parser("maintenance", help="Finish an already scheduled sleep without preparing a character turn")
-    commands.add_parser("configure-behavior", help="Configure the timer and host-authorized behavior capabilities").add_argument(
+    commands.add_parser("configure-behavior", help="Configure the Autonomous Actions timer and authorized capabilities").add_argument(
         "settings", type=Path, help="Host settings JSON, or - for stdin")
     commands.add_parser("configure-reading", help="Register the books on this character's reading shelf").add_argument(
         "settings", type=Path, help="Host settings JSON, or - for stdin")
@@ -787,7 +787,7 @@ def main(argv):
     commands.add_parser("behavior-result", help="Record the actual result of an outbound delivery").add_argument(
         "result", type=Path, help="Delivery result JSON, or - for stdin")
     commands.add_parser("behavior-deliveries", help="List operational IDs for outstanding outbound deliveries")
-    commands.add_parser("behavior-metrics", help="Report private counts and model time for autonomous turns")
+    commands.add_parser("behavior-metrics", help="Report private counts and model time for Autonomous Actions")
     binding = commands.add_parser("bind-context", help="Register the trusted context GUID")
     binding.add_argument("context_guid")
     notes = commands.add_parser("context-notes", help="Read or append private continuity and Daylight records")

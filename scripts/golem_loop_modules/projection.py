@@ -2085,7 +2085,8 @@ def decision_context(request):
         context["voice_drift"] = _plain_drift(voice_drift)
     if event.get("trigger") == "behavior_timer" and event["kind"] == "idle":
         guidance = [
-            "Use current needs, goals, activity, and behavior_context. Use behavior.choice=select with "
+            "For Autonomous Actions, consider current needs, goals, activity, and behavior_context. "
+            "Use behavior.choice=select with "
             "a branch ID, continue, interrupt, defer, or choose inactive. Consider listed interests and projects. "
             "Doing nothing is valid.",
             "Use timed activity for sleep, meals, or ongoing work. Check available food and recent meals. "

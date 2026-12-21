@@ -1,4 +1,4 @@
-# Endogenous behavioral loop
+# Autonomous Actions
 
 Golem advances body state and scene time. Simulacra uses the resulting state, feelings, commitments, and memories to decide whether to act. The host executes supported choices and records their results. An unprompted turn can resolve in silence. A character can keep a refusal, change its mind, continue an activity, or put its own interests first.
 
@@ -20,13 +20,13 @@ The host lists simulated capabilities after checking the current environment and
 
 Continue to run the normal heartbeat on a schedule. Each profile has a persisted evaluation deadline independent of incoming turns. Earlier queued events retain their order. At the next eligible queue position, Golem gives the timer priority over newer input. One wake processes at most one autonomous evaluation and still honors the normal event limit. Missed evaluations collapse into one opportunity. Scheduled activity events keep their own due times.
 
-Clock-triggered idle evaluations send shorter decision instructions. When the character chooses `inactive`, the private resolution receipt includes `next_wake_at`, the earliest queued event or next evaluation deadline at resolution time. A host with a timer can wake at that time and handle incoming or newly scheduled events sooner. A host that already uses a heartbeat can keep it. The timestamp is operational metadata and stays out of user-facing messages.
+Clock-triggered autonomous evaluations send shorter decision instructions. When the character chooses `inactive`, the private resolution receipt includes `next_wake_at`, the earliest queued event or next evaluation deadline at resolution time. A host with a timer can wake at that time and handle incoming or newly scheduled events sooner. A host that already uses a heartbeat can keep it. The timestamp is operational metadata and stays out of user-facing messages.
 
 Before loading a model prompt, call `golem loop ... wake-status` on the scheduler's trusted profile route. This read-only check returns a `wake` flag for due or pending work and a `next_wake_at` hint when idle. `delivery_due` signals a separate delivery worker. Recheck readiness on scheduled wakes and call the normal bound runtime for actual decisions. Golem's clock and physiology continue to use elapsed time at the next tick. Simulacra chooses how to respond to the body and what to do during an evaluation.
 
 When readiness reports `maintenance_due`, run `maintenance` locally and check readiness again. Golem can finish that previously authorized sleep interval. Pending decisions, earlier behavior evaluations, and fresh dream opportunities go to the bound host.
 
-Autonomous behavior is **on by default** for every profile with a stable character ID: new profiles start with a one-hour interval, no extra capabilities, and no outbound contacts, and existing databases pick up the same defaults on first read. `configure-behavior` overrides the interval, capabilities, and contacts at any time; pass `{"enabled": false}` to turn the loop off for a profile. Databases without a character ID keep the previous opt-in behavior, since request judgments and delivery IDs require a stable ID.
+Autonomous Actions are **on by default** for profiles with a stable character ID. The default interval is one hour, with simulated capabilities enabled and no outbound contacts. Existing databases pick up the defaults on first read. Use `configure-behavior` to override the interval, capabilities, and contacts, or pass `{"enabled": false}` to disable the loop. Databases without a character ID retain their opt-in behavior since request judgments and delivery IDs require a stable ID.
 
 ## Evaluate and persist a choice
 

@@ -110,20 +110,19 @@ def psychology_mode(bias_state: str, cognitive_regime: str) -> str:
 # The packet says this in so many words, every turn, because a small model
 # handed drives and signs will otherwise enact them as orders.
 AGENCY_NOTE = (
-    "This Realm is a state and a set of pressures, not identity or "
-    "instructions. Impulses and drives are pulls you may follow, resist, "
-    "or reshape; card, history, relationships, and present scene decide "
-    "the shape taken. Possible signs are possibilities to check, not facts "
-    "to enact, and the leading drive is the strongest pressure, not a "
-    "chosen action. Realm, Remnant, shape, impulse, and drive labels in "
-    "this packet are off-page machinery for rendering, never her "
-    "self-knowledge: a person doesn't know the Gate she stands before "
-    "when she chooses, and people don't know they carry Remnants, so "
-    "don't put those labels in her mouth or thoughts unless her own "
-    "history genuinely gave them to her. What she may notice, "
-    "occasionally and usually late, is texture, in her own words. The "
-    "mechanisms here carry no fixed sharpness either; her card, the "
-    "scene, and her body set how sharp this moment is."
+    "This is a state and a set of pressures, not identity or instructions. "
+    "The pulls here are ones you may follow, resist, or reshape; your "
+    "history, relationships, and the present scene decide what you do. "
+    "Possible signs are possibilities to check, not facts to enact, and "
+    "the strongest pressure is not a chosen action. The machinery behind "
+    "this packet is off-page machinery for rendering, never your "
+    "self-knowledge: you don't know the Gate you stand before when you "
+    "choose, and people don't know they carry Remnants, so don't put its "
+    "labels in your mouth or thoughts unless your own history genuinely "
+    "gave them to you. What you may notice, occasionally and usually "
+    "late, is texture, in your own words. The mechanisms here carry no "
+    "fixed sharpness either; your history, the scene, and your body set "
+    "how sharp this moment is."
 )
 
 
@@ -230,11 +229,12 @@ def psychology_block(profile: dict[str, Any], realm_key: str, mode: str,
             "relief_on_passage": profile.get("relief_on_passage", ""),
             "relief_caution": "Relief by itself doesn't prove passage; loops pay out too.",
             # The card names her wound and gift; the Realm only says which
-            # side the pressure is on. An empty card leaves the state's own
-            # struggle to speak.
+            # side the pressure is on. Without a card name there is no name:
+            # repeating the core struggle would invent a wound, or give the
+            # gift side a wound-shaped sentence.
             "answering": {
                 "side": "wound" if mode == "looping" else "gift",
-                "name": answering or profile.get("core_struggle", ""),
+                "name": answering,
                 "from_card": bool(answering),
             },
         })
@@ -253,8 +253,8 @@ def psychology_block(profile: dict[str, Any], realm_key: str, mode: str,
                 shape.get("pull", "") for shape in active.get("shapes") or []]
             block["shapes_note"] = ("Off-page machinery: every shape this loop can "
                                     "take, listed whole as pulls. None is claimed, "
-                                    "ranked, or recorded, and the shape taken, if "
-                                    "any, is hers and unnamed by her.")
+                                    "ranked, or recorded, and whatever you do "
+                                    "with them is yours and unnamed by you.")
     if latent:
         block["latent_activated"] = latent
     return block

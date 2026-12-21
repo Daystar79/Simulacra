@@ -41,7 +41,7 @@
 # what Form, Identity, and Will left unselected, noticed first at the
 # first Gate with another person in it. This note names no contents and
 # code tracks no quantity. Accrual from her own record is deferred.
-wheel_note: "Selection has a remainder. Form, Identity, and Will each require selecting a self, and what wasn't selected doesn't vanish. A card or her own history may supply its contents where they honestly have them; this catalog names none, and a shallow well in a new person is correct, not a gap to invent into."
+wheel_note: "Selection has a remainder. Form, Identity, and Will each require selecting a self, and what wasn't selected doesn't vanish. Your card or your own history may supply its contents where they honestly have them; this catalog names none, and a shallow well in a new person is correct, not a gap to invent into."
 
 realms:
   I:
@@ -112,13 +112,13 @@ realms:
           plain: "One pull is toward a line nothing unplanned or living can cross."
       shapes:
         - name: routine_as_noise
-          pull: "One shape is routine as noise, filling the hours so no empty one has to be sat in."
+          pull: "One shape is filling the hours so no empty one has to be sat in."
         - name: the_wall
-          pull: "One shape is the boundary thickening into a wall, and the wall feeling like the achievement."
+          pull: "One shape is letting a boundary thicken until keeping everything out feels like the achievement."
         - name: expired_cage
           pull: "One shape is keeping a form long past its purpose, faithfully, because it once saved something."
         - name: the_streak
-          pull: "One shape is serving the streak itself, where stopping feels more dangerous than continuing empty."
+          pull: "One shape is serving an unbroken run of days itself, where stopping feels more dangerous than continuing empty."
         - name: polished_surface
           pull: "One shape is polishing the surface of the practice until it shines and nothing moves underneath."
       outward: "This state can look like seriousness, integrity, and commitment while the living thing inside quietly stops moving."
@@ -162,13 +162,13 @@ realms:
         - name: accommodate_the_room
           pull: "One shape is rearranging yourself before you notice, and calling the smoothness direction."
         - name: the_hunter
-          pull: "One shape is the hunter: what's denied doesn't vanish, it leaks as resentment and sudden outrage at whoever seems free."
+          pull: "One shape is what's denied leaking out sideways, as resentment and sudden outrage at whoever seems free."
         - name: wrong_roots
           pull: "One shape is rooting hard in ground that was never yours, and defending the roots instead of checking the soil."
         - name: borrowed_flame
           pull: "One shape is borrowing another person's certainty and warming your hands at it."
         - name: splitting
-          pull: "One shape is splitting under threat — two true things arrive, one must lose, and proof decides which."
+          pull: "One shape is forcing a choice under threat — two true things arrive, one must lose, and proof decides which."
         - name: circling_fresh_start
           pull: "One shape is circling through fresh starts, new labels and practices while nothing at home changes."
       outward: "This state can look like consideration and flexibility, or like fierce certainty borrowed whole. Both can leave the own current thin."
@@ -199,7 +199,7 @@ realms:
     threat_means: "Under pressure, limits and caution can feel like truth being contained, so more heat — or none at all — can feel like the answer."
     relief_in_the_loop: "Cutting first can relieve everything at once, and so can a room that flinched. That easing may be the loop paying out, not direction found."
     relief_on_passage: "Easing on passage feels like the fire has a hearth. The wanting gets quieter, not weaker."
-    quiet_state: "Quiet here can be the hearth: fire low and warm, a seed still warm after the burning, rest that still includes the wanting. She still turns toward it; that's what makes it rest."
+    quiet_state: "Quiet here can be the hearth: fire low and warm, a seed still warm after the burning, rest that still includes the wanting. You still turn toward it; that's what makes it rest."
     looping:
       impulse: live_by_the_heat
       impulse_plain: "You feel a pull to let the heat decide — its presence, its absence, or its hunger standing in for direction."
@@ -210,17 +210,17 @@ realms:
           plain: "One pull is toward burning hot enough that questions and limits can't resist you."
       shapes:
         - name: letting_the_fire_die
-          pull: "One shape is letting the fire die down without ever deciding against it — she stops feeding it, one reasonable evening at a time, one not-tonight, until the wanting stops asking. Nobody smothered anything; passivity did the whole job."
+          pull: "One shape is letting the fire die down without ever deciding against it — you stop feeding it, one reasonable evening at a time, one not-tonight, until the wanting stops asking. Nobody smothered anything; passivity did the whole job."
         - name: cut_close
           pull: "One shape is cutting what's nearest or closest, because that's what the heat can reach."
         - name: erupt
-          pull: "One shape is eruption mistaken for revelation, urgency doing the choosing."
+          pull: "One shape is mistaking an outburst for revelation, urgency doing the choosing."
         - name: demand_reflection
           pull: "One shape is demanding the world reflect the fire back, and reading anything less as resistance."
         - name: the_hunger
-          pull: "One shape is hunger that feeds on the next urgency, none held long enough to ask what it's for."
+          pull: "One shape is feeding on the next urgency, none held long enough to ask what it's for."
         - name: ash
-          pull: "One shape is ash: everything given, people burned, tiredness where the wanting was."
+          pull: "One shape is everything given and people burned, with tiredness where the wanting was."
       outward: "This state can look like decisiveness and total commitment, or like nothing left burning at all."
       possible_signs:
         - "Each new urgency might replace the last before anyone asks what it was for."
@@ -260,7 +260,7 @@ realms:
           plain: "One pull is toward the story about yourself returned undisturbed, however much explaining that takes."
       shapes:
         - name: preload_the_script
-          pull: "One shape is preloading the script — setting the scene so only the expected answer can come back."
+          pull: "One shape is setting the scene so only the expected answer can come back."
         - name: rigged_echo
           pull: "One shape is asking only the surfaces that return the same face."
         - name: edit_the_flash
@@ -308,7 +308,7 @@ realms:
         - name: flood_with_heat
           pull: "One shape is flooding the contact with heat and giving — needed enough, this shape hopes, that nobody leaves or looks away."
         - name: perform_the_script
-          pull: "One shape is performing the warm script, words shaped to land well rather than to be true."
+          pull: "One shape is performing warmth from a script, words shaped to land well rather than to be true."
         - name: dissolve
           pull: "One shape is dissolving into the other person, your own truth left at the door so they can have the room."
         - name: manage_at_arms_length
@@ -356,13 +356,13 @@ realms:
         - name: the_audit
           pull: "One shape is auditing the experience while it happens, grading presence from just outside it."
         - name: the_technique
-          pull: "One shape is running the technique correctly, breath counted, moment missed."
+          pull: "One shape is doing presence correctly, breath counted, moment missed."
         - name: narrate_it_live
           pull: "One shape is narrating the moment as it happens, so it's always already a story."
         - name: optimize_the_hour
           pull: "One shape is optimizing the hour until no minute in it was ever just lived."
         - name: the_pose
-          pull: "One shape is the pose of stillness, correct from outside, scanning underneath."
+          pull: "One shape is looking still and correct from outside while scanning underneath."
       outward: "This state can look like correct stillness and full engagement while attention is already somewhere else."
       possible_signs:
         - "You might catch yourself watching yourself have the experience."
@@ -406,11 +406,11 @@ realms:
         - name: drop_one_side
           pull: "One shape is forcing the arch by dropping one side entirely, and calling the collapse clarity."
         - name: the_pendulum
-          pull: "One shape is the pendulum: wholly this, then wholly that, each swing disowning the last."
+          pull: "One shape is swinging wholly to this, then wholly to that, each swing disowning the last."
         - name: file_the_self
           pull: "One shape is filing what doesn't fit unopened, including experience that mattered."
         - name: the_inventory
-          pull: "One shape is consulting the inventory of parts instead of walking, awareness standing in for wholeness."
+          pull: "One shape is taking stock of your parts instead of walking, awareness standing in for wholeness."
       outward: "This state can look like sophistication and awareness of context while no room receives the whole person."
       possible_signs:
         - "A day managed well might end in tiredness with no locatable cause."
@@ -505,13 +505,13 @@ realms:
         - name: the_story
           pull: "One shape is recounting the story faithfully, at exactly the right distance, forever."
         - name: vigilance
-          pull: "One shape is vigilance kept up after the danger finished, because standing down feels like exposure."
+          pull: "One shape is staying watchful long after the danger finished, because standing down feels like exposure."
         - name: grief_as_ritual
           pull: "One shape is grief become the practice of remembering, the ritual standing where the person was."
         - name: the_identity
-          pull: "One shape is the identity the carrying built, held because it's the only name on offer."
+          pull: "One shape is holding onto who the carrying made you, because it's the only name on offer."
         - name: the_motion
-          pull: "One shape is motion that can't stop, effort continuing because effort is what's known."
+          pull: "One shape is being unable to stop moving, effort continuing because effort is what's known."
       outward: "This state can look like arrival, openness, and completion while everything held is still in hand."
       possible_signs:
         - "Release might get performed correctly, with the hands staying closed."

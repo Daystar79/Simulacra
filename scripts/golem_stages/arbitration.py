@@ -47,7 +47,7 @@ def stage_arbitration(t):
     # 5. Priority Arbitration (with time-based body vs mind tiebreaker)
     t.drives: list[dict[str, Any]] = []
     if t.context == "broadcast" and t.state.get("broadcast_persona"):
-        t.drives.append({"drive_name": "broadcast_entertainment_control", "circuit": "mind", "salience": clamp(88 - int(0.45 * t.stress))})
+        t.drives.append({"drive_name": "broadcast_entertainment_control", "plain": "One pull is toward keeping the broadcast shaped and entertaining.", "circuit": "mind", "salience": clamp(88 - int(0.45 * t.stress))})
     t.intake_boost = int(0.2 * max(t.interest, t.release["reward"]))
     if t.psychology_profile:
         # The Realm's two pulls, in plain language, replace the old pair
@@ -60,8 +60,8 @@ def stage_arbitration(t):
     else:
         # No catalog, no invented psychology. The generic pair stays only
         # as the explicit fallback for hosts that turn the layer off.
-        t.drives.append({"drive_name": f"realm_{t.active_realm_key}_containment", "circuit": "body", "salience": clamp(45 + int(0.4 * t.state["bias_strength"]) + int(0.3 * t.latent_hit_bonus))})
-        t.drives.append({"drive_name": "warm_presence_and_intake", "circuit": "mind", "salience": min(74, clamp(62 - int(0.3 * t.threat) + t.intake_boost))})
+        t.drives.append({"drive_name": f"realm_{t.active_realm_key}_containment", "plain": "One pull is toward containing what this pressure stirs up.", "circuit": "body", "salience": clamp(45 + int(0.4 * t.state["bias_strength"]) + int(0.3 * t.latent_hit_bonus))})
+        t.drives.append({"drive_name": "warm_presence_and_intake", "plain": "One pull is toward warmth, presence, and taking something in.", "circuit": "mind", "salience": min(74, clamp(62 - int(0.3 * t.threat) + t.intake_boost))})
     t.wound = str(t.state.get("cognitive_bias") or "").split("—", 1)[0].strip().rstrip(".")
     t.gift = str(t.state.get("cognitive_gift") or "").split("—", 1)[0].strip().rstrip(".")
     t.closed_account = t.wound.startswith("Closed Account")
@@ -76,7 +76,8 @@ def stage_arbitration(t):
         # Her own wound, in her card's words, outranks the Realm's generic
         # looping pull whenever the card names one.
         t.drives.append({"drive_name": t.defensive_drive, "circuit": "body", "pull": "card",
-                         "plain": f"You protect {t.wound}, because that is where this actually lands for you." if t.wound else "",
+                         "plain": (f"You protect {t.wound}, because that is where this actually lands for you."
+                                   if t.wound else "One pull is toward protecting yourself from what is landing."),
                          "salience": clamp(55 + int(0.4 * t.threat) + 0.3 * max(0.0, t.vasopressin - 5))})
 
     t.drives.sort(key=lambda d: d["salience"], reverse=True)

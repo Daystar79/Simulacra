@@ -15,3 +15,7 @@ base64.workspace = true
 uuid.workspace = true
 chrono.workspace = true
 async-trait = "0.1"
+
+[dev-dependencies]
+simulacra-loop = { path = "../simulacra-loop" }
+rusqlite = { workspace = true }

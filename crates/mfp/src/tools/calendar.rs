@@ -133,6 +133,10 @@ impl CalendarBackend for MockCalendar {
 
 #[async_trait]
 impl MfpTool for MockCalendar {
+    fn is_mock(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &str {
         "calendar"
     }
@@ -147,7 +151,7 @@ impl MfpTool for MockCalendar {
                 "required": ["from", "to"],
                 "properties": {"from": {"type": "string", "format": "date-time"}, "to": {"type": "string", "format": "date-time"}}
             })),
-            ActionSpec::new("create", "Create an event.").with_schema(json!({
+            ActionSpec::new("create", "Create an event.").side_effect().with_schema(json!({
                 "required": ["title", "start", "end"],
                 "properties": {"title": {"type": "string"}, "start": {"type": "string"}, "end": {"type": "string"}, "description": {"type": "string"}}
             })),

@@ -1,7 +1,7 @@
 //! Notifications tool. Ships [`MockNotifier`], an in-memory notifier that
 //! records everything it "sends" (useful for tests and dry runs).
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -132,8 +132,109 @@ impl Notifier for MockNotifier {
     }
 }
 
+/// The one sanctioned path to message a person: the host implements this over
+/// the behavior gates (authorized contacts, quiet hours, rate limits, claim-once
+/// delivery). D4: `notifications.send` routes through this channel or is not
+/// model-callable at all — a raw tool would be a second, ungoverned path.
+#[async_trait]
+pub trait NotificationChannel: Send + Sync {
+    /// Send `body` to the gated recipient. The identity comes from the host.
+    /// Implementations must enforce the behavior gates and return their
+    /// refusal codes (`QuietHours` / `RateLimited` / `Unauthorized`).
+    async fn send_gated(
+        &self,
+        identity: &crate::protocol::RequestIdentity,
+        title: &str,
+        body: &str,
+        priority: Priority,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> Result<NotificationReceipt, MfpError>;
+}
+
+/// Notifications tool wired to a gated channel. Without a channel there is no
+/// `send` action at all.
+pub struct GatedNotifier {
+    channel: Arc<dyn NotificationChannel>,
+}
+
+impl GatedNotifier {
+    pub fn new(channel: Arc<dyn NotificationChannel>) -> Self {
+        Self { channel }
+    }
+}
+
+#[async_trait]
+impl MfpTool for GatedNotifier {
+    fn name(&self) -> &str {
+        "notifications"
+    }
+
+    async fn call(&self, action: &str, _payload: &Value) -> Result<Value, MfpError> {
+        // Without host-supplied identity there is no send; governed dispatch
+        // always provides it via call_with_identity.
+        Err(MfpError::unauthorized(format!(
+            "notifications.{action} requires host-supplied turn identity"
+        )))
+    }
+
+    fn description(&self) -> &str {
+        "Send a notification through the behavior gates (contacts, quiet hours, claim-once)."
+    }
+
+    fn actions(&self) -> Vec<ActionSpec> {
+        vec![ActionSpec::new("send", "Send a notification through the behavior gates.").side_effect().with_schema(json!({
+            "required": ["title", "body"],
+            "properties": {
+                "title": {"type": "string"},
+                "body": {"type": "string"},
+                "priority": {"type": "string", "enum": ["low", "normal", "high", "urgent"]}
+            }
+        }))]
+    }
+
+    async fn call_with_identity_at(
+        &self,
+        action: &str,
+        payload: &Value,
+        identity: Option<&crate::protocol::RequestIdentity>,
+        self_now: DateTime<Utc>,
+    ) -> Result<Value, MfpError> {
+        ensure_object(payload)?;
+        match action {
+            "send" => {
+                let title = req_str(payload, "title")?;
+                let body = req_str(payload, "body")?;
+                let priority = match payload.get("priority") {
+                    None | Some(Value::Null) => Priority::Normal,
+                    Some(Value::String(s)) => Priority::parse(s).ok_or_else(|| {
+                        MfpError::invalid_payload(format!(
+                            "priority must be one of low|normal|high|urgent, got '{s}'"
+                        ))
+                    })?,
+                    Some(_) => {
+                        return Err(MfpError::invalid_payload("payload field 'priority' must be a string"))
+                    }
+                };
+                let Some(identity) = identity else {
+                    return Err(MfpError::unauthorized(
+                        "notifications.send requires host-supplied turn identity",
+                    ));
+                };
+                let receipt = self.channel.send_gated(identity, title, body, priority, self_now).await?;
+                Ok(serde_json::to_value(receipt)
+                    .map_err(|e| MfpError::new(MfpErrorCode::ToolFailure, e.to_string()))?)
+            }
+            other => Err(MfpError::unknown_action(self.name(), other)),
+        }
+    }
+}
+
 #[async_trait]
 impl MfpTool for MockNotifier {
+    fn is_mock(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &str {
         "notifications"
     }
@@ -143,7 +244,7 @@ impl MfpTool for MockNotifier {
     }
 
     fn actions(&self) -> Vec<ActionSpec> {
-        vec![ActionSpec::new("send", "Send a notification.").with_schema(json!({
+        vec![ActionSpec::new("send", "Send a notification.").side_effect().with_schema(json!({
             "required": ["title", "body"],
             "properties": {
                 "title": {"type": "string"},

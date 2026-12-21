@@ -18,11 +18,15 @@
 //! implementation suitable for tests and offline development.
 
 pub mod dispatcher;
+pub mod policy;
 pub mod protocol;
+pub mod provenance;
 pub mod tools;
 
 pub use dispatcher::MfpDispatcher;
+pub use policy::{ActionGrant, GrantPolicy};
 pub use protocol::{
-    ActionSpec, MfpError, MfpErrorCode, MfpRegistry, MfpRequest, MfpResponse, ToolSpec,
+    ActionSpec, MfpError, MfpErrorCode, MfpRegistry, MfpRequest, MfpResponse, RequestIdentity, ToolSpec,
 };
+pub use provenance::{InMemoryLedger, ToolCallRecord, ToolLedger};
 pub use tools::MfpTool;

@@ -38,6 +38,37 @@ pub trait MfpTool: Send + Sync {
     /// Execute `action` with a JSON `payload`. Unknown actions must return
     /// [`crate::protocol::MfpErrorCode::UnknownAction`].
     async fn call(&self, action: &str, payload: &Value) -> Result<Value, MfpError>;
+
+    /// Execute with the host-supplied turn identity. The default ignores it;
+    /// tools that need identity (e.g. gated notifications) override this.
+    /// Identity never arrives inside `payload`.
+    async fn call_with_identity(
+        &self,
+        action: &str,
+        payload: &Value,
+        identity: Option<&crate::protocol::RequestIdentity>,
+    ) -> Result<Value, MfpError> {
+        self.call_with_identity_at(action, payload, identity, chrono::Utc::now()).await
+    }
+
+    /// Like [`MfpTool::call_with_identity`], with an explicit evaluation time
+    /// (quiet hours and rate gates are judged at the turn's time, not wall now).
+    async fn call_with_identity_at(
+        &self,
+        action: &str,
+        payload: &Value,
+        identity: Option<&crate::protocol::RequestIdentity>,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> Result<Value, MfpError> {
+        let _ = (identity, now);
+        self.call(action, payload).await
+    }
+
+    /// True for mock/stub backends. The dispatcher stamps their results with
+    /// `_mock: true` so mock data can never pass as a direct observation.
+    fn is_mock(&self) -> bool {
+        false
+    }
 }
 
 /// Extract a required string field from a payload object.

@@ -67,6 +67,10 @@ fn urlencode(s: &str) -> String {
 
 #[async_trait]
 impl MfpTool for MockWebSearcher {
+    fn is_mock(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &str {
         "web_search"
     }

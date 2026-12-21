@@ -71,6 +71,21 @@ impl LocalFileIo {
                 root.display()
             )));
         }
+        // Refuse roots that visibly hold character profiles: an immediate child
+        // directory containing a runtime database is a character room, not a
+        // sandbox for one.
+        if let Ok(entries) = fs::read_dir(&root) {
+            for entry in entries.filter_map(|e| e.ok()) {
+                let p = entry.path();
+                if p.is_dir() && p.join("runtime.sqlite3").exists() {
+                    return Err(MfpError::sandbox_violation(format!(
+                        "sandbox root '{}' contains a character profile directory '{}'; use a dedicated sandbox root",
+                        root.display(),
+                        entry.file_name().to_string_lossy()
+                    )));
+                }
+            }
+        }
         Ok(Self {
             root,
             max_bytes: config.max_bytes,
@@ -106,23 +121,39 @@ impl LocalFileIo {
         }
         let joined = self.root.join(candidate);
         // Canonicalize the deepest existing ancestor, then re-attach the
-        // remainder, so symlink escapes are caught too.
+        // remainder, so symlink escapes are caught too. Existence is checked
+        // with symlink_metadata (does NOT follow symlinks): a dangling symlink
+        // inside the root counts as existing, and canonicalize then fails on
+        // it — failing closed instead of treating the link as a missing tail
+        // and letting a write land wherever the link points.
         let mut existing = joined.clone();
         let mut tail: Vec<String> = Vec::new();
-        while !existing.exists() {
-            match existing.file_name().map(|s| s.to_string_lossy().into_owned()) {
-                Some(name) => {
-                    tail.push(name);
-                    existing = match existing.parent() {
-                        Some(p) => p.to_path_buf(),
+        loop {
+            match fs::symlink_metadata(&existing) {
+                Ok(_) => break,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    match existing.file_name().map(|s| s.to_string_lossy().into_owned()) {
+                        Some(name) => {
+                            tail.push(name);
+                            existing = match existing.parent() {
+                                Some(p) => p.to_path_buf(),
+                                None => break,
+                            };
+                        }
                         None => break,
-                    };
+                    }
                 }
-                None => break,
+                Err(e) => {
+                    return Err(MfpError::sandbox_violation(format!(
+                        "cannot resolve '{rel}': {e}"
+                    )))
+                }
             }
         }
+        // A symlink (dangling or not) as the deepest existing component is
+        // resolved by canonicalize; dangling links error out here = fail closed.
         let canonical_existing = fs::canonicalize(&existing).map_err(|e| {
-            MfpError::sandbox_violation(format!("cannot resolve '{rel}': {e}"))
+            MfpError::sandbox_violation(format!("cannot resolve '{rel}' (dangling or escaping symlink?): {e}"))
         })?;
         if !canonical_existing.starts_with(&self.root) {
             return Err(MfpError::sandbox_violation(format!(
@@ -146,6 +177,18 @@ impl LocalFileIo {
 impl FileIo for LocalFileIo {
     async fn read_file(&self, path: &str) -> Result<String, MfpError> {
         let resolved = self.resolve(path)?;
+        // Reads are capped too (the write cap does not protect reads).
+        let meta = fs::metadata(&resolved).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => MfpError::not_found(format!("no such file: '{path}'")),
+            _ => MfpError::tool_failure(format!("read '{path}' failed: {e}")),
+        })?;
+        if meta.len() > self.max_bytes {
+            return Err(MfpError::sandbox_violation(format!(
+                "read of '{path}' refused: {} bytes exceeds sandbox limit of {} bytes",
+                meta.len(),
+                self.max_bytes
+            )));
+        }
         fs::read_to_string(&resolved).map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => {
                 MfpError::not_found(format!("no such file: '{path}'"))
@@ -184,6 +227,7 @@ impl FileIo for LocalFileIo {
         let mut names: Vec<String> = entries
             .filter_map(|e| e.ok())
             .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| n != ".trash")
             .collect();
         names.sort_unstable();
         Ok(names)
@@ -191,12 +235,20 @@ impl FileIo for LocalFileIo {
 
     async fn delete_file(&self, path: &str) -> Result<(), MfpError> {
         let resolved = self.resolve(path)?;
-        fs::remove_file(&resolved).map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => {
-                MfpError::not_found(format!("no such file: '{path}'"))
-            }
-            _ => MfpError::tool_failure(format!("delete '{path}' failed: {e}")),
-        })
+        if !resolved.is_file() {
+            return Err(MfpError::not_found(format!("no such file: '{path}'")));
+        }
+        // Recoverable: move into <root>/.trash instead of unlinking, so a
+        // mistaken delete can be restored and never destroys data permanently.
+        let trash = self.root.join(".trash");
+        fs::create_dir_all(&trash).map_err(|e| {
+            MfpError::tool_failure(format!("cannot create trash dir: {e}"))
+        })?;
+        let dest = trash.join(format!("{}-{}", uuid::Uuid::new_v4(), resolved.file_name().unwrap_or_default().to_string_lossy()));
+        fs::rename(&resolved, &dest).map_err(|e| {
+            MfpError::tool_failure(format!("delete '{path}' failed: {e}"))
+        })?;
+        Ok(())
     }
 }
 
@@ -213,10 +265,10 @@ impl MfpTool for LocalFileIo {
     fn actions(&self) -> Vec<ActionSpec> {
         vec![
             ActionSpec::new("read", "Read a UTF-8 file.").with_schema(json!({"required": ["path"]})),
-            ActionSpec::new("write", "Write a UTF-8 file (size-limited).")
+            ActionSpec::new("write", "Write a UTF-8 file (size-limited).").side_effect()
                 .with_schema(json!({"required": ["path", "contents"]})),
             ActionSpec::new("list", "List a directory.").with_schema(json!({"required": ["path"]})),
-            ActionSpec::new("delete", "Delete a file.").with_schema(json!({"required": ["path"]})),
+            ActionSpec::new("delete", "Delete a file (moved to .trash, recoverable).").side_effect().with_schema(json!({"required": ["path"]})),
         ]
     }
 
@@ -347,6 +399,78 @@ mod tests {
         assert_eq!(err.code, MfpErrorCode::NotFound);
         let err = io.list_dir("no-dir").await.unwrap_err();
         assert_eq!(err.code, MfpErrorCode::NotFound);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn dangling_symlink_write_escape_fails_closed() {
+        let (dir, io) = temp_sandbox();
+        let outside = std::env::temp_dir().join(format!("mfp-dangling-target-{}", uuid::Uuid::new_v4()));
+        // dangling symlink inside the root pointing outside
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, dir.join("dangling.txt")).unwrap();
+            let err = io.write_file("dangling.txt", "pwned").await.unwrap_err();
+            assert_eq!(err.code, MfpErrorCode::SandboxViolation, "write through dangling symlink must fail closed: {err}");
+            assert!(!outside.exists(), "nothing may land at the symlink target");
+            let err = io.read_file("dangling.txt").await.unwrap_err();
+            assert!(matches!(err.code, MfpErrorCode::SandboxViolation | MfpErrorCode::NotFound | MfpErrorCode::ToolFailure));
+        }
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn symlink_chain_escape_fails_closed() {
+        let (dir, io) = temp_sandbox();
+        let outside_dir = std::env::temp_dir().join(format!("mfp-outside-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&outside_dir).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside_dir, dir.join("chain")).unwrap();
+            let err = io.write_file("chain/evil.txt", "no").await.unwrap_err();
+            assert_eq!(err.code, MfpErrorCode::SandboxViolation);
+            assert!(!outside_dir.join("evil.txt").exists());
+        }
+        fs::remove_dir_all(&outside_dir).ok();
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn read_is_size_capped() {
+        let dir = std::env::temp_dir().join(format!("mfp-fileio-readcap-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("big.txt"), "x".repeat(100)).unwrap();
+        let io = LocalFileIo::new(FileIoConfig::new(&dir).with_max_bytes(10)).unwrap();
+        let err = io.read_file("big.txt").await.unwrap_err();
+        assert_eq!(err.code, MfpErrorCode::SandboxViolation);
+        assert!(io.read_file("small.txt").await.is_err()); // not found, not cap
+        fs::write(dir.join("small.txt"), "tiny").unwrap();
+        assert_eq!(io.read_file("small.txt").await.unwrap(), "tiny");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn delete_is_recoverable_via_trash() {
+        let (dir, io) = temp_sandbox();
+        io.write_file("keep.txt", "data").await.unwrap();
+        io.delete_file("keep.txt").await.unwrap();
+        assert!(io.read_file("keep.txt").await.is_err(), "gone from the listing path");
+        let trash = fs::read_dir(dir.join(".trash")).unwrap().count();
+        assert_eq!(trash, 1, "file moved to .trash, not unlinked");
+        let listing = io.list_dir(".").await.unwrap();
+        assert!(!listing.contains(&"keep.txt".to_string()));
+        assert!(!listing.contains(&".trash".to_string()), "trash dir hidden from listings");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn root_containing_character_profile_is_refused() {
+        let dir = std::env::temp_dir().join(format!("mfp-profile-root-{}", uuid::Uuid::new_v4()));
+        let room = dir.join("ava");
+        fs::create_dir_all(&room).unwrap();
+        fs::write(room.join("runtime.sqlite3"), "db").unwrap();
+        let err = LocalFileIo::new(FileIoConfig::new(&dir)).err().unwrap();
+        assert_eq!(err.code, MfpErrorCode::SandboxViolation);
         fs::remove_dir_all(&dir).ok();
     }
 

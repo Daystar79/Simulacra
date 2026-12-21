@@ -78,6 +78,10 @@ impl SpeechEngine for MockSpeechEngine {
 
 #[async_trait]
 impl MfpTool for MockSpeechEngine {
+    fn is_mock(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &str {
         "tts_stt"
     }

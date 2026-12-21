@@ -80,6 +80,10 @@ impl ImageGenerator for MockImageGenerator {
 
 #[async_trait]
 impl MfpTool for MockImageGenerator {
+    fn is_mock(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &str {
         "imaging"
     }

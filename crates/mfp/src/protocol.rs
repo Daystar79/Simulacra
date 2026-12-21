@@ -26,6 +26,15 @@ pub enum MfpErrorCode {
     SandboxViolation,
     /// The addressed entity (file, event, notification, ...) does not exist.
     NotFound,
+    /// The request's host-supplied identity has no grant for this tool/action
+    /// (default deny), or no identity was supplied to a governed dispatcher.
+    Unauthorized,
+    /// The grant exists but the recipient's quiet hours cover the current time.
+    QuietHours,
+    /// The grant's rate limit for this tool/action is exhausted.
+    RateLimited,
+    /// The tool did not finish within the dispatcher's timeout; the turn is intact.
+    Timeout,
 }
 
 /// Error payload carried by a failed [`MfpResponse`].
@@ -73,12 +82,62 @@ impl MfpError {
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(MfpErrorCode::NotFound, message)
     }
+
+    pub fn unauthorized(message: impl Into<String>) -> Self {
+        Self::new(MfpErrorCode::Unauthorized, message)
+    }
+
+    pub fn quiet_hours(message: impl Into<String>) -> Self {
+        Self::new(MfpErrorCode::QuietHours, message)
+    }
+
+    pub fn rate_limited(message: impl Into<String>) -> Self {
+        Self::new(MfpErrorCode::RateLimited, message)
+    }
+
+    pub fn timeout(message: impl Into<String>) -> Self {
+        Self::new(MfpErrorCode::Timeout, message)
+    }
+}
+
+/// Host-supplied identity of the turn a request belongs to. The dispatcher
+/// only trusts this channel: identity fields inside the request payload are
+/// stripped before the tool ever sees them, so a model cannot spoof whose
+/// room it is in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RequestIdentity {
+    pub character_id: String,
+    #[serde(default)]
+    pub event_id: Option<String>,
+    #[serde(default)]
+    pub turn_id: Option<String>,
+}
+
+impl RequestIdentity {
+    pub fn new(character_id: impl Into<String>) -> Self {
+        Self {
+            character_id: character_id.into(),
+            event_id: None,
+            turn_id: None,
+        }
+    }
+
+    pub fn with_event(mut self, event_id: impl Into<String>) -> Self {
+        self.event_id = Some(event_id.into());
+        self
+    }
+
+    pub fn with_turn(mut self, turn_id: impl Into<String>) -> Self {
+        self.turn_id = Some(turn_id.into());
+        self
+    }
 }
 
 /// A single tool invocation requested by the model during a turn.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MfpRequest {
-    /// Unique id of this request; echoed back in the response.
+    /// Unique id of this request; echoed back in the response. For side-effecting
+    /// actions this doubles as the idempotency key.
     pub id: Uuid,
     /// Name of the registered tool to invoke (e.g. `"imaging"`).
     pub tool: String,
@@ -87,6 +146,11 @@ pub struct MfpRequest {
     /// Free-form JSON payload; each action defines its expected shape.
     #[serde(default)]
     pub payload: serde_json::Value,
+    /// Optional identity on the wire. Governed dispatch overwrites this from
+    /// the host-supplied [`RequestIdentity`]; values arriving inside `payload`
+    /// are stripped before the tool runs. Never trust model-supplied identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<RequestIdentity>,
 }
 
 impl MfpRequest {
@@ -96,6 +160,7 @@ impl MfpRequest {
             tool: tool.into(),
             action: action.into(),
             payload,
+            context: None,
         }
     }
 }
@@ -140,6 +205,11 @@ pub struct ActionSpec {
     /// JSON-Schema-ish description of the expected payload (informational).
     #[serde(default)]
     pub payload_schema: serde_json::Value,
+    /// True when the action mutates outside state (send, write, delete...).
+    /// Side-effecting actions are queued and only executed after the turn's
+    /// decision is accepted (see the provenance ledger).
+    #[serde(default)]
+    pub side_effect: bool,
 }
 
 impl ActionSpec {
@@ -148,7 +218,14 @@ impl ActionSpec {
             name: name.into(),
             description: description.into(),
             payload_schema: serde_json::Value::Object(Default::default()),
+            side_effect: false,
         }
+    }
+
+    /// Mark this action as side-effecting (queued until acceptance).
+    pub fn side_effect(mut self) -> Self {
+        self.side_effect = true;
+        self
     }
 
     pub fn with_schema(mut self, schema: serde_json::Value) -> Self {

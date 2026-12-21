@@ -142,7 +142,8 @@ def stage_presentation(t):
                     latent["impulse_plain"] = hit[t.psychology_mode].get("impulse_plain", "")
         t.psychology = psychology_block(
             t.psychology_profile, t.active_realm_key, t.psychology_mode,
-            t.bias_state, t.wound, t.gift, t.defense_posture, latent)
+            t.bias_state, t.wound, t.gift, t.defense_posture, latent,
+            wheel_note=t.realm_psychology.get("wheel_note", ""))
         if not t.closed_account:
             # Her own wound or gift stays named; the Realm adds what the
             # pressure means, which the template never knew.

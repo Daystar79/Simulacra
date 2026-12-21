@@ -83,8 +83,12 @@ def psychology_mode(bias_state: str, cognitive_regime: str) -> str:
     Remnants shows quiet loops everywhere, but a diagnostic book goes
     looking for loops, so it can't establish that quiet usually is one.
     Quiet alone proves neither passage nor looping, and the packet says so
-    instead of inventing an impulse. A reactive turn is looping pressure,
-    though the impulse itself stays the body's — see affect."""
+    instead of inventing an impulse. Dormant isn't idle time, though, and
+    it isn't nobody home: there is no truly idle time for a person, because
+    the mind always runs and the body always feels. Quiet is a chosen
+    moment — lying under a tree, pondering, reading — and dormant only
+    means low pressure within one. Don't add an idle or solitude state.
+    A reactive turn is looping pressure, though the impulse itself stays the body's — see affect."""
     if cognitive_regime == "reactive" or bias_state == "DEFENSIVE_ACTIVE":
         return "looping"
     if bias_state == "GENERATIVE_ACTIVE":
@@ -100,7 +104,15 @@ AGENCY_NOTE = (
     "or reshape; card, history, relationships, and present scene decide "
     "the shape taken. Possible signs are possibilities to check, not facts "
     "to enact, and the leading drive is the strongest pressure, not a "
-    "chosen action."
+    "chosen action. Realm, Remnant, shape, impulse, and drive labels in "
+    "this packet are off-page machinery for rendering, never her "
+    "self-knowledge: a person doesn't know the Gate she stands before "
+    "when she chooses, and people don't know they carry Remnants, so "
+    "don't put those labels in her mouth or thoughts unless her own "
+    "history genuinely gave them to her. What she may notice, "
+    "occasionally and usually late, is texture, in her own words. The "
+    "mechanisms here carry no fixed sharpness either; her card, the "
+    "scene, and her body set how sharp this moment is."
 )
 
 
@@ -156,7 +168,8 @@ def psychology_drives(profile: dict[str, Any], mode: str, bias_strength: int,
 
 def psychology_block(profile: dict[str, Any], realm_key: str, mode: str,
                      bias_state: str, wound: str, gift: str,
-                     defense_posture: str, latent: dict[str, Any] | None = None) -> dict[str, Any]:
+                     defense_posture: str, latent: dict[str, Any] | None = None,
+                     wheel_note: str = "") -> dict[str, Any]:
     """The packet field a small model renders from: a state, its pressures,
     and the shapes available, in plain sentences.
 
@@ -175,6 +188,9 @@ def psychology_block(profile: dict[str, Any], realm_key: str, mode: str,
         "core_struggle": profile.get("core_struggle", ""),
         "bias_state": bias_state,
         "defense_posture": defense_posture,
+        # Wheel-level, not this Realm's shape: selection has a remainder,
+        # the catalog names no contents, and code tracks no quantity.
+        **({"selection_remainder": wheel_note} if wheel_note else {}),
     }
     if mode == "dormant":
         block.update({
@@ -211,12 +227,23 @@ def psychology_block(profile: dict[str, Any], realm_key: str, mode: str,
                 "from_card": bool(answering),
             },
         })
+        if profile.get("waiting_note"):
+            # IX only, and only when an edge is actually in the turn. A
+            # quiet season with no edge shouldn't get expiry pressure.
+            block["waiting_note"] = profile["waiting_note"]
         if mode == "looping":
-            block["available_shapes"] = [
-                {"name": shape.get("name", ""), "pull": shape.get("pull", "")}
-                for shape in active.get("shapes") or []]
-            block["shapes_note"] = ("Every shape this loop can take, listed "
-                                    "whole. None is claimed; the shape taken, if any, is hers.")
+            # Pulls only. The catalog's shape names stay in the catalog,
+            # because a name in the packet is a label a model can put in
+            # her mouth, and she doesn't know she carries a Remnant. No
+            # salience, rank, chosen flag, or edges to a next shape either:
+            # edges would need a recorded starting shape, and continuity
+            # belongs to her body, her ledger, and the people who remember.
+            block["off_page_available_shape_pulls"] = [
+                shape.get("pull", "") for shape in active.get("shapes") or []]
+            block["shapes_note"] = ("Off-page machinery: every shape this loop can "
+                                    "take, listed whole as pulls. None is claimed, "
+                                    "ranked, or recorded, and the shape taken, if "
+                                    "any, is hers and unnamed by her.")
     if latent:
         block["latent_activated"] = latent
     return block

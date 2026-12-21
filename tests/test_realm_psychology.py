@@ -185,7 +185,7 @@ class TestRealmPsychology(unittest.TestCase):
         psych = snap["psychology"]
         self.assertEqual(psych["mode"], "dormant")
         self.assertEqual(snap["affective_state"]["impulse"], "no_realm_pull_claimed")
-        for field in ("impulse", "impulse_plain", "available_shapes", "possible_signs", "outward"):
+        for field in ("impulse", "impulse_plain", "off_page_available_shape_pulls", "possible_signs", "outward", "waiting_note"):
             self.assertNotIn(field, psych)
         self.assertEqual(psych["answering"]["side"], "none")
         self.assertEqual(psych["pressure"], "low")
@@ -208,17 +208,97 @@ class TestRealmPsychology(unittest.TestCase):
                            ("IV", "Realm IV — Will")):
             with self.subTest(realm=key):
                 psych = snapshot(synthetic(focus), THREAT)["psychology"]
-                listed = [shape["name"] for shape in psych["available_shapes"]]
-                self.assertEqual(listed, [sh["name"] for sh in catalog[key]["looping"]["shapes"]])
-                # No salience, rank, or chosen flag: shapes aren't arbitrated.
-                for shape in psych["available_shapes"]:
-                    self.assertEqual(set(shape), {"name", "pull"})
-                self.assertNotIn("chosen_shape", psych)
+                # Pulls only, whole and in catalog order. A person doesn't
+                # know the Gate she stands before (ruling 1) or that she
+                # carries a Remnant (ruling 7), so catalog shape names
+                # never reach the packet in a form she could speak.
+                self.assertEqual(psych["off_page_available_shape_pulls"],
+                                 [sh["pull"] for sh in catalog[key]["looping"]["shapes"]])
+                self.assertTrue(all(isinstance(pull, str)
+                                    for pull in psych["off_page_available_shape_pulls"]))
+                packet = json.dumps(psych)
+                for shape in catalog[key]["looping"]["shapes"]:
+                    # The identifier itself, as a value. Ordinary words like
+                    # "splitting" may still occur inside a mechanism.
+                    self.assertNotIn(json.dumps(shape["name"]), packet)
+                # Nothing chosen, inferred, ranked, stored, or edged.
+                for field in ("chosen_shape", "inferred_shape", "shape", "shape_name",
+                              "next_shape", "shape_transition", "available_shapes"):
+                    self.assertNotIn(field, psych)
+                self.assertIn("off-page machinery", psych["shapes_note"].lower())
         # Opposite shapes really do ride together in VI.
         vi = snapshot(synthetic("Realm VI — Compassion"), THREAT)["psychology"]
-        names = {shape["name"] for shape in vi["available_shapes"]}
-        self.assertTrue({"flood_with_heat", "manage_at_arms_length", "dissolve"} <= names)
+        pulls = " ".join(vi["off_page_available_shape_pulls"])
+        for mechanism in ("flooding", "arm's length", "dissolving"):
+            self.assertIn(mechanism, pulls)
         self.assertEqual(vi["impulse"], "control_the_temperature")
+
+    def test_remainder_note_names_no_contents_and_tracks_no_quantity(self):
+        # Ruling 3: the exile isn't a shape and isn't VI's. Every Realm's
+        # packet carries the same Wheel-level note, and a synthetic person
+        # with no card contents gets no invented ones.
+        notes = set()
+        for focus in ("Realm III — Identity", "Realm VI — Compassion", "Realm X — Return"):
+            for stimulus in (THREAT, RELIEF, QUIET):
+                psych = snapshot(synthetic(focus), stimulus)["psychology"]
+                notes.add(psych["selection_remainder"])
+                for field in ("exiled_self", "exile", "remainder_contents",
+                              "remainder_quantity", "well_depth", "accrual"):
+                    self.assertNotIn(field, psych)
+        self.assertEqual(len(notes), 1)
+        note = notes.pop()
+        self.assertIn("Selection has a remainder", note)
+        self.assertIn("names none", note)
+        self.assertIn("shallow well in a new person is correct", note)
+
+    def test_quiet_keeps_its_own_words_in_every_realm(self):
+        # Rulings 2 and 4: quiet is a chosen moment, dormant means low
+        # pressure within one, and quiet never borrows the Remnant's
+        # vocabulary. IV was the case Rob ruled on; the sweep found the
+        # same loan in I, III, VI, VII, VIII, IX, and X.
+        from scripts.golem_psychology import realm_psychology_catalog
+        realms = realm_psychology_catalog()["realms"]
+        banned = ("banked", "ash gone cold", "unwitnessed", "coats simply swapped",
+                  "managed at a careful distance", "pose held", "filing done",
+                  "padded phrases", "busyness humming", "idle", "nobody home",
+                  "doesn't say which", "doesn't settle")
+        for key, profile in realms.items():
+            with self.subTest(realm=key):
+                quiet = profile["quiet_state"].lower()
+                for term in banned:
+                    self.assertNotIn(term, quiet)
+        self.assertIn("hearth", realms["IV"]["quiet_state"])
+        self.assertIn("seed still warm", realms["IV"]["quiet_state"])
+        self.assertIn("still includes the wanting", realms["IV"]["quiet_state"])
+        self.assertIn("flat ground", realms["V"]["quiet_state"])
+        # The fire dies passively in the loop, not by secret tending.
+        fire = realms["IV"]["looping"]["shapes"][0]
+        self.assertEqual(fire["name"], "letting_the_fire_die")
+        self.assertIn("one reasonable evening at a time", fire["pull"])
+        self.assertIn("nobody smothered", fire["pull"].lower())
+        for term in ("tended in private", "guarded", "kept down"):
+            self.assertNotIn(term, fire["pull"])
+
+    def test_threshold_fear_stays_full_price_and_waiting_has_no_timer(self):
+        # Ruling 6: hundreds of matches don't discount the fear, and a
+        # door's expiry is a possibility nobody announces.
+        state = synthetic("Realm IX — Threshold Fear")
+        active = snapshot(state, THREAT)["psychology"]
+        self.assertIn("Some doors expire", active["waiting_note"])
+        self.assertIn("fear is always there", active["waiting_note"])
+        self.assertIn("doesn't make it easier", active["waiting_note"])
+        quiet = snapshot(state, QUIET)["psychology"]
+        self.assertNotIn("waiting_note", quiet)  # no edge, no expiry pressure
+        for psych in (active, quiet):
+            for field in ("mastery", "crossings", "fear_discount", "door_expires_at",
+                          "expiry", "countdown", "delay_cost"):
+                self.assertNotIn(field, psych)
+        # The same edge faced again with the same body history lands at the
+        # same price. Nothing in the tick learns to discount trembling.
+        first = golem.run_golem(state, dict(THREAT), history={})
+        again = golem.run_golem(state, dict(THREAT), history={})
+        self.assertEqual(first["psychosomatic_snapshot"]["autonomic_state"],
+                         again["psychosomatic_snapshot"]["autonomic_state"])
 
     def test_agency_note_and_relief_split_ride_in_every_active_packet(self):
         for stimulus in (THREAT, RELIEF, QUIET):
@@ -227,6 +307,9 @@ class TestRealmPsychology(unittest.TestCase):
             self.assertIn("follow, resist, or reshape", psych["agency_note"])
             self.assertIn("not facts to enact", psych["agency_note"])
             self.assertIn("not a chosen action", psych["agency_note"])
+            self.assertIn("off-page machinery", psych["agency_note"])
+            self.assertIn("people don't know they carry Remnants", psych["agency_note"])
+            self.assertIn("no fixed sharpness", psych["agency_note"])
         for stimulus in (THREAT, RELIEF):
             psych = snapshot(synthetic("Realm VI — Compassion"), stimulus)["psychology"]
             self.assertTrue(psych["relief_in_the_loop"])
@@ -247,9 +330,9 @@ class TestRealmPsychology(unittest.TestCase):
         self.assertNotIn("coincidence", realms["V"]["perceptual_lens"].lower())
         self.assertIn("coincidences", realms["V"]["relief_in_the_loop"])
         self.assertIn("flat ground", realms["V"]["quiet_state"])
-        # I's unwitnessed day is quiet, not a sign; VI keeps be-needed inside
-        # the heat shape; IX protects the untested step.
-        self.assertIn("unwitnessed", realms["I"]["quiet_state"])
+        # I's quiet is an ordinary stretch, not an unwitnessed day; VI keeps
+        # be-needed inside the heat shape; IX protects the untested step.
+        self.assertIn("ordinary stretch", realms["I"]["quiet_state"])
         self.assertFalse(any("unwitnessed" in sign for sign in realms["I"]["looping"]["possible_signs"]))
         self.assertFalse(any("needed" in d["name"] for d in realms["VI"]["looping"]["drives"]))
         self.assertEqual([d["name"] for d in realms["IX"]["looping"]["drives"]],

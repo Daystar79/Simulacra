@@ -20,9 +20,28 @@
 # small model reads "you want" or "you show" as orders about a person it
 # hasn't met. Possible signs are possibilities to check, not facts.
 #
-# No somatic cues live here. The old somatic catalog helped with initial
-# states, and realm_data.yaml still holds those defaults; the body map is
-# live sensation, and it stays authoritative.
+# No somatic cues live here, and none ride in the live packet anymore
+# (Rob, 2026-12-21). They existed because originally the body wasn't
+# mapped. Now Golem's body map owns sensation, so a Realm cue beside a real
+# body state would only repeat it, contradict it, or invent a tell nobody
+# measured. realm_data.yaml keeps the old catalog for Realm names and
+# history; don't rewire its cues into a tick.
+#
+# Rob's eight rulings of 2026-12-21 govern this file. The short version:
+# a person doesn't know the Gate she stands before and doesn't know she
+# carries a Remnant, so no shape is chosen, inferred, stored, or edged to
+# another shape; quiet is a chosen moment, never idle time and never
+# described in the Remnant's words; this catalog holds mechanisms while
+# card, scene, and body set how sharp a moment is, so there are no
+# intensity variants; fear stays full price however often it's been faced.
+# realm_psychology_notes.md carries each ruling with its reasoning.
+
+# Selection has a remainder, and that's a Wheel-level truth, not any one
+# Realm's shape. The exile at VI's well isn't a sixth counterfeit; it's
+# what Form, Identity, and Will left unselected, noticed first at the
+# first Gate with another person in it. This note names no contents and
+# code tracks no quantity. Accrual from her own record is deferred.
+wheel_note: "Selection has a remainder. Form, Identity, and Will each require selecting a self, and what wasn't selected doesn't vanish. A card or her own history may supply its contents where they honestly have them; this catalog names none, and a shallow well in a new person is correct, not a gap to invent into."
 
 realms:
   I:
@@ -34,7 +53,7 @@ realms:
     threat_means: "Under pressure, not being ready or not having words for it can feel like the failure itself."
     relief_in_the_loop: "A label can drop the tension all by itself. That easing may be the loop paying out, not anything having landed."
     relief_on_passage: "Easing on passage feels more like ground under the bracing, and nothing about it needs filling or holding in place."
-    quiet_state: "Quiet here may be nothing more than an ordinary stretch. Habits can run a whole day unwitnessed, and quiet alone doesn't prove that happened."
+    quiet_state: "Quiet here can be an ordinary stretch with attention unforced — things noticed as they come, nothing needing a name yet."
     looping:
       impulse: intercept_what_lands
       impulse_plain: "You feel a pull to get between yourself and what is landing — naming it, sorting it, or getting ready for it before it arrives."
@@ -82,7 +101,7 @@ realms:
     threat_means: "Under pressure, a break in the line can feel more dangerous than whatever the line was for."
     relief_in_the_loop: "A box checked or a wall still standing can bring real relief. The form held, and the loop pays out whether or not anything inside it lived."
     relief_on_passage: "Easing on passage feels like the shape can be trusted to hold without a grip on it, seams and all."
-    quiet_state: "Quiet here may be a routine simply running. Routine isn't a diagnosis; some days the form just carries the hours."
+    quiet_state: "Quiet here can be a chosen routine simply carrying the hours, the form holding without a grip on it. Routine isn't a diagnosis."
     looping:
       impulse: serve_the_form
       impulse_plain: "You feel a pull to keep the routine, rule, or boundary exact, until holding it replaces touching what it was for."
@@ -130,7 +149,7 @@ realms:
     threat_means: "Under pressure, someone pushing back or refusing can feel like losing direction itself, so accommodation or hunting for proof can both feel like safety."
     relief_in_the_loop: "Smoothness in the room, or the clean feeling of a fresh start, can bring real relief. Either may be the loop paying out while the current stays someone else's."
     relief_on_passage: "Easing on passage feels like a dim, steady orientation that's yours, present before the room has said anything."
-    quiet_state: "Quiet here may be coats simply swapped between rooms without a thought. It may also be a person at ease. Quiet alone doesn't say which."
+    quiet_state: "Quiet here can be time with no room asking for a shape — an own current present at low volume, nothing to fit and nobody to become."
     looping:
       impulse: seek_direction_outside
       impulse_plain: "You feel a pull to find direction somewhere other than your own current — in the room, in proof, in a new label."
@@ -180,7 +199,7 @@ realms:
     threat_means: "Under pressure, limits and caution can feel like truth being contained, so more heat — or none at all — can feel like the answer."
     relief_in_the_loop: "Cutting first can relieve everything at once, and so can a room that flinched. That easing may be the loop paying out, not direction found."
     relief_on_passage: "Easing on passage feels like the fire has a hearth. The wanting gets quieter, not weaker."
-    quiet_state: "Quiet here may be fire banked low or ash gone cold, and it may be simple rest. The quiet itself doesn't settle which."
+    quiet_state: "Quiet here can be the hearth: fire low and warm, a seed still warm after the burning, rest that still includes the wanting. She still turns toward it; that's what makes it rest."
     looping:
       impulse: live_by_the_heat
       impulse_plain: "You feel a pull to let the heat decide — its presence, its absence, or its hunger standing in for direction."
@@ -190,8 +209,8 @@ realms:
         - name: overcome_resistance
           plain: "One pull is toward burning hot enough that questions and limits can't resist you."
       shapes:
-        - name: banked_fire
-          pull: "One shape is the banked fire: heat kept down and tended in private, never risked in the open."
+        - name: letting_the_fire_die
+          pull: "One shape is letting the fire die down without ever deciding against it — she stops feeding it, one reasonable evening at a time, one not-tonight, until the wanting stops asking. Nobody smothered anything; passivity did the whole job."
         - name: cut_close
           pull: "One shape is cutting what's nearest or closest, because that's what the heat can reach."
         - name: erupt
@@ -230,7 +249,7 @@ realms:
     threat_means: "Under pressure, an honest report can feel like an attack on the story about yourself, so the return starts needing revision."
     relief_in_the_loop: "Finishing the edit can bring real relief: the memory matches again. Signs and coincidences belong here too — they're products of the loop, not reports."
     relief_on_passage: "Easing on passage feels like less to defend. What was shown was enough, and no second sign is required."
-    quiet_state: "Quiet here may be flat ground with nobody returning anything, and reflection running on its own. Solitude isn't an echo; quiet alone claims nothing."
+    quiet_state: "Quiet here can be flat ground — a chosen stretch of reading, pondering, or looking at nothing in particular, with nobody returning a report and none required. Solitude isn't an echo."
     looping:
       impulse: rig_the_return
       impulse_plain: "You feel a pull to arrange what comes back before it lands, so it can only confirm."
@@ -276,7 +295,7 @@ realms:
     threat_means: "Under pressure, difference can feel like distance, so the temperature of the contact starts feeling like something to control."
     relief_in_the_loop: "A manageable room can bring real relief — everyone soothed, nothing jagged left. The loop may be paying out while a truth stays outside the door."
     relief_on_passage: "Easing on passage feels like the difference can stay standing and the contact still holds, mess included."
-    quiet_state: "Quiet here may be contact managed at a careful distance, and it may be two people simply at ease. Quiet doesn't say which."
+    quiet_state: "Quiet here can be two people simply at ease, or one person contentedly alone, with the contact needing no tending."
     looping:
       impulse: control_the_temperature
       impulse_plain: "You feel a pull to control the temperature of the contact, so it can't surprise or separate anyone."
@@ -324,7 +343,7 @@ realms:
     threat_means: "Under pressure, the present can feel unsafe or insufficient, so staying slightly ahead of it — or above it — can feel like care."
     relief_in_the_loop: "A technique working or a pose held can bring real relief: presence, performed correctly. The loop may be paying out while attention stays elsewhere."
     relief_on_passage: "Easing on passage feels like this moment can hold you, boredom and tenderness included, and it's enough."
-    quiet_state: "Quiet here may be a pose held so long it stopped feeling like one, and it may be genuine rest. Quiet alone doesn't settle it."
+    quiet_state: "Quiet here can be genuine rest in the moment — under a tree, inside a book, an unhurried hour that doesn't have to earn itself."
     looping:
       impulse: manage_the_moment
       impulse_plain: "You feel a pull to manage the moment instead of inhabiting it — auditing, narrating, improving, or posing it."
@@ -372,7 +391,7 @@ realms:
     threat_means: "Under pressure, a partition leaking can feel like incoherence showing, so one side starts feeling like it must be pressed down."
     relief_in_the_loop: "Dropping one side can bring immediate relief — the tension stops because half the arch is gone. That's the loop paying out, not integration."
     relief_on_passage: "Easing on passage feels like the tension can hold you the way an arch does, without resolution and without a side sacrificed."
-    quiet_state: "Quiet here may be filing done so smoothly nothing rubs, and it may be a person whole and unbusy. Quiet doesn't say which."
+    quiet_state: "Quiet here can be a person whole and unbusy, the parts present together without being consulted first."
     looping:
       impulse: manage_the_parts
       impulse_plain: "You feel a pull to manage the parts — separating, filing, alternating — instead of being one person in the room."
@@ -420,7 +439,12 @@ realms:
     threat_means: "Under pressure, trembling can feel like insufficiency, and a careful person would surely prepare more."
     relief_in_the_loop: "A rehearsal that felt real can relieve everything for an evening. The feeling of movement may be the loop paying out while nothing moved."
     relief_on_passage: "Easing on passage comes after a real step, proportionate to it. The edge was real, and the ground turned out to be there or honestly not."
-    quiet_state: "Quiet here may be padded phrases keeping everything soft and untested, and it may be a season with no edge in it. Quiet claims neither."
+    quiet_state: "Quiet here can be a season with no edge in it — nothing asking for a step, and no step owed."
+    # A possibility, never a timer. Nobody announced the door's expiry in
+    # the parable either, and code mustn't count one down, price delay, or
+    # discount trembling because she's crossed before. Fear stays full
+    # price; only the handling changes, and the handling is hers.
+    waiting_note: "Waiting can cost something too. Some doors expire while a person gets ready, and nobody announces the expiry, so delay isn't automatically the safe option it feels like. That doesn't make waiting a mistake or the step owed. The fear depends on the situation and on what the fear is this time, the what-ifs are often an accurate read of what can't be controlled, and facing it again doesn't make it easier — you learn to calm the nerves, and the fear is always there."
     looping:
       impulse: keep_the_step_untested
       impulse_plain: "You feel a pull to stay near the step without taking it, in ways that can feel exactly like care."
@@ -468,7 +492,7 @@ realms:
     threat_means: "Under pressure, setting it down can feel like betraying what was true, earned, or loved."
     relief_in_the_loop: "Busyness can relieve the quiet very reliably. That easing may be the loop paying out, motion standing in for rest."
     relief_on_passage: "Easing on passage feels like what matters stays woven in without needing a grip, and rest doesn't require everything finished."
-    quiet_state: "Quiet here may be low-level busyness humming under everything, and it may be genuine stillness. Quiet alone doesn't prove either."
+    quiet_state: "Quiet here can be genuine stillness: an ordinary hour with the hands open and nothing needing to be carried."
     looping:
       impulse: keep_carrying
       impulse_plain: "You feel a pull to keep carrying what's finished, faithfully, because the carrying itself has become the shape of the days."

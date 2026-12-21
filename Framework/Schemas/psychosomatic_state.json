@@ -384,19 +384,18 @@
         "core_struggle": { "type": "string" },
         "meaning": { "type": "string" },
         "pressure": { "type": "string" },
-        "quiet_state": { "type": "string", "description": "Dormant only: what quiet may be here, without claiming it is." },
+        "quiet_state": { "type": "string", "description": "Dormant only: quiet in its own words. Quiet is a chosen moment and dormant means low pressure within one, not idle time and not nobody home; the string never borrows the Remnant's vocabulary." },
         "available_transitions": { "type": "array", "items": { "type": "string" } },
         "impulse": { "type": "string", "description": "The family of pull. Absent when dormant." },
         "impulse_plain": { "type": "string" },
         "counter_impulse_plain": { "type": "string" },
-        "available_shapes": {
+        "off_page_available_shape_pulls": {
           "type": "array",
-          "description": "Looping only: every shape the loop can take, opposite ones included. None is claimed and none carries salience; the shape taken, if any, is hers.",
-          "items": {
-            "type": "object",
-            "properties": { "name": { "type": "string" }, "pull": { "type": "string" } }
-          }
+          "description": "Looping only, and off-page machinery: every shape the loop can take, opposite ones included, as pulls only. Catalog shape names deliberately don't reach the packet, because a person doesn't know the Gate she stands before or that she carries a Remnant. None is claimed, ranked, recorded, or edged to a next shape; the shape taken, if any, is hers and unnamed by her.",
+          "items": { "type": "string" }
         },
+        "selection_remainder": { "type": "string", "description": "Wheel-level note that selecting a self leaves a remainder. The catalog names no contents and code tracks no quantity; a card or her own history may supply contents, and a shallow well in a new person is correct." },
+        "waiting_note": { "type": "string", "description": "Threshold Fear, active turns only: waiting can cost something because some doors expire unannounced. A possibility, never a timer, countdown, or cost calculation. Fear stays full price however often it has been faced; only the handling changes." },
         "shapes_note": { "type": "string" },
         "outward": { "type": "string", "description": "How this state can look from outside. A possibility, never what she shows." },
         "possible_signs": { "type": "array", "items": { "type": "string" }, "description": "Possibilities to check, not facts to enact." },

@@ -31,6 +31,23 @@ fn keys_of(v: &Json) -> HashSet<String> {
     v.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default()
 }
 
+/// Canonical ledger name for a need named in a deferral. The model packet
+/// presents `sleep` (the name a person uses and the one resolve accepts);
+/// the ledger and thresholds use `sleep_debt`. Both spellings are accepted.
+fn canonical_need(name: &str) -> Option<&'static str> {
+    match name.trim() {
+        "sleep" | "sleep_debt" => Some("sleep_debt"),
+        "hunger" => Some("hunger"),
+        "fatigue" => Some("fatigue"),
+        _ => None,
+    }
+}
+
+/// The need names as the model sees them in the packet, in plain terms.
+fn plain_need_name(need: &str) -> &str {
+    if need == "sleep_debt" { "sleep" } else { need }
+}
+
 /// True when the value is a present, nonempty JSON object.
 fn nonempty_object(v: &Json) -> bool {
     v.as_object().map(|o| !o.is_empty()).unwrap_or(false)
@@ -409,9 +426,18 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
             vec![]
         };
         // Field-level, model-safe guidance: name the offending field and the
-        // available need names, but never echo the model-supplied value back.
-        let available_needs = PRESSING_NEED_BANDS.iter().map(|band| band.0).collect::<Vec<_>>().join(", ");
-        let pressing_now: Vec<String> = arr(&pressing).iter().filter_map(|item| get_s(item, "need").map(|n| n.to_string())).collect();
+        // available need names in the plain terms the packet uses, but never
+        // echo the model-supplied value back. Both `sleep` and `sleep_debt`
+        // spellings are accepted and canonicalized to the ledger name.
+        let available_needs = PRESSING_NEED_BANDS
+            .iter()
+            .map(|band| plain_need_name(band.0))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let pressing_now: Vec<String> = arr(&pressing)
+            .iter()
+            .filter_map(|item| get_s(item, "need").map(|n| plain_need_name(n).to_string()))
+            .collect();
         let pressing_note = if pressing_now.is_empty() {
             String::new()
         } else {
@@ -419,7 +445,8 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         };
         for (idx, item) in deferrals.iter().enumerate() {
             let need = s(item.get("need").unwrap_or(&Json::Null)).map(|n| n.trim());
-            if !matches!(need, Some(n) if PRESSING_NEED_BANDS.iter().any(|band| band.0 == n)) {
+            let canonical = need.and_then(canonical_need);
+            if canonical.is_none() {
                 return Err(LoopError::invalid(format!(
                     "need_deferral[{idx}].need must be one of the available needs ({available_needs}){pressing_note}"
                 )));
@@ -427,7 +454,7 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
             if !matches!(s(item.get("reason").unwrap_or(&Json::Null)), Some(r) if !r.trim().is_empty()) {
                 return Err(LoopError::invalid(format!(
                     "need_deferral[{idx}].reason must be a non-empty string when deferring {}{pressing_note}",
-                    need.unwrap_or("")
+                    plain_need_name(canonical.unwrap_or(""))
                 )));
             }
         }
@@ -455,14 +482,14 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         }
         let deferred: HashSet<String> = deferrals
             .iter()
-            .filter_map(|item| s(item.get("need").unwrap_or(&Json::Null)).map(|n| n.trim().to_string()))
+            .filter_map(|item| s(item.get("need").unwrap_or(&Json::Null)).and_then(canonical_need).map(|n| n.to_string()))
             .collect();
         let pressing_needs: HashSet<String> = arr(&pressing).iter().filter_map(|item| get_s(item, "need").map(|n| n.to_string())).collect();
         let unmet: Vec<String> = arr(&pressing)
             .iter()
             .filter_map(|item| get_s(item, "need"))
             .filter(|need| !addressed.contains(*need) && !deferred.contains(*need))
-            .map(|s| s.to_string())
+            .map(|s| plain_need_name(s).to_string())
             .collect();
         if !unmet.is_empty() {
             return Err(LoopError::invalid(format!(
@@ -474,11 +501,15 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
             let entries: Vec<Json> = deferrals
                 .iter()
                 .filter(|item| {
-                    get_s(item, "need").map(|n| pressing_needs.contains(n.trim())).unwrap_or(false)
+                    get_s(item, "need")
+                        .and_then(canonical_need)
+                        .map(|n| pressing_needs.contains(n))
+                        .unwrap_or(false)
                 })
                 .map(|item| {
                     json!({
-                        "need": get_s(item, "need").unwrap_or("").trim(),
+                        // The ledger always uses the canonical name.
+                        "need": canonical_need(s(item.get("need").unwrap_or(&Json::Null)).unwrap_or("")).unwrap_or(""),
                         "reason": get_s(item, "reason").unwrap_or(""),
                         "at": get_s(&request, "at").unwrap_or(""),
                         "event_id": event_id,

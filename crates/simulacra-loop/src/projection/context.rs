@@ -510,10 +510,36 @@ pub fn decision_context(request: &Json) -> Json {
             context.insert(key.to_string(), v.clone());
         }
     }
+    // Pressing needs are presented in the plain terms a person uses: the name
+    // `sleep` (the ledger's `sleep_debt` stays internal), the cue as
+    // `what_it_feels_like`, and no internal band index.
+    if let Some(v) = request.get("pressing_needs") {
+        if !v.is_null() {
+            let plain: Vec<Json> = arr(v)
+                .iter()
+                .map(|item| {
+                    let mut entry = Map::new();
+                    if let Some(need) = get_s(item, "need") {
+                        entry.insert("need".to_string(), json!(if need == "sleep_debt" { "sleep" } else { need }));
+                    }
+                    if let Some(level) = item.get("level") {
+                        entry.insert("level".to_string(), level.clone());
+                    }
+                    if let Some(cue) = get_s(item, "cue") {
+                        if !cue.is_empty() {
+                            entry.insert("what_it_feels_like".to_string(), json!(cue));
+                        }
+                    }
+                    Json::Object(entry)
+                })
+                .collect();
+            context.insert("pressing_needs".to_string(), Json::Array(plain));
+        }
+    }
     for key in [
         "character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives",
         "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "decision_residue",
-        "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "pressing_needs", "body_echo",
+        "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "body_echo",
         "expectations", "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations",
         "relationship_state", "reply_guidance", "expression_guidance", "voice_guidance", "app_render",
     ] {

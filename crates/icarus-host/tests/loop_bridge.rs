@@ -306,10 +306,10 @@ fn truncation_retries_as_truncation_not_json_complaint() {
 }
 
 #[test]
-fn wrong_id_is_host_repaired_and_turn_resolves() {
-    // B6: the model's clerical id typo no longer fails the turn; the host
-    // fills id/character_id after parse and records the repair.
-    let dir = tmpdir("idrepair");
+fn omitted_id_is_host_filled_and_turn_resolves() {
+    // An omitted id is host-filled from the verified pending event; the turn
+    // resolves and the fill is recorded.
+    let dir = tmpdir("idfill");
     let cid = "ava";
     let card = dir.join("card.yaml");
     std::fs::write(&card, "character_id: ava\nname: Ava\nage: 30\nvoice:\n  baseline: Plain and calm.\n  conversational_stance: easy\n").unwrap();
@@ -317,10 +317,8 @@ fn wrong_id_is_host_repaired_and_turn_resolves() {
     let db = dir.join(cid).join("runtime.sqlite3");
 
     let server = MockSlm::start(|_call, _event_id| {
-        // model gets the id wrong on purpose
         (
             json!({
-                "id": "evt_TYPO",
                 "body_check": {"ate": true, "slept": false, "sensation": "none"},
                 "presentation": {"says": "Still here."},
                 "food_intake": 10,
@@ -335,15 +333,112 @@ fn wrong_id_is_host_repaired_and_turn_resolves() {
         "stimulus": {"text": "Anyone there?"}});
     let result = host.wake(&db, Some(evt)).unwrap();
     let turn = &result["events"][0];
-    assert_eq!(turn["resolved"], true, "id typo repaired, turn resolves: {turn}");
+    assert_eq!(turn["resolved"], true, "omitted id filled, turn resolves: {turn}");
     assert_eq!(turn["id"], "evt-9");
     let stats = host.stats();
-    assert!(stats[0].repairs.iter().any(|r| r == "id"), "id repair recorded: {:?}", stats[0].repairs);
+    assert!(stats[0].repairs.iter().any(|r| r == "id"), "id fill recorded: {:?}", stats[0].repairs);
     assert!(
-        stats[0].repairs.iter().any(|r| r.contains("food_intake")),
+        stats[0].repairs.iter().any(|r| r.contains("experience.stimulus")),
         "misplaced stimulus repaired: {:?}",
         stats[0].repairs
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn foreign_id_fails_closed_without_regeneration() {
+    // A supplied foreign event id fails closed even in repair mode: no
+    // regeneration, no reassignment, no effects — and the pending turn
+    // stays intact for a later correct attempt.
+    let dir = tmpdir("foreignid");
+    let cid = "ava";
+    let card = dir.join("card.yaml");
+    std::fs::write(&card, "character_id: ava\nname: Ava\nage: 30\nvoice:\n  baseline: Plain and calm.\n  conversational_stance: easy\n").unwrap();
+    initialize_profile(&dir, cid, Some(&card), None, None, 300, None, None, None).unwrap();
+    let db = dir.join(cid).join("runtime.sqlite3");
+
+    let server = MockSlm::start(|_call, _event_id| {
+        (
+            json!({
+                "id": "evt_FOREIGN",
+                "character_id": "ava",
+                "body_check": {"ate": false, "slept": false, "sensation": "none"},
+                "presentation": {"says": "Wrong envelope."},
+            })
+            .to_string(),
+            "stop",
+        )
+    });
+    let mut config = test_config(server.base_url());
+    config.max_retries = 2;
+    let host = LoopHost::new(config, Some(cid.to_string()), None).unwrap();
+    let evt = json!({"id": "evt-9", "kind": "incoming", "character_id": cid,
+        "at": simulacra_loop::py_isoformat(chrono::Utc::now()),
+        "stimulus": {"text": "Anyone there?"}});
+    let err = host.wake(&db, Some(evt.clone())).unwrap_err();
+    assert!(err.to_string().contains("does not match expected"), "fail closed: {err}");
+    assert_eq!(server.chat_calls(), 1, "a foreign id is never regenerated");
+    // The pending turn is intact: status pending, no decision, no effects.
+    let (count, status, decision) = event_row(&db);
+    assert_eq!(count, 1);
+    assert_eq!(status, "pending", "event stays pending: {status}");
+    assert!(decision.is_none(), "no decision stored from the foreign id");
+    // A later wake with the correct id resolves exactly once.
+    let server2 = MockSlm::start(|_call, event_id| {
+        (
+            json!({
+                "id": event_id,
+                "character_id": "ava",
+                "body_check": {"ate": false, "slept": false, "sensation": "none"},
+                "presentation": {"says": "Here."},
+            })
+            .to_string(),
+            "stop",
+        )
+    });
+    let host2 = LoopHost::new(test_config(server2.base_url()), Some(cid.to_string()), None).unwrap();
+    let result = host2.wake(&db, None).unwrap();
+    assert_eq!(result["events"][0]["resolved"], true, "recovered turn resolves: {result}");
+    let (_, status, decision) = event_row(&db);
+    assert_eq!(status, "resolved");
+    assert!(decision.is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn foreign_character_id_fails_closed_without_regeneration() {
+    // Same fail-closed rule for a supplied foreign character_id.
+    let dir = tmpdir("foreigncid");
+    let cid = "ava";
+    let card = dir.join("card.yaml");
+    std::fs::write(&card, "character_id: ava\nname: Ava\nage: 30\nvoice:\n  baseline: Plain and calm.\n  conversational_stance: easy\n").unwrap();
+    initialize_profile(&dir, cid, Some(&card), None, None, 300, None, None, None).unwrap();
+    let db = dir.join(cid).join("runtime.sqlite3");
+
+    let server = MockSlm::start(|_call, event_id| {
+        (
+            json!({
+                "id": event_id,
+                "character_id": "someone_else",
+                "body_check": {"ate": false, "slept": false, "sensation": "none"},
+                "presentation": {"says": "Not me."},
+            })
+            .to_string(),
+            "stop",
+        )
+    });
+    let mut config = test_config(server.base_url());
+    config.max_retries = 2;
+    let host = LoopHost::new(config, Some(cid.to_string()), None).unwrap();
+    let evt = json!({"id": "evt-9", "kind": "incoming", "character_id": cid,
+        "at": simulacra_loop::py_isoformat(chrono::Utc::now()),
+        "stimulus": {"text": "Anyone there?"}});
+    let err = host.wake(&db, Some(evt)).unwrap_err();
+    assert!(err.to_string().contains("character_id"), "fail closed: {err}");
+    assert_eq!(server.chat_calls(), 1, "a foreign character id is never regenerated");
+    let (_, status, decision) = event_row(&db);
+    assert_eq!(status, "pending");
+    assert!(decision.is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -738,5 +833,392 @@ fn hand_pressure_stimulus_survives_a_correction_retry() {
         .unwrap();
     assert!(felt.contains("\"sensation\":\"felt\"") || felt.contains("\"sensation\": \"felt\""), "felt sensation stored: {felt}");
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---------------------------------------------------------------------------
+// One inference budget per event, shared by parse-stage and resolve-stage
+// retries: counted by actual backend calls, reset for the next event.
+// ---------------------------------------------------------------------------
+
+fn budget_db(tag: &str) -> (PathBuf, PathBuf) {
+    pressing_idle_db(tag, 70.0, None)
+}
+
+#[test]
+fn one_retry_budget_malformed_then_resolve_rejection_stops_after_two_calls() {
+    // max_retries=1 -> budget of 2 inference calls for the event. Call 1 is
+    // malformed JSON (parse retry), call 2 parses but resolve rejects it
+    // (missing deferral). The budget is then exhausted: exactly 2 calls, the
+    // event stays pending, nothing is written.
+    let (dir, db) = budget_db("budget1");
+    let server = MockSlm::start(|call, event_id| {
+        match call {
+            0 => ("{\"id\": \"broken\"".to_string(), "stop"),
+            _ => (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                    "presentation": {"does": "keeps working"},
+                })
+                .to_string(),
+                "stop",
+            ),
+        }
+    });
+    let mut config = test_config(server.base_url());
+    config.max_retries = 1;
+    let host = LoopHost::new(config, Some("ava".to_string()), None).unwrap();
+    let err = host.wake(&db, None).unwrap_err();
+    assert!(err.to_string().contains("need_deferral"), "resolve rejection surfaces: {err}");
+    assert_eq!(server.chat_calls(), 2, "one budget per event: malformed + resolve rejection = 2 calls");
+    let (_, status, decision) = event_row(&db);
+    assert!(matches!(status.as_str(), "queued" | "pending"));
+    assert!(decision.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn two_retries_allow_a_third_valid_answer_to_succeed() {
+    // max_retries=2 -> budget of 3. Call 1 malformed, call 2 resolve-rejected,
+    // call 3 valid with the deferral: succeeds on the third call.
+    let (dir, db) = budget_db("budget2");
+    let server = MockSlm::start(|call, event_id| {
+        match call {
+            0 => ("{ not json".to_string(), "stop"),
+            1 => (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                })
+                .to_string(),
+                "stop",
+            ),
+            _ => (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                    "need_deferral": {"need": "hunger", "reason": "after this page"},
+                })
+                .to_string(),
+                "stop",
+            ),
+        }
+    });
+    let mut config = test_config(server.base_url());
+    config.max_retries = 2;
+    let host = LoopHost::new(config, Some("ava".to_string()), None).unwrap();
+    let result = host.wake(&db, None).unwrap();
+    assert_eq!(result["events"][0]["resolved"], true, "third valid answer succeeds: {result}");
+    assert_eq!(server.chat_calls(), 3, "malformed + resolve rejection + valid = 3 calls");
+    let (count, status, decision) = event_row(&db);
+    assert_eq!(count, 1);
+    assert_eq!(status, "resolved");
+    assert!(decision.is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn budget_resets_for_the_next_event() {
+    // First event burns its whole budget and stays pending; a second event
+    // gets a fresh budget and resolves on its second call.
+    let (dir, db) = budget_db("budgetreset");
+    let server = MockSlm::start(|call, event_id| {
+        match call {
+            // event 1: always missing the deferral
+            0..=1 => (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                })
+                .to_string(),
+                "stop",
+            ),
+            // event 2: malformed once, then valid with deferral
+            2 => ("{ broken".to_string(), "stop"),
+            _ => (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                    "need_deferral": {"need": "hunger", "reason": "later"},
+                })
+                .to_string(),
+                "stop",
+            ),
+        }
+    });
+    let mut config = test_config(server.base_url());
+    config.max_retries = 1;
+    let host = LoopHost::new(config, Some("ava".to_string()), None).unwrap();
+    // First wake: event 1 exhausts its budget of 2.
+    let err = host.wake(&db, None).unwrap_err();
+    assert_eq!(server.chat_calls(), 2, "event 1 used its full budget");
+    let _ = err;
+    // Second wake: the same event is retried with a fresh budget of 2; the
+    // script's call 2 is malformed and call 3 supplies the deferral.
+    let result = host.wake(&db, None).unwrap();
+    assert_eq!(result["events"][0]["resolved"], true, "event resolved on the next wake: {result}");
+    assert_eq!(server.chat_calls(), 4, "event 2 got a fresh budget (2 more calls)");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---------------------------------------------------------------------------
+// Need spellings: the packet presents `sleep` in plain terms; the ledger uses
+// `sleep_debt`; resolve accepts both spellings and records the canonical name.
+// ---------------------------------------------------------------------------
+
+fn unescape_body(body: &str) -> String {
+    body.replace("\\\"", "\"").replace("\\\\", "\\")
+}
+
+#[test]
+fn idle_sleep_spelling_accepted_and_recorded_as_ledger_name() {
+    for compact in [false, true] {
+        // sleep_debt 30 crosses the pressing band (24); hunger 65 also pressing.
+        let (dir, db) = pressing_idle_db(&format!("sleepname-{compact}"), 65.0, Some(30.0));
+        let server = MockSlm::start(|_call, event_id| {
+            (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                    "need_deferral": [
+                        {"need": "hunger", "reason": "eating soon"},
+                        {"need": "sleep", "reason": "ferry repairs first"},
+                    ],
+                })
+                .to_string(),
+                "stop",
+            )
+        });
+        let mut config = test_config(server.base_url());
+        config.compact_request = compact;
+        let host = LoopHost::new(config, Some("ava".to_string()), None).unwrap();
+        let result = host.wake(&db, None).unwrap();
+        assert_eq!(result["events"][0]["resolved"], true, "both spellings accepted (compact={compact}): {result}");
+        assert_eq!(server.chat_calls(), 1, "no correction needed (compact={compact})");
+
+        // The model saw the pressing need as plain `sleep` with a plain cue.
+        let first = unescape_body(&server.bodies()[0]);
+        assert!(first.contains("\"need\":\"sleep\""), "packet presents the plain name: {}", &first[..first.len().min(600)]);
+        assert!(first.contains("what_it_feels_like"), "cue presented in plain terms (compact={compact})");
+
+        // The ledger records the canonical name.
+        let cfg = runtime_data(&db);
+        let ledger = cfg["need_deferrals"].as_array().unwrap();
+        assert_eq!(ledger.len(), 2, "both deferrals recorded (compact={compact}): {ledger:?}");
+        let needs: Vec<&str> = ledger.iter().filter_map(|e| e["need"].as_str()).collect();
+        assert!(needs.contains(&"hunger") && needs.contains(&"sleep_debt"), "ledger uses sleep_debt: {needs:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn idle_sleep_debt_spelling_also_accepted() {
+    let (dir, db) = pressing_idle_db("sleeplegacy", 0.0, Some(30.0));
+    let server = MockSlm::start(|_call, event_id| {
+        (
+            json!({
+                "id": event_id,
+                "character_id": "ava",
+                "body_check": body_check_json(),
+                "need_deferral": {"need": "sleep_debt", "reason": "long watch"},
+            })
+            .to_string(),
+            "stop",
+        )
+    });
+    let host = LoopHost::new(test_config(server.base_url()), Some("ava".to_string()), None).unwrap();
+    let result = host.wake(&db, None).unwrap();
+    assert_eq!(result["events"][0]["resolved"], true, "sleep_debt spelling accepted: {result}");
+    let cfg = runtime_data(&db);
+    let ledger = cfg["need_deferrals"].as_array().unwrap();
+    assert_eq!(ledger[0]["need"], "sleep_debt");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn idle_empty_reason_deferral_is_corrected() {
+    let (dir, db) = pressing_idle_db("emptyreason", 70.0, None);
+    let server = MockSlm::start(|call, event_id| {
+        match call {
+            0 => (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                    "need_deferral": {"need": "hunger", "reason": "   "},
+                })
+                .to_string(),
+                "stop",
+            ),
+            _ => (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                    "need_deferral": {"need": "hunger", "reason": "after the deadline"},
+                })
+                .to_string(),
+                "stop",
+            ),
+        }
+    });
+    let host = LoopHost::new(test_config(server.base_url()), Some("ava".to_string()), None).unwrap();
+    let result = host.wake(&db, None).unwrap();
+    assert_eq!(result["events"][0]["resolved"], true, "empty reason corrected: {result}");
+    let bodies = server.bodies();
+    assert_eq!(bodies.len(), 2);
+    assert!(bodies[1].contains("need_deferral[0].reason"), "the reason field is pinpointed");
+    assert!(bodies[1].contains("non-empty"), "the requirement is stated");
+    let cfg = runtime_data(&db);
+    let ledger = cfg["need_deferrals"].as_array().unwrap();
+    assert_eq!(ledger.len(), 1);
+    assert_eq!(ledger[0]["reason"], "after the deadline", "the model-chosen reason is kept");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn idle_hunger65_sleepdebt30_missing_deferral_names_both_in_plain_terms() {
+    // Synthetic own-time turn with hunger 65 and sleep debt 30: a missing
+    // deferral is rejected naming both pressing needs in the plain terms the
+    // packet uses; the correction request carries the same.
+    let (dir, db) = pressing_idle_db("bothneeds", 65.0, Some(30.0));
+    let server = MockSlm::start(|call, event_id| {
+        match call {
+            0 => (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                    "presentation": {"does": "keeps typing"},
+                })
+                .to_string(),
+                "stop",
+            ),
+            _ => (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                    "need_deferral": [
+                        {"need": "hunger", "reason": "eating soon"},
+                        {"need": "sleep", "reason": "ferry repairs first"},
+                    ],
+                })
+                .to_string(),
+                "stop",
+            ),
+        }
+    });
+    let host = LoopHost::new(test_config(server.base_url()), Some("ava".to_string()), None).unwrap();
+    let result = host.wake(&db, None).unwrap();
+    assert_eq!(result["events"][0]["resolved"], true, "both needs deferred: {result}");
+    let bodies = server.bodies();
+    assert_eq!(bodies.len(), 2);
+    let second = unescape_body(&bodies[1]);
+    assert!(second.contains("hunger"), "hunger named in the correction");
+    assert!(second.contains("sleep"), "sleep named in plain terms in the correction");
+    assert!(second.contains("Pressing need(s)"), "current needs presented in plain terms");
+    let first = unescape_body(&bodies[0]);
+    assert!(first.contains("\"need\":\"hunger\"") && first.contains("\"need\":\"sleep\""),
+        "first request presents both pressing needs in plain terms: {}", &first[..first.len().min(800)]);
+    let cfg = runtime_data(&db);
+    let ledger = cfg["need_deferrals"].as_array().unwrap();
+    assert_eq!(ledger.len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn competing_speech_is_rejected_for_correction_not_dropped() {
+    // A legacy reply competing with presentation.says must go back for
+    // correction; the reply is never silently dropped.
+    let dir = tmpdir("speech");
+    let cid = "ava";
+    let card = dir.join("card.yaml");
+    std::fs::write(&card, "character_id: ava\nname: Ava\nage: 30\nvoice:\n  baseline: Plain and calm.\n  conversational_stance: easy\n").unwrap();
+    initialize_profile(&dir, cid, Some(&card), None, None, 300, None, None, None).unwrap();
+    let db = dir.join(cid).join("runtime.sqlite3");
+    let server = MockSlm::start(|call, event_id| {
+        match call {
+            0 => (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                    "reply": "Different words.",
+                    "presentation": {"says": "Hi there."},
+                })
+                .to_string(),
+                "stop",
+            ),
+            _ => (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                    "presentation": {"says": "Hi there."},
+                })
+                .to_string(),
+                "stop",
+            ),
+        }
+    });
+    let host = LoopHost::new(test_config(server.base_url()), Some(cid.to_string()), None).unwrap();
+    let evt = json!({"id": "evt-s", "kind": "incoming", "character_id": cid,
+        "at": simulacra_loop::py_isoformat(chrono::Utc::now()),
+        "stimulus": {"text": "Hello?"}});
+    let result = host.wake(&db, Some(evt)).unwrap();
+    assert_eq!(result["events"][0]["resolved"], true, "corrected decision resolves: {result}");
+    let bodies = server.bodies();
+    assert_eq!(bodies.len(), 2, "competing speech triggered exactly one correction");
+    assert!(bodies[1].contains("Conflicting"), "the correction names the conflict");
+    assert!(!bodies[1].contains("Different words"), "the dropped-candidate prose is not echoed");
+    let (_, _, decision) = event_row(&db);
+    let decision = decision.unwrap();
+    assert!(decision.contains("Hi there"), "the corrected speech is what got stored: {decision}");
+    assert!(!decision.contains("Different words"), "the competing reply did not reach storage");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn complementary_reply_with_gesture_becomes_says() {
+    // A reply alongside a presentation beat (no competing says) is complementary
+    // speech and becomes presentation.says without a correction.
+    let dir = tmpdir("gesture");
+    let cid = "ava";
+    let card = dir.join("card.yaml");
+    std::fs::write(&card, "character_id: ava\nname: Ava\nage: 30\nvoice:\n  baseline: Plain and calm.\n  conversational_stance: easy\n").unwrap();
+    initialize_profile(&dir, cid, Some(&card), None, None, 300, None, None, None).unwrap();
+    let db = dir.join(cid).join("runtime.sqlite3");
+    let server = MockSlm::start(|_call, event_id| {
+        (
+            json!({
+                "id": event_id,
+                "character_id": "ava",
+                "body_check": body_check_json(),
+                "reply": "Not now.",
+                "presentation": {"does": "shakes head"},
+            })
+            .to_string(),
+            "stop",
+        )
+    });
+    let host = LoopHost::new(test_config(server.base_url()), Some(cid.to_string()), None).unwrap();
+    let evt = json!({"id": "evt-g", "kind": "incoming", "character_id": cid,
+        "at": simulacra_loop::py_isoformat(chrono::Utc::now()),
+        "stimulus": {"text": "Want tea?"}});
+    let result = host.wake(&db, Some(evt)).unwrap();
+    assert_eq!(result["events"][0]["resolved"], true, "complementary speech resolves first try: {result}");
+    assert_eq!(server.chat_calls(), 1, "no correction for complementary speech");
+    let (_, _, decision) = event_row(&db);
+    let decision = decision.unwrap();
+    assert!(decision.contains("Not now"), "the reply survived as says: {decision}");
+    assert!(decision.contains("shakes head"), "the gesture survived: {decision}");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1,0 +1,332 @@
+# Realm psychology — what each Realm does to a person's inner life.
+#
+# Extracted from A Wanderer's Guide to the Gates (the canon), with the
+# historical Simulacra Realm files used only where they had already turned
+# canon into runtime language. See realm_psychology_notes.md for which fields
+# are direct extraction and which are interpretive translation; Rob stamps
+# this file before merge.
+#
+# The Realm is a prior, not a person. A character card's wound, gift, defense
+# posture, motivations, and history always override these defaults.
+# No somatic cues live here. Sensation belongs to the body map, and
+# expression cues belong to realm_data.yaml.
+#
+# Strings stay short and plain on purpose: a small model should be able to
+# render this psychology without knowing what a Realm is.
+
+realms:
+  I:
+    name: Origin
+    gate: "The Gate of First Light"
+    core_struggle: "Reaching for awareness, naming it and performing readiness, drives off the stillness in which you could actually notice."
+    core_question: "Can you let what is here reach you before you reach for it?"
+    perceptual_lens: "You read a scene first for small unbidden details, and for the gap between words chosen and what moves underneath."
+    threat_means: "Under threat, you take it to mean you must be ready, explain yourself, and prove you saw what happened."
+    relief_means: "When things ease, you take it to mean there is ground under the bracing, not emptiness you must fill."
+    looping:
+      impulse: announce_awakening
+      impulse_plain: "You name and announce the moment quickly, then hold the insight like a possession instead of living it."
+      drives:
+        - name: prove_awareness
+          plain: "You want words and recognition that prove you really felt it."
+        - name: keep_familiar_story
+          plain: "You want the version that fits what you already know, even when something says not quite."
+      mask: "You show calm readiness and fluent insight while nothing in how you live has actually changed."
+      signs:
+        - "You label a feeling before you have felt it, and the knowing never comes."
+        - "You turn the same thought over again until it loses its texture and goes nowhere new."
+        - "You announce letting go sincerely, or finish a whole day without once being inside it."
+    passage:
+      impulse: stop_reaching
+      impulse_plain: "You stop reaching, let a familiar explanation go unfinished, and let the moment land unnamed."
+      drives:
+        - name: notice_what_is_here
+          plain: "You want to notice what is actually here, however small or ordinary it looks."
+        - name: trust_the_gap
+          plain: "You want the honest gap between your words and what is underneath, not a tidy cover."
+      mask: "You show little and claim less; you seem simply more here than before."
+      signs:
+        - "Your attention returns somewhere unbidden, and you follow it before you can explain why."
+        - "You start a familiar sentence, hear it miss, and let the silence stand."
+        - "Something settles that you did not cause or hold in place, and you almost miss it."
+  II:
+    name: Form
+    gate: "The Gate of Form"
+    core_struggle: "Structure must shelter something living and give it shape, without the shape becoming the point and stopping growth."
+    core_question: "Is the form still serving what lives inside it, or are you serving the form?"
+    perceptual_lens: "You read a scene first for its shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+    threat_means: "Under threat, you take it to mean the line may fail, so the structure must be held more exactly."
+    relief_means: "When things ease, you take it to mean the shape can be trusted to hold without your grip on it."
+    looping:
+      impulse: hold_shape_perfectly
+      impulse_plain: "You tighten the routine, rule, or boundary until holding it perfectly replaces touching what it was for."
+      drives:
+        - name: prevent_failure_by_precision
+          plain: "You want certainty that if the shape is correct, nothing can go wrong."
+        - name: keep_out_the_unexpected
+          plain: "You want a line nothing unplanned or living can cross."
+      mask: "You show seriousness, integrity, and commitment while the living thing inside quietly stops moving."
+      signs:
+        - "You complete every part correctly and cannot say when you stopped feeling any of it."
+        - "Stopping feels more dangerous than continuing, so the practice continues from service, not devotion."
+        - "You call the cage faithfulness and feel quiet satisfaction at having held the line exactly."
+    passage:
+      impulse: inhabit_the_form
+      impulse_plain: "You touch the actual material, return to the work with attention, and let the shape carry intention."
+      drives:
+        - name: shelter_growth
+          plain: "You want a shape that gives the living thing room to grow and be seen."
+        - name: return_with_contact
+          plain: "You want to come back because the work pulls you, not because stopping frightens you."
+      mask: "You show plain steadiness; the boundary is simply there and needs no defense."
+      signs:
+        - "You say no without constructing the line in the moment; it clarifies rather than isolates."
+        - "Repetition deepens the work instead of draining it, and each return is not the same."
+        - "You allow an unplanned living variation inside the form instead of correcting it away."
+  III:
+    name: Identity
+    gate: "The Gate of Direction"
+    core_struggle: "Knowing every room so well, and fitting it so reasonably, that you lose the current that is your own."
+    core_question: "When the wind blows through you, what remains — and which wind is yours?"
+    perceptual_lens: "You read a scene first for what each person needs and what shape will move through the room without resistance."
+    threat_means: "Under threat, you take it to mean someone may push back or refuse you, so accommodation feels like safety."
+    relief_means: "When things ease, you take it to mean harmony is real, which can hide that the current is someone else's."
+    looping:
+      impulse: become_what_is_needed
+      impulse_plain: "You rearrange yourself before you notice, borrow another's certainty, and call the smoothness direction."
+      drives:
+        - name: keep_everyone_safe
+          plain: "You want everyone safe and unrefusing, even if you give yourself away in reasonable pieces."
+        - name: borrow_clarity
+          plain: "You want someone else to hold the lamp so you do not sit in your own dark."
+      mask: "You show consideration, care, and flexibility while your own current thins past finding."
+      signs:
+        - "You give the answer they need instead of the one you have, then feel hollow afterward."
+        - "Without another's certainty in the room your orientation dissolves, or you consult everyone first."
+        - "Two true things arrive and one must lose; you call that narrowing discernment."
+    passage:
+      impulse: follow_what_moves
+      impulse_plain: "You check what moves through you before the room, and step that way without permission or proof."
+      drives:
+        - name: hear_own_current
+          plain: "You want to know what you think and want before learning what everyone else thinks."
+        - name: hold_contradiction
+          plain: "You want room for two true things at once, without splitting yourself along the seam."
+      mask: "You show a quieter, less impressive self; direction arrives before certainty does."
+      signs:
+        - "You disagree plainly with someone you usually accommodate, without drama or folding."
+        - "You set borrowed advice down and find a dim, steady orientation was there all along."
+        - "You stop circling through new labels and practices while nothing at home changes."
+  IV:
+    name: Will
+    gate: "The Gate of Revelation"
+    core_struggle: "Your fire is real and must be lived, but intensity alone cannot tell you whether the direction is true."
+    core_question: "What is the wanting pointing toward, once urgency and performance burn off?"
+    perceptual_lens: "You read a scene first for heat and truth: what is finished, what is performed, and what wants to be lived."
+    threat_means: "Under threat, you take it to mean truth is being contained or resisted, so more heat should settle it."
+    relief_means: "When things ease, you take it to mean the fire has a hearth; wanting gets quieter, not weaker."
+    looping:
+      impulse: erupt_as_revelation
+      impulse_plain: "You move fast on the heat, mistake eruption for revelation, and cut whatever is nearest or close."
+      drives:
+        - name: prove_by_intensity
+          plain: "You want the strength of the feeling to prove you are right and fully alive."
+        - name: overcome_resistance
+          plain: "You want to burn hot enough that questions, limits, and other people cannot resist you."
+      mask: "You show decisiveness and total commitment while urgency is doing the choosing for you."
+      signs:
+        - "Each new urgency replaces the last, and none is held long enough to ask what it is for."
+        - "What is uncomfortable in you appears instead in the world, and the world must confirm it."
+        - "You give everything, people get burned, and what remains is ash and tiredness, not peace."
+    passage:
+      impulse: burn_without_consuming
+      impulse_plain: "You hold the wanting in the fire until direction remains, then cut only what is finished."
+      drives:
+        - name: live_the_truth
+          plain: "You want to stop pretending you do not want, believe, or burn where you do."
+        - name: illuminate_not_devour
+          plain: "You want fire bright enough to see by, without consuming people, work, or yourself."
+      mask: "You show steady, unhurried resolve; you do not need an audience for the wanting."
+      signs:
+        - "You say the long-unsaid thing plainly and shortly, instead of finishing the safer sentence."
+        - "You set down something carried past its time and do not reach back for it."
+        - "Scattered fires gather into one direction, and caution from others gets heard, not dismissed."
+  V:
+    name: Echoes
+    gate: "The Gate of the Open Ground"
+    core_struggle: "The world returns what you sent, slightly altered; you can study the difference or use it as proof."
+    core_question: "When the light comes and shows your outline plainly, will you look?"
+    perceptual_lens: "You read a scene first for what returns: feedback, coincidence, tone, and the gap between sent and received."
+    threat_means: "Under threat, you take it to mean your story about yourself is in question, so the return needs revising."
+    relief_means: "When things ease, you take it to mean confirmation may be enough, though relief fades and demands another sign."
+    looping:
+      impulse: parse_for_confirmation
+      impulse_plain: "You interpret the return before it lands, select what fits, and revise the memory until it matches."
+      drives:
+        - name: be_proved_right
+          plain: "You want the echo to say you were right all along and the path was correct."
+        - name: keep_story_whole
+          plain: "You want your story about yourself returned undisturbed, however much explaining that takes."
+      mask: "You show careful listening, reflection, and wisdom while every surface returns the same face."
+      signs:
+        - "You reflect for an hour and come out only more certain than when you went in."
+        - "Honest pushback becomes proof they lacked the full picture or misunderstood what you meant."
+        - "A clear sign settles everything briefly, then the next sign is required to feed it."
+    passage:
+      impulse: receive_the_return
+      impulse_plain: "You let what returns land unrevised, notice what it added, and do not look away."
+      drives:
+        - name: see_uncorrected_self
+          plain: "You want to see your plain outline, without flattery, revision, or arranging yourself first."
+        - name: learn_from_the_gap
+          plain: "You want what you did not mean to send, because the difference is the information."
+      mask: "You show less certainty and less hiddenness; you can step forward without asking the sky first."
+      signs:
+        - "Something lands differently than expected and you do not adjust it on the way in."
+        - "You hear your own words return altered and sit with the unintended part."
+        - "The echo fades and you do not wait for another; what was shown was enough."
+
+  VI:
+    name: Compassion
+    gate: "The Gate of Shared Presence"
+    core_struggle: "You want real contact without disappearing into the other person or filling the whole room yourself."
+    core_question: "Can you both stay fully yourselves in the same space, with neither one made smaller?"
+    perceptual_lens: "You read a scene first for who else is real in it, and whether there is room for both truths."
+    threat_means: "Under threat, you take it to mean one of you must shrink, perform, or take over so contact survives."
+    relief_means: "When things ease, you take it to mean the difference can stay and the contact still holds."
+    looping:
+      impulse: close_distance_by_giving_more
+      impulse_plain: "You give more, shape yourself to what fits, or manage the moment until only one truth remains."
+      drives:
+        - name: be_needed_enough
+          plain: "You want to be needed enough that the other person will not leave or look away."
+        - name: erase_unmet_difference
+          plain: "You want no difference left standing between you, because difference feels like distance."
+      mask: "You show warm, complete availability while your own truth stays outside the door."
+      signs: ["You know what they need before they finish asking.", "Your words are shaped to land well, not to be true.", "You leave warm contact feeling strangely far from yourself."]
+    passage:
+      impulse: meet_without_merging
+      impulse_plain: "You stay yourself, offer what is true without a hook, and receive them without flooding."
+      drives:
+        - name: stay_yourself_in_contact
+          plain: "You want to remain fully yourself while someone else is close enough to matter."
+        - name: make_room_for_other_truth
+          plain: "You want the other person to stay exactly themselves, not become easier for you."
+      mask: "You show ordinary warmth and room; you are not performing closeness for anyone."
+      signs: ["You say something true and do not steer what comes back.", "A difference surfaces and you do not rush to close it.", "After contact, you feel more yourself, not less."]
+
+  VII:
+    name: Presence
+    gate: "The Gate of the Living Moment"
+    core_struggle: "You want to be fully here, but stillness may bring up things you have not made peace with."
+    core_question: "Can you give this exact moment your full weight, without reaching for what was or might be?"
+    perceptual_lens: "You read a scene first for where your attention actually is, and whether this moment feels safe to inhabit."
+    threat_means: "Under threat, you take it to mean the present is not safe, so you should stay slightly ahead of it."
+    relief_means: "When things ease, you take it to mean this moment can hold you, and it is enough."
+    looping:
+      impulse: manage_the_moment
+      impulse_plain: "You fill silence, plan the next thing, narrate the experience, or perform calm while scanning underneath."
+      drives:
+        - name: stay_ready_for_whats_next
+          plain: "You want nothing to arrive unannounced and find you less than ready."
+        - name: make_moment_useful
+          plain: "You want this moment to serve the next one, so no time sits unaccounted for."
+      mask: "You show correct stillness and engagement while your attention is already somewhere else."
+      signs: ["You watch yourself having the experience instead of having it.", "You will be present when things are calmer, later.", "Your body is in the room; you are slightly elsewhere."]
+    passage:
+      impulse: land_here
+      impulse_plain: "You stop dividing attention and let what is actually here reach you, unprepared and unmanaged."
+      drives:
+        - name: inhabit_now_fully
+          plain: "You want your attention and your life to be in the same place at once."
+        - name: let_moment_be_unuseful
+          plain: "You want a moment that does not have to earn itself by helping the next."
+      mask: "You show nothing arranged; you are simply here, in motion or still."
+      signs: ["A silence arrives and you do not fill it.", "You answer the moment itself, not what you prepared for.", "Past and future stay real without this moment holding them up."]
+
+  VIII:
+    name: Integration
+    gate: "The Gate of the Woven Passage"
+    core_struggle: "You carry real parts of yourself in separate compartments, and the maintenance itself is exhausting you."
+    core_question: "Can you stop managing your parts long enough to notice you were already one person?"
+    perceptual_lens: "You read a scene first for which version of you it expects, and where your parts seem to contradict."
+    threat_means: "Under threat, you take it to mean a partition may leak, so one side of you must be pressed down."
+    relief_means: "When things ease, you take it to mean the tension can hold you, like an arch, without resolution."
+    looping:
+      impulse: keep_parts_separate
+      impulse_plain: "You switch registers cleanly, file what does not fit, and consult the map instead of walking."
+      drives:
+        - name: give_room_right_version
+          plain: "You want every room to receive the appropriate you, with nothing incoherent showing."
+        - name: keep_parts_from_leaking
+          plain: "You want inner and outer, devoted and detached, kept where they cannot embarrass each other."
+      mask: "You show sophistication and awareness of context while no room receives the whole you."
+      signs: ["Your day was managed well and you are tired without a locatable cause.", "You call compartmentalising awareness, and mostly believe it.", "You have not been the same person in two rooms lately."]
+    passage:
+      impulse: let_parts_touch
+      impulse_plain: "You let strength and tenderness, certainty and doubt, stand together without making one win."
+      drives:
+        - name: be_one_person_everywhere
+          plain: "You want one account of yourself, recognisable in every room without special care."
+        - name: inhabit_tension
+          plain: "You want contradiction to become tension you live in, not a war you settle."
+      mask: "You show the same register inside and outside; nothing is curated for the observer."
+      signs: ["You say the same true thing in very different rooms.", "Something that always took effort simply stops requiring it.", "Your parts are present together, without being consulted first."]
+
+  IX:
+    name: Threshold Fear
+    gate: "The Gate of the Last Light"
+    core_struggle: "You stand at a real edge, and the fear feels like proof you are not ready yet."
+    core_question: "Will you step while you are still trembling, since the door appears only when you move?"
+    perceptual_lens: "You read a scene first for the edge in it: what step it asks, and whether fear says wait."
+    threat_means: "Under threat, you take it to mean you are insufficiently prepared, and a careful person would prepare more."
+    relief_means: "When things ease, you take it to mean the edge is still real, but you can look at it plainly."
+    looping:
+      impulse: prepare_until_ready
+      impulse_plain: "You rehearse the crossing, smooth the words safe, and mistake strong feeling for actual movement."
+      drives:
+        - name: avoid_unready_step
+          plain: "You want to move only when readiness feels steady, clear, and less afraid."
+        - name: stay_close_without_crossing
+          plain: "You want to stay near what matters without risking what stepping would change."
+      mask: "You show care, respect, and serious preparation while tomorrow keeps being the day."
+      signs: ["You almost say it, then the safer version comes out.", "You trace every version of the crossing in your mind.", "Intense resolve arrives, fades, and leaves you in place."]
+    passage:
+      impulse: step_while_afraid
+      impulse_plain: "You take one small, unpolished step before the fear leaves and before the outcome is known."
+      drives:
+        - name: move_before_certainty
+          plain: "You want the movement itself to reveal whether there is ground to stand on."
+        - name: say_unprepared_truth
+          plain: "You want the true word out unrehearsed, rather than the safe word that changes nothing."
+      mask: "You show your fear plainly; you are not performing bravery or readiness."
+      signs: ["You speak before you have finished deciding whether to.", "You carry the fear forward as a sign something is real.", "What waits beyond differs specifically from what you imagined."]
+
+  X:
+    name: Return
+    gate: "The Gate of the Open Hands"
+    core_struggle: "You still hold the story, effort, grief, and identity that carried you, though the carrying is complete."
+    core_question: "Can you set it down and find the beginning again, seen now from the other side?"
+    perceptual_lens: "You read a scene first for what you are still carrying, and whether the carrying has finished its purpose."
+    threat_means: "Under threat, you take it to mean setting it down would betray what was true, earned, or loved."
+    relief_means: "When things ease, you take it to mean what matters stays woven in, without needing your grip."
+    looping:
+      impulse: keep_carrying_faithfully
+      impulse_plain: "You rehearse the story, continue the effort, and perform release correctly while your hands stay closed."
+      drives:
+        - name: stay_faithful_to_story
+          plain: "You want the account kept right, because letting it loosen feels like loss or disloyalty."
+        - name: avoid_what_stillness_leaves
+          plain: "You want motion to continue, since you are unsure who remains without the Journey."
+      mask: "You show arrival, openness, and completion while everything you held is still in your hands."
+      signs: ["You recount the Journey faithfully, at exactly the right distance.", "Your grief has become the practice of remembering.", "You are nearly ready to set it down, for a long time."]
+    passage:
+      impulse: set_it_down
+      impulse_plain: "You stop arranging yourself and let story, grief, and effort be present without being held."
+      drives:
+        - name: let_carrying_finish
+          plain: "You want rest that honours the effort by recognising the effort is finished."
+        - name: begin_again_deeper
+          plain: "You want the next turning, not finishedness; the same light, received from greater depth."
+      mask: "You show nothing special; you are less busy inside your own skin."
+      signs: ["Small true things stay with you, already woven in.", "You stand in the quiet without searching for a sign.", "You remember the person themselves, not only your practice of remembering."]

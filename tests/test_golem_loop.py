@@ -607,9 +607,7 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertEqual(golem_loop.advance(connection, config, start + timedelta(minutes=3))["id"],
                                  "practice")
                 request = golem_loop.pending_request(connection)
-                # The first event was idle: its action text is not carried
-                # into recent (it would be copied by the next idle worker).
-                self.assertNotIn("action", request["recent"][0])
+                self.assertEqual(request["recent"][0]["action"], decision["action"])
                 self.assertEqual(request["learned"], [{**decision["learning"], "event_id": first["id"]}])
                 self.assertEqual(request["tick"]["next_history"]["event_sequence"], 2)
                 golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "practice"}, request["tick"]["next_history"], start)

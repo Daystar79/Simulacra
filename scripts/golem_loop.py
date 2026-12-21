@@ -8,6 +8,7 @@ provisioning, boundary enforcement, wake_character, execute, and the CLI.
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
 import hashlib
 import json
 import os
@@ -36,6 +37,7 @@ else:
 
 from golem_logs import mirror_memories  # legacy YAML mirror (one-shot CLI)
 from golem_loop_modules import behavior, host_notes, reading, recall
+from golem_loop_modules.decision_packet import PacketError
 from golem_loop_modules.activities import (  # noqa: E402, F401
     active_activity,
     apply_activity_decision,
@@ -611,8 +613,12 @@ def assess_contact(db, event, actor_id, screen):
 
 
 def wake_character(db, decide, *, event=None, max_events=64, screen_abuse=None, actor_id=None,
-                   split_cache=False, character_id=None, context_file=None):
+                   split_cache=False, character_id=None, context_file=None,
+                   regenerate=None, max_retries=1):
     """Run a host heartbeat. decide(request) returns a decision dict or raw JSON packet.
+
+    Optionally pass regenerate(request, correction) for up to two replacement
+    packets. Both callbacks must be side-effect free. No retry occurs by default.
 
     The callback receives the compact decision context: the projection a
     host prompt needs, without the full tick internals that remain stored in
@@ -623,19 +629,25 @@ def wake_character(db, decide, *, event=None, max_events=64, screen_abuse=None, 
     db = Path(db).resolve()
     if not db.is_file():
         raise ValueError("Initialize the character database first")
+    if regenerate is not None and not callable(regenerate):
+        raise ValueError("regenerate must be a callback")
+    if type(max_retries) is not int or not 0 <= max_retries <= 2:
+        raise ValueError("max_retries must be between zero and two")
     if not callable(decide) or type(max_events) is not int or max_events < 1:
         raise ValueError("wake_character requires a decision callback and a positive event limit")
     connection = _runtime_connection(db)
     try:
         return _wake_with_connection(connection, db, decide, event=event, max_events=max_events,
                                      screen_abuse=screen_abuse, actor_id=actor_id,
-                                     split_cache=split_cache, character_id=character_id, context_file=context_file)
+                                     split_cache=split_cache, character_id=character_id, context_file=context_file,
+                                     regenerate=regenerate, max_retries=max_retries)
     finally:
         connection.close()
 
 
 def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
-                          screen_abuse=None, actor_id=None, split_cache=False, character_id=None, context_file=None):
+                          screen_abuse=None, actor_id=None, split_cache=False, character_id=None, context_file=None,
+                          regenerate=None, max_retries=1):
     with staged_transaction(connection):
         ensure_activity_schema(connection)
         config = runtime_config(connection, character_id)
@@ -701,20 +713,39 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
                 payload = prompt_cache_split(request)
             else:
                 payload = decision_context(request)
-            started = time.monotonic()
-            decision = parse_decision_packet(decide(payload))
-            elapsed_ms = round((time.monotonic() - started) * 1000)
-            if not isinstance(decision, dict) or decision.get("id") != event_id:
-                raise ValueError("Host must return a decision matching the pending event ID")
-            with staged_transaction(connection):
-                config = runtime_config(connection)
-                if config.get("lifecycle"):
-                    return {"status": config["lifecycle"]}
-                verify_host_context(config, context_file)
-                result = resolve(connection, decision, config["history"], datetime.now(timezone.utc))
-                if request["event"].get("trigger") == "behavior_timer":
-                    connection.execute("UPDATE events SET request=json_set(request, '$.behavior_model_ms', ?) WHERE id=?",
-                                       (elapsed_ms, event_id))
+            model_seconds = 0.0
+            retries = max_retries if regenerate is not None else 0
+            correction = None
+            for attempt in range(retries + 1):
+                # Callbacks run outside the transaction. A failed attempt cannot
+                # alter the next prompt or re-run advance, enqueue or body_tick.
+                started = time.monotonic()
+                if attempt:
+                    raw = regenerate(deepcopy(payload), correction)
+                else:
+                    raw = decide(deepcopy(payload) if retries else payload)
+                model_seconds += time.monotonic() - started
+                try:
+                    decision = parse_decision_packet(raw)
+                    if "id" not in decision:
+                        raise PacketError("Include the pending event ID in id.")
+                    if decision.get("id") != event_id:
+                        raise ValueError("Host must return a decision matching the pending event ID")
+                    with staged_transaction(connection):
+                        config = runtime_config(connection, character_id)
+                        if config.get("lifecycle"):
+                            return {"status": config["lifecycle"]}
+                        verify_host_context(config, context_file)
+                        result = resolve(connection, decision, config["history"], datetime.now(timezone.utc))
+                        if result["resolved"] and request["event"].get("trigger") == "behavior_timer":
+                            elapsed_ms = round(model_seconds * 1000)
+                            connection.execute("UPDATE events SET request=json_set(request, '$.behavior_model_ms', ?) WHERE id=?",
+                                               (elapsed_ms, event_id))
+                    break
+                except PacketError as exc:
+                    if attempt == retries:
+                        raise
+                    correction = f"{exc} Return one complete corrected decision for the same event."
             if result.get("remembered"):
                 flush_memory_log(connection)
             if result["resolved"] and ("reply" in decision or "presentation" in decision) and result.get("behavior_status") not in ("blocked", "unavailable"):

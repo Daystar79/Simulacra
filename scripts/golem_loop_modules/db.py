@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from golem_loop_modules import behavior
+from golem_loop_modules.decision_packet import parse_decision_packet
 
 
 @contextmanager
@@ -254,46 +255,6 @@ def check_character_files(config, card, durable):
             raise ValueError(f"Character ID mismatch between card and durable log: {durable_id!r} != {owner!r}")
     if config["history"].get("character_id") not in (None, owner):
         raise ValueError("Character ID mismatch in runtime history")
-
-
-_THINK_TAG = re.compile(r"\[/?think\]|</?think>", re.IGNORECASE | re.ASCII)
-
-
-def parse_decision_packet(packet):
-    """Remove complete private blocks only at the model decision boundary."""
-    # Host callbacks may already have decoded the JSON.
-    if isinstance(packet, dict):
-        packet = json.dumps(packet, ensure_ascii=False)
-    if not isinstance(packet, str):
-        raise ValueError("Host must return a decision object")
-    tags = iter(_THINK_TAG.finditer(packet))
-    parts = []
-    cursor = 0
-    quoted = escaped = False
-    for opening in tags:
-        closing = next(tags, None)
-        if ("/" in opening[0] or closing is None or "/" not in closing[0]
-                or opening[0][0] != closing[0][0]):
-            raise ValueError("Unbalanced or nested [THINK] block")
-        part = packet[cursor:opening.start()]
-        parts.append(part)
-        for char in part:
-            if escaped:
-                escaped = False
-            elif char == '"':
-                quoted = not quoted
-            elif quoted and char == "\\":
-                escaped = True
-        if escaped:
-            raise ValueError("[THINK] interrupts a JSON escape")
-        if not quoted:
-            parts.append(" ")  # Do not fuse two numbers into one.
-        cursor = closing.end()
-    parts.append(packet[cursor:])
-    decision = json.loads("".join(parts))
-    if not isinstance(decision, dict):
-        raise ValueError("Decision must be a JSON object")
-    return decision
 
 
 def read_decision(path: Path) -> dict[str, Any]:

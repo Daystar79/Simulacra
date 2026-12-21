@@ -113,6 +113,7 @@ UPDATE_FILES = [
     "scripts/golem_loop_modules/__init__.py",
     *(f"scripts/golem_loop_modules/{name}.py" for name in (
         "db", "activities", "behavior", "projection", "cache", "dreams", "recall", "learning", "lifecycle", "host_notes",
+        "decision_packet", "reading", "residue",
     )),
     "scripts/golem_paths.py",
     "scripts/golem_physiology.py",
@@ -124,7 +125,7 @@ UPDATE_FILES = [
     "scripts/golem_voice.py",
     "scripts/golem_stages/__init__.py",
     *(f"scripts/golem_stages/{name}.py" for name in (
-        "intake", "maintenance", "autonomic", "staging",
+        "context", "intake", "maintenance", "autonomic", "staging",
         "affect", "arbitration", "adult", "presentation",
     )),
     "scripts/run.py",

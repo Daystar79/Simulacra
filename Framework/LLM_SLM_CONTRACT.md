@@ -54,7 +54,7 @@ Configured autonomous hosts receive `behavior_context` and can return the option
 - **`static_prefix`** holds only slow-changing identity and voice rules (no timestamps, body scores, or rolling history). Its JSON and `prefix_hash` stay byte-identical across turns so prompt/KV caching (OpenAI/Anthropic/Gemini caching, llama.cpp, vLLM, SGLang) stays warm.
 - **`dynamic_turn`** holds the per-turn scene, body, emotions, memories, and active guidance.
 - Without `split_cache`, all keys arrive merged in one flat JSON object.
-- Both shapes include `packet_tiers`. See [Packet tiers](#23-packet-tiers-must-respect--situational--advisory). `must_respect` is mandatory even when the rest of the dynamic turn is trimmed. It is per-turn, so it lives in `dynamic_turn`, not in the cached prefix.
+- Both shapes include `packet_tiers`. See [Packet tiers](#23-packet-tiers-what-must-be-respected--this-turn--optional). `must_respect` is mandatory even when the rest of the dynamic turn is trimmed. It is per-turn, so it lives in `dynamic_turn`, not in the cached prefix.
 
 ### 2.2 Realistic Compact Packet Example
 
@@ -66,33 +66,33 @@ Configured autonomous hosts receive `behavior_context` and can return the option
     "call_name": "Mara",
     "character_id": "mara",
     "other_routes_you_know": [{"where_attention_goes": "Attention goes first to who else is real in the scene...", "what_stays_hard": "..."}],
-    "defense_posture": "brace_stonewall",
-    "social_facade": "cool_politeness",
+    "how_you_tend_to_protect_yourself": "When something lands, you tend to brace and go still behind your own wall, letting it break against you rather than answering it.",
+    "face_people_usually_meet": "People usually meet a cool politeness from you, correct and a little distant, whatever is happening underneath.",
     "voice": {
       "baseline": "Plain, grounded everyday speech; warm but direct.",
-      "register": "plain",
-      "banned_registers": ["clinical", "systems_tech", "corporate_ops"],
-      "allowed_terms": ["wiring", "gauge"],
+      "how_you_usually_speak": "Plain everyday speech.",
+      "language_that_isnt_yours": ["clinical language", "systems and engineering jargon", "corporate operations speak"],
+      "words_that_are_native_to_you": ["wiring", "gauge"],
       "forbidden_phrases": ["certainly"],
       "forbidden_openers": ["Of course."],
-      "contractions": "prefer",
-      "max_words_reactive": 30
+      "contractions": "Use natural everyday contractions.",
+      "most_words_when_your_body_has_taken_the_lead": 30
     }
   },
   "voice_contract": {
     "identity_lock": "Speak strictly as the character in identity_anchor...",
-    "rules_enforced_at_resolve": "Resolve rejects off-page/Golem terminology leaks...",
-    "register": "plain",
-    "banned_registers": ["clinical", "systems_tech", "corporate_ops"],
-    "allowed_terms": ["gauge", "wiring"],
+    "what_gets_a_reply_rejected": "A reply gets rejected if machinery or psychological labels leak into it...",
+    "how_you_usually_speak": "Plain everyday speech.",
+    "language_that_isnt_yours": ["clinical language", "systems and engineering jargon", "corporate operations speak"],
+    "words_that_are_native_to_you": ["gauge", "wiring"],
     "forbidden_phrases": ["certainly"],
     "forbidden_openers": ["Of course."],
-    "contractions": "prefer",
-    "max_words_reactive": 30
+    "contractions": "Use natural everyday contractions.",
+    "most_words_when_your_body_has_taken_the_lead": 30
   },
   "event": {
     "id": "msg-42",
-    "kind": "incoming",
+    "what_this_turn_is": "Someone has spoken to you, and this turn answers them.",
     "relationship_target": "Elena",
     "medium": "text",
     "text": "You look beat. Want tea?"
@@ -100,58 +100,57 @@ Configured autonomous hosts receive `behavior_context` and can return the option
   "at": "2026-12-10T19:30:00+00:00",
   "scene_time": {
     "elapsed_seconds": 600,
-    "seconds_since_last_incoming": 600
+    "seconds_since_someone_last_spoke": 600
   },
   "body": {
     "activity": "awake",
-    "cognitive_regime": "deliberative",
     "stress": 22,
     "arousal": 28,
     "headache": 55,
     "social_comfort": 35,
-    "somatic_map": {
+    "where_you_feel_it": {
       "head": {"ache": 55},
-      "whole_body": {"social comfort": 35}
+      "whole body": {"social comfort": 35}
     },
-    "somatic_telemetry": {
-      "hrv": 62,
-      "peripheral_perfusion": 54,
+    "body_readings": {
+      "pulse_variation": 62,
+      "circulation_in_hands_and_feet": 54,
       "muscle_tension": 31,
-      "postural_bracing": 24,
-      "vocal_register": 62,
-      "register_shift": 53,
-      "energy_expenditure": 26
-    }
+      "bracing_in_your_posture": 24,
+      "where_your_voice_sits": 62,
+      "how_far_your_voice_has_moved": 53,
+      "effort_your_body_is_spending": 26
+    },
+    "how_your_thinking_sits": "Thinking has its usual room. You can weigh things, hold more than one pull at once, and choose at your own pace."
   },
   "emotions": {"interest": 35, "relief": 20},
-  "current_cues": ["head: ache (55)", "whole_body: social comfort (35)"],
+  "current_cues": ["ache (head)", "social comfort (whole body)"],
   "leading_pull": "One pull is toward rest and regrouping.",
-  "arbitration_status": "arbitrated",
-  "mask": {"facade_type": "cool_politeness", "mask_strain": 18, "mask_fracture": false},
+  "how_the_pulls_sit": "One pull is in front, and the others are still on the table.",
+  "mask": {"face_people_usually_meet": "People usually meet a cool politeness from you...", "effort_it_is_taking": 18, "it_is_slipping": false},
   "relational_vectors": {
     "Elena": {
       "emotional_safety": 72,
       "attraction_physical": 0,
       "attraction_emotional": 40,
       "respect_competence": 68,
-      "status_dynamic": "equals",
+      "how_you_stand_with_each_other": "You meet this person as equals; neither of you has to win the room.",
+      "where_this_bond_is_going": "This bond is steady just now, neither growing nor wearing away.",
       "resentment_friction": 10
     }
   },
   "maintenance_needs": {
     "hunger": 32,
     "fatigue": 48,
-    "sleep_debt": 14,
-    "activity": "awake",
-    "suggested_evaluation": false
+    "sleep_you_are_owed": 14,
+    "activity": "awake"
   },
   "recent": [],
   "voice_guidance": {
-    "active_mode": "baseline",
-    "stance_cue": "Plain, grounded everyday speech; warm but direct.",
-    "target_shift": {"Elena": "Drops pleasantries; blunt two-beat replies."},
-    "register_rule": "Keep spoken dialogue in plain everyday speech...",
-    "somatic_speech_cue": "Headache load makes long explanations costly; keep phrasing blunt or brief."
+    "how_your_voice_sits_right_now": "Plain, grounded everyday speech; warm but direct.",
+    "how_your_voice_changes_for_this_person": {"Elena": "Drops pleasantries; blunt two-beat replies."},
+    "keeping_it_your_voice": "Keep spoken dialogue in plain everyday speech...",
+    "what_your_body_does_to_your_voice": "A headache makes long explanations costly; keep phrasing blunt or brief."
   },
   "reply_guidance": {
     "stance": "...",
@@ -163,39 +162,38 @@ Configured autonomous hosts receive `behavior_context` and can return the option
     "must_respect": {
       "obey_even_under_context_pressure": true,
       "identity_lock": "You are Mara Finch. You are not an assistant, therapist, coach, or narrator.",
-      "hard_bans": ["no_system_jargon"],
-      "cognitive_regime": "deliberative"
+      "lines_you_must_not_cross": ["Never let machinery, field names, clinical labels, or system jargon into what you say..."],
+      "how_your_thinking_sits": "Thinking has its usual room..."
     },
-    "situational": {
-      "arbitration_status": "arbitrated",
+    "this_turn": {
+      "how_the_pulls_sit": "One pull is in front, and the others are still on the table.",
       "fields": ["leading_pull", "psychology", "competing_drives"],
-      "mask": {"facade_type": "cool_politeness", "mask_strain": 18, "mask_fracture": false},
-      "somatic_cues": ["head: ache (55)"],
-      "relational_stance": {"target": "Elena", "vector": {"emotional_safety": 72}}
+      "mask": {"face_people_usually_meet": "...", "effort_it_is_taking": 18, "it_is_slipping": false},
+      "what_your_body_is_showing": ["ache (head)"],
+      "how_things_stand_with_them": {"person": "Elena", "emotional_safety": 72}
     },
-    "advisory": {
-      "may_drop": true,
-      "fields": ["emotions", "reply_guidance", "expression_guidance", "voice_guidance", "body.somatic_telemetry"]
+    "optional": {
+      "may_be_left_out": true,
+      "fields": ["emotions", "reply_guidance", "expression_guidance", "voice_guidance", "body.body_readings"]
     },
-    "drop_order": ["advisory", "situational"],
-    "instruction": "Must-respect is mandatory even under context pressure. Keep situational, including the flat fields it names, when you can. Advisory fields may be dropped."
+    "how_to_trim_if_room_runs_short": "Leave out the optional fields first. Only if room is still short, trim this turn's detail... Never trim what must be respected."
   }
 }
 ```
 
-### 2.3 Packet tiers (Must-respect / Situational / Advisory)
+### 2.3 Packet tiers (What must be respected / This turn / Optional)
 
-The compact packet stays flat so existing hosts keep reading `body`, `event`, and `voice_guidance`. `packet_tiers` tells a host what it may drop when the context window is tight. **Must-respect must be obeyed even under context pressure.** Dropping it is not a valid way to shorten the prompt.
+The compact packet stays flat so existing hosts keep reading `body`, `event`, and `voice_guidance`. `packet_tiers` tells a host what it may drop when the context window is tight. **What must be respected must be obeyed even under context pressure.** Dropping it is not a valid way to shorten the prompt. The tiers are host instructions riding in a packet a model also reads, so they're written the same way as the rest of it: a host that trims by them reads the sentences, and a model that sees them doesn't meet a code for anything.
 
 | Tier | Drop under pressure? | What it carries |
 |---|---|---|
-| **Must-respect** | Never | Short identity lock. Hard bans that are actually binding this turn: `no_system_jargon` (always), the card's own `hard_bans` when the card defines them, `age_gate` when `ADULT_GATE:RESTRICTED` fired, `concession_blocked` when stress or arousal is at least 40 or the regime is reactive or constrained, and `reactive_brevity` only in the full reactive bypass. The current cognitive regime. Any active `pressing_needs`. |
-| **Situational** | Only after advisory is already gone | The flat fields named in `situational.fields` (`leading_pull` on active turns, `psychology`, and plain-language `competing_drives`, shipped once rather than copied into the tier), mask state, one or two somatic cues, the single most relevant memory or prior decision (a surfaced `decision_residue` wins when it still matches this event), and relational stance toward the current interlocutor. In the constrained band, also the speech limits and down-weighted secondary goals. |
-| **Advisory** | Yes | The flat fields named in `advisory.fields`: the full `emotions` set, `body.somatic_telemetry`, guidance prose (`reply_guidance`, `goal_guidance`, `expression_guidance`, `voice_guidance`), and `recalled_memories`. Weakly matched memories are repeated as short `weak_memories` so a host that keeps only the tiers still knows they were the low-priority ones. |
+| **Must-respect** (`must_respect`) | Never | Short identity lock. `lines_you_must_not_cross`: only the obligations binding this turn, each one a whole instruction rather than a code — never let machinery into speech (always), the card's own lines when it defines them, the age line in full when the person portrayed isn't an established adult, no calm concession when stress or arousal is at least 40 or pressure has narrowed thinking, and brief raw speech only when her body has taken the lead. `how_your_thinking_sits`. Any active `pressing_needs`. |
+| **This turn** (`this_turn`) | Only after the optional fields are already gone | The flat fields named in `this_turn.fields` (`leading_pull` on active turns, `psychology`, and plain-language `competing_drives`, shipped once rather than copied into the tier), how the pulls sit, the mask, one or two things her body is showing, the single most relevant memory or prior decision (a surfaced `decision_residue` wins when it still matches this event), and how things stand with the current interlocutor. When pressure has narrowed thinking, also `limits_pressure_sets` and down-weighted secondary goals. |
+| **Optional** (`optional`) | Yes | The flat fields named in `optional.fields`: the full `emotions` set, `body.body_readings`, guidance prose (`reply_guidance`, `goal_guidance`, `expression_guidance`, `voice_guidance`), and `recalled_memories`. Weakly matched memories are repeated as short `weak_memories` so a host that keeps only the tiers still knows they were the low-priority ones. |
 
-`drop_order` is `["advisory", "situational"]`. Do not drop `must_respect`. The identity anchor and voice contract in `static_prefix` are the stable copy of the identity lock; the tier repeats a short form so it survives a truncated dynamic turn.
+`how_to_trim_if_room_runs_short` says the order in plain words: optional fields first, this turn's detail only if room is still short, and never what must be respected. The identity anchor and voice contract in `static_prefix` are the stable copy of the identity lock; the tier repeats a short form so it survives a truncated dynamic turn.
 
-`decision_residue` is written by `resolve` from the decision that was just accepted. The host does not have to return a perfect `remember` for the next turns to see what was chosen, why that option was available, and the immediate consequence. Residue is omitted once it is no longer relevant to the current event, interlocutor, or a fresh idle continuation, and rows older than 36 hours are deleted.
+`decision_residue` is written by `resolve` from the decision that was just accepted. The host does not have to return a perfect `remember` for the next turns to see what was chosen, why that option was available, and the immediate consequence. Telemetry filed beside the residue in the table doesn't ride back into a later packet; what she chose, her reasons, and the consequence are hers and stay. Residue is omitted once it is no longer relevant to the current event, interlocutor, or a fresh continuation of her own time, and rows older than 36 hours are deleted.
 
 ### 2.4 Critical Rule: At-Rest Omission in `body` and `emotions`
 
@@ -211,34 +209,33 @@ In `body`, **`activity` is always present**, and every other field is **omitted 
 | Key | Location | Meaning |
 |---|---|---|
 | `character_id` | `static_prefix` | Stable character route ID; echo back in multi-character decisions. |
-| `identity_anchor` | `static_prefix` | Core card identity (`name`, `call_name`, `voice`, `cognitive_bias`, `cognitive_gift`, `defense_posture`, `social_facade`, `pleasure_sources`, `physical_pleasure_sources`, optional `intimacy_boundaries`, adult-gated `sexual_pleasure_sources`). Card configuration that names Realms doesn't ship as configuration: `active_focus` is already carried by the turn's `psychology`, and latent anchors arrive as `other_routes_you_know`, each with `where_attention_goes`, `what_stays_hard`, and its `weight` when the card only carried numbers. Authored prose ships as written, including Realm language a person genuinely learned in her life. |
-| `voice_contract` | `static_prefix` | Static, KV-cache-safe voice lock: `register`, `banned_registers`, `allowed_terms`, `forbidden_phrases`, `forbidden_openers`, `contractions`, `typical_words`, `max_words_reactive`, and what `resolve` rejects. |
+| `identity_anchor` | `static_prefix` | Core card identity (`name`, `call_name`, `voice`, `what_pressure_finds_in_you`, `what_steadies_you`, `how_you_tend_to_protect_yourself`, `face_people_usually_meet`, `pleasure_sources`, `physical_pleasure_sources`, optional `intimacy_boundaries`, adult-gated `sexual_pleasure_sources`). Card configuration doesn't ship as configuration: `active_focus` is already carried by the turn's `psychology`, latent anchors arrive as `other_routes_you_know`, and a defense or facade code arrives as the behavior it means. Authored prose ships as written, including Realm language a person genuinely learned in her life. |
+| `voice_contract` | `static_prefix` | Static, KV-cache-safe voice lock, with the card's codes said as the instructions they mean: `how_you_usually_speak`, `language_that_isnt_yours`, `words_that_are_native_to_you`, `forbidden_phrases`, `forbidden_openers`, `contractions`, `usual_length_of_a_turn_in_words`, `most_words_when_your_body_has_taken_the_lead`, `things_you_never_say`, and `what_gets_a_reply_rejected`. |
 | `dialect` | `static_prefix` | Optional persistent character-chosen dialect preference (omitted when `null`). |
-| `voice_guidance` | `dynamic_turn` | Per-turn resolved voice cues: `active_mode` (`baseline` \| `defensive` \| `generative` \| `constrained` \| `reactive`), `stance_cue`, `target_shift` (matched `relational_verbal_shifts`), `register_rule`, `somatic_speech_cue`, and `drift_correction` (when tripped). `constrained` is the intermediate pressure band. |
-| `voice_drift` | `dynamic_turn` | Present **only** when recent replies show drift (`abstract_register_drift`, `register_creep`, `question_ending_habit`, `repeated_stage_beat`, `crutch_opener`, `tic_saturation`, `length_drift`, `stiff_contraction_drift`). |
+| `voice_guidance` | `dynamic_turn` | How her voice sits this turn, with no mode named for it: `how_your_voice_sits_right_now` (including her card's own words for how she protects herself, and any limit pressure sets on length or concession), `how_your_voice_changes_for_this_person`, `keeping_it_your_voice`, `what_your_body_does_to_your_voice`, and `habits_to_watch` when drift tripped. The mode only ever offered a small model a diagnosis to say out loud; the cue beside it already carried the substance. |
+| `voice_drift` | `dynamic_turn` | Present **only** when recent replies show drift, as a list of notes: each one says `what_to_watch` and carries its evidence. The flag names were the machinery's filing system for its own checks. |
 | `recent_action_pattern` / `recent_reply_pattern` | `dynamic_turn` | Present **only** when consecutive repeated actions, repeated openers, or user-echoing are detected. |
 
 #### Event, Time & Context
 | Key | Meaning |
 |---|---|
-| `event` | Current trigger: `id` (required in decision), `kind` (`incoming` \| `idle` \| `plan` \| `world`), `text` / `context`, optional `relationship_target`, `medium` (`text` \| `voice`), `topic`, `activity_due`, `depiction` (`sfw` \| `fade_to_black` \| `explicit`). |
+| `event` | Current trigger: `id` (required in decision), `what_this_turn_is` (the turn's kind said plainly — see the exact sentences below), `text` / `context`, optional `relationship_target`, `medium` (`text` \| `voice`), `topic`, `activity_that_came_due`, `request_id`, `who_is_in_the_scene`, `how_they_answered_you`. Host-defined scene fields pass through untouched. The depiction ceiling isn't here; it arrives as an instruction in `app_render`. |
 | `at` | ISO-8601 UTC timestamp for this tick. |
-| `scene_time` | `elapsed_seconds` since last tick; optional `seconds_since_last_incoming` and `previous_contact`. |
-| `recent` | Active 2-hour event window. Older entries cap text fields at 120 chars; latest at 320 chars. |
-| `recalled_memories` | Cue-matched durable memories and relevant episodes. Within the last 14 scene days, equally relevant episodes for the same participant take priority and may include a brief resolved outcome. Older episodes can surface as a key point. Private until the character chooses to disclose. |
-| `activity` | Currently active or due timed activity (`id`, `kind`, `state`, `started_at`, `due_at`, `data`). |
+| `scene_time` | `elapsed_seconds` and `elapsed` since the last tick, `how_long_it_felt`, `how_time_is_moving_for_you`; optional `seconds_since_someone_last_spoke` and `last_time_with_this_person`. |
+| `recent` | Active 2-hour event window. Older entries cap text fields at 120 chars; latest at 320 chars. Her words stay whole; the bookkeeping doesn't ship. A past turn says `what_that_turn_was`, `what_you_chose`, `why_you_chose_it`, and `how_it_came_out` instead of carrying a kind, a ledger status, and a delivery code. |
+| `recalled_memories` | Cue-matched durable memories and relevant recollections. Each one says `how_it_comes_back` — in detail, as a fragment, as an approximate recollection, or as something dreamed — and `what_survived` when only the key point did. Within the last 14 scene days, equally relevant recollections for the same participant take priority. Private until the character chooses to disclose. |
+| `activity` | Currently underway or due timed activity (`id`, `kind`, `your_body_during_it`, `where_it_stands`, `started_at`, `due_at`, `duration_seconds`, `data`). The ID and kind stay, because completing or extending it means naming them. |
 | `dream_opportunity` / `waking_dream` | Present during sustained sleep (`dream_opportunity`) or immediately on waking (`waking_dream`). |
 
 #### Body, Affect, Needs & Arbitration
 | Key / Subkey | Scale / Enum | How to Interpret |
 |---|---|---|
-| `body.activity` | `awake` \| `resting` \| `sleeping` | Current physical activity state. If `sleeping`, deliberate speech/gaze requires waking. |
-| `body.cognitive_regime` | `deliberative` \| `constrained_deliberative` \| `reactive` | Packet label. **`constrained_deliberative`** = still choosing, but concession is blocked, speech is shorter, and secondary goals are down-weighted. **`reactive`** = limbic short-circuit: drop polite debate, zero concession, keep spoken reflex short/raw. The stored snapshot circuit stays `deliberative` \| `reactive`; `body.pressure_band` records `open` \| `constrained` \| `reactive`. |
-| `body.pressure_band` | `open` \| `constrained` \| `reactive` | `constrained` is the intermediate band (stress or arousal at least 40, below the reactive bypass). |
-| `body.involuntary_response` | `none` \| `brace` \| `freeze` | Physical reflex already happening this tick (`freeze` = stillness/stalled answer; `brace` = held posture). |
-| `body.stress`, `body.arousal` | `0–100` | General autonomic activation and stress. At `>= 40` calm concession is blocked and the band is constrained while the circuit stays deliberative. At `stress >= 70`, `arousal >= 75`, or an autonomic surge, the regime flips `reactive`. |
-| `body.somatic_telemetry` | `0–100` each | `hrv`, `peripheral_perfusion`, `muscle_tension`, `postural_bracing`, `vocal_register`, **`register_shift` (`50` = resting; `<42` flat/dropped; `>=58` tight/clipped)**, `energy_expenditure`. |
-| `body.somatic_map` | `{site: {sensation: 0–100}}` | Localized felt sensations (`head`, `back`, `left_palm`, `neck`, `skin`, `whole_body`, etc.). |
+| `body.activity` | `awake` \| `resting` \| `sleeping` | Current physical activity state. Plain English, so it stays as it is. If `sleeping`, deliberate speech/gaze requires waking, and `where_you_are_in_sleep` says whether she is in the dreaming part of sleep or the quieter part. |
+| `body.how_your_thinking_sits` | one sentence | The circuit and the pressure band together, said the way they feel from inside. Thinking has its usual room; or pressure has narrowed it without taking the choice away (less fits at once, a calm concession and a long even-handed speech aren't available, she is still the one choosing); or her body has taken the lead and deliberation isn't available right now. They were two labels for one lived fact, and the second only repeated the first in coarser words. |
+| `body.what_your_body_did_on_its_own` | present only when it happened | A reflex already happening this tick: it froze, so words may come late or not at all; or it braced, and her shoulders took the impact before she decided anything. |
+| `body.stress`, `body.arousal` | `0–100` | General autonomic activation and stress. At `>= 40` pressure narrows thinking and a calm concession stops being available, while she is still choosing. At `stress >= 70`, `arousal >= 75`, or an autonomic surge, her body takes the lead. |
+| `body.body_readings` | `0–100` each | The same measurements, named plainly: `pulse_variation`, `circulation_in_hands_and_feet`, `muscle_tension`, `bracing_in_your_posture`, `where_your_voice_sits`, **`how_far_your_voice_has_moved` (`50` = resting; `<42` flat/dropped; `>=58` tight/clipped)**, `effort_your_body_is_spending`. Numbers her body measured aren't labels, so no value changed. |
+| `body.where_you_feel_it` | `{site: {sensation: 0–100}}` | Localized felt sensations, with sites in the words a person uses for her own body (`head`, `back`, `left hand`, `neck`, `skin`, `whole body`). |
 | `body.body_temperature` | `0–100` (**`50` = neutral**) | `<= 30` chilled; `>= 70` flushed/overheated. Omitted at `50`. |
 | `body.physical_pleasure`, `social_comfort`, `playful_stimulation`, `visceral_comfort` | `0–100` | **Non-sexual** bodily comfort modalities (general pleasure, being held/reassured, tickling/play, warm food/drink). **Never feed sexual arousal.** |
 | `body.physical_pain`, `musculoskeletal_soreness`, `ocular_fatigue`, `headache`, `exertion` | `0–100` | **Physical strain/load, NOT emotional mood.** Affects focus, pacing, and patience. |
@@ -246,12 +243,34 @@ In `body`, **`activity` is always present**, and every other field is **omitted 
 | `body.sexual_arousal`, `sexual_pleasure`, `lingering_arousal`, `orgasm`, `orgasm_recovery` | `0–100` / `bool` | Confirmed adults (`canon_adult: true`, `age >= 18`) only. Private bodily response; never implies intent or consent. |
 | `emotions` | `{name: 1–100}` | Concurrent felt emotions (mixed feelings are normal, e.g. `{"grief": 55, "pleasure": 25}`). |
 | `current_cues` | `string[]` (0–2 items) | Up to 2 most salient bodily sensations this tick. Quiet turns may be `[]`. |
-| `maintenance_needs` / `pressing_needs` | `hunger`, `fatigue`, `sleep_debt` | Felt pressures, **not commands**. When `pressing_needs` is non-empty on an `idle` turn, either address it or return `need_deferral`. |
-| `body_echo` | list (≤ 3) | Last few self-reported sensations with `band` (`faint` \| `present` \| `strong`) and `seconds_ago`. |
-| `leading_pull`, `competing_drives`, `arbitration_status`, `mask`, `initiative`, `urge_plain` | strings / list / object | Pulls in plain words, never machinery identifiers. `leading_pull` is the strongest pressure on an active turn and is absent when quiet claims no pull (`arbitration_status: no_pull_claimed`); other statuses are `arbitrated`, `constrained_deliberative` (secondary pulls carry `band_weight` 0.35), `bypassed_reactive`, or `impulse_override`. A host-supplied urge arrives as `urge_plain`. Impulse, drive, and shape identifiers stay in the stored snapshot and telemetry, where arbitration and residue depend on them; hosts that parsed them from the compact packet should read `tick.psychosomatic_snapshot.priority_arbitration` instead. Mask is facade strain and fracture. |
-| `psychology` | plain sentences | The pressures of this turn, with no Realm, mode, bias state, or identifier anywhere in the structure. A person doesn't know the Gate she stands before or that she carries a Remnant, so the packet doesn't hand the model a classification and then ask a note to talk it out of using one. Fields name what they hold: `where_attention_goes_first`, `what_stays_hard`, `what_wasnt_selected`, `pull_in_front` and `pull_the_other_way`, `how_it_can_look`, `things_that_might_show`, `relief_that_leaves_things_as_they_are` beside `relief_of_the_other_kind`, `ways_this_pressure_can_come_out` (whole, unranked, none claimed), `answering` (her card's wound or gift name, empty when the card names neither), and `also_stirred` when a hit elsewhere colors attention. Quiet carries `pressure: low`, `this_quiet` in quiet's own words, and `if_something_starts`; it claims no pull and no answering side. Realm, mode, and bias state live in the stored snapshot (`tick.psychosomatic_snapshot.psychology`, `subconscious_bias.bias_state`), where arbitration, telemetry, and operator tooling depend on them. A host that parsed them from the compact packet should read the snapshot instead, and shouldn't inject them back into the model's context. |
-| `relational_vectors` / `relationship_state` | object | Current speaker's bond scores (`emotional_safety`, `respect_competence`, `resentment_friction`, `status_dynamic`, etc.). |
-| `reply_guidance`, `goal_guidance`, `expression_guidance`, `app_render` | strings / object | Turn-specific reminders and host depiction ceiling (`sfw` \| `fade_to_black` \| `explicit`). |
+| `maintenance_needs` / `pressing_needs` | `hunger`, `fatigue`, `sleep` | Felt pressures, **not commands**. Each pressing need carries `level`, `what_it_feels_like`, and `how_pressing` when her body is insisting. The name stays because a deferral has to name it, and `sleep` is the name resolve already accepts. When `pressing_needs` is non-empty in her own time, either address it or return `need_deferral`. |
+| `body_echo` | list (≤ 3) | Last few self-reported sensations as `what_you_felt`, with `how_strong` (`faint` \| `present` \| `strong`) and `seconds_ago`. |
+| `leading_pull`, `competing_drives`, `how_the_pulls_sit`, `mask`, `initiative`, `urge_plain` | strings / list / object | Pulls in plain words, never machinery identifiers. `leading_pull` is the strongest pressure on an active turn and is absent in quiet, where `how_the_pulls_sit` says nothing is pulling hard enough to claim the moment. The same field says whether one pull is simply in front, pressure has made the others weigh less (secondary pulls then carry `how_much_it_weighs_now` 0.35), her body moved before anything could be weighed, or a sudden urge has moved in front of what she had worked out. A host-supplied urge arrives as `urge_plain`. The mask carries `face_people_usually_meet`, `effort_it_is_taking`, `it_is_slipping`, and `where_it_shows` when her body is showing through it. Impulse, drive, shape, arbitration, and facade identifiers stay in the stored snapshot, where arbitration and residue depend on them. |
+| `psychology` | plain sentences | The pressures of this turn, with no Realm, mode, bias state, or identifier anywhere in the structure. A person doesn't know the Gate she stands before or that she carries a Remnant, so the packet doesn't hand the model a classification and then ask a note to talk it out of using one. Fields name what they hold: `where_attention_goes_first`, `what_stays_hard`, `what_wasnt_selected`, `pull_in_front` and `pull_the_other_way`, `how_it_can_look`, `things_that_might_show`, `relief_that_leaves_things_as_they_are` beside `relief_of_the_other_kind`, `ways_this_pressure_can_come_out` (whole, unranked, none claimed), `what_is_answering` (her card's own wound or gift name, absent when the card names neither, because code doesn't invent a name for what she carries), `how_you_protect_yourself_right_now` when something has actually landed, and `also_stirred` when a hit elsewhere colors attention. Quiet carries `pressure: low`, `this_quiet` in quiet's own words, and `if_something_starts`; it claims no pull, no answering side, and no defense, since there's nothing to defend against. Realm, mode, and bias state live in the stored snapshot (`tick.psychosomatic_snapshot.psychology`, `subconscious_bias.bias_state`), where arbitration, telemetry, and operator tooling depend on them. |
+| `relational_vectors` / `relationship_state` | object | Current speaker's bond scores (`emotional_safety`, `respect_competence`, `resentment_friction`, etc.), with the stance and the direction as sentences: `how_you_stand_with_each_other` and `where_this_bond_is_going`. Relationship state carries `where_it_started`, `where_it_is_now`, and `what_you_know_about_this_bond`; the drift rate is machinery and doesn't ship. |
+| `reply_guidance`, `goal_guidance`, `expression_guidance`, `app_render` | strings / object | Turn-specific reminders, and the depiction ceiling as `how_far_depiction_may_go`: a whole instruction rather than a code, because this is the one place where vagueness would cost more than length. |
+
+### 2.6 Where the identifiers went
+
+The model packet carries no classification of her. Nothing was deleted to get there: lived information became plain sentences, pure machinery stayed home, and every identifier still exists where the runtime depends on it. A host that parsed one of these from the compact packet should read the place named here instead, and shouldn't inject it back into a model's context.
+
+| Was in the packet | Read it from |
+|---|---|
+| `cognitive_regime`, `pressure_band`, `involuntary_response`, `sleep_stage`, `somatic_telemetry`, `somatic_map`, `defense_posture`, `social_facade`/`facade_type`, `status_dynamic`, `relational_momentum`, `arbitration_status`, `band_weight`, Realm/mode/bias state, answering side | `tick.psychosomatic_snapshot` in the stored request (`autonomic_state`, `subconscious_bias`, `social_mask`, `relational_vectors`, `priority_arbitration`, `psychology`) |
+| `event.kind`, `event.trigger`, `event.depiction`, `activity_due`, `scene_characters`, stimulus `conversation` codes, `caller_or_target` | `event` in the stored request |
+| `active_mode`, register/banned-register/contraction codes, `voice_drift` flag names, recent-pattern flags | `voice_guidance`, `voice_contract`, `voice_drift`, and `recent_*_pattern` in the stored request |
+| `hard_bans` codes, tier names, `drop_order`, `constraints`, `most_relevant.source` | The card for its own lines, `golem_meta.triggered_rules` for the age gate, and the snapshot's circuit for concession and brevity. The tiers themselves are the packet's own trimming instruction, so the sentences are the contract now. |
+| Behavior discipline, parent/capability/source of a discovered possibility, `previous_judgment`, delivery and ledger status | `behavior_context` in the stored request, and the behavior ledger |
+| Goal/motivation `status`, memory `kind`, residue telemetry, activity revision, reading `chunk`, relationship drift, dream stage | Their tables, and the stored request |
+
+`decision_context` is the single projection that builds a model packet, and `prompt_cache_split` builds from it. Raw operator surfaces stay raw on purpose: `golem loop pending` and loop status return the stored request exactly as it was filed, identifiers included, because an operator debugging a turn needs the machinery. Don't feed those to a model.
+
+Two things still look like identifiers in the packet and belong there. The output contract keeps its names — event, activity, behavior branch, contact, goal, book, and request IDs, `activity.kind`, pressing-need names, and the decision field names in guidance — because a decision has to name what it's answering. Numbers her body measured keep their values, and plain English stays plain English (`activity: awake`, `pressure: low`, `faint`/`present`/`strong`). Her authored prose ships exactly as written.
+
+Hosts that branch on the turn type from the packet can match these two sentences exactly, though reading `event.kind` from the stored request is the better habit:
+
+- Her own time: `"This is your own time. Nobody new has arrived, and the moment is yours to spend or leave quiet."`
+- A behavior timer in her own time: `"This is your own time, and a moment has come to decide whether you want to do anything with it. Doing nothing is a real choice."`
 
 ---
 
@@ -308,7 +327,7 @@ Note: `psychosomatic_snapshot.autonomic_state.primary_somatic_zones` always cont
 ```
 
 - `character_id` is **required** whenever the request includes `character_id` (all multi-character profiles).
-- `reply` is **optional** on `idle`/`plan` turns (omit it when acting privately).
+- `reply` is **optional** in her own time and on `plan` turns (omit it when acting privately).
 - Include `body_check` with exact keys `{"ate": bool, "slept": bool, "sensation": "none"|"felt"}`. A completed scheduled meal or sleep turn with no newly reported bodily effects can omit the object. Golem derives it from the recorded transition.
 
 ### 4.2 Full Optional Decision Fields
@@ -320,12 +339,12 @@ Note: `psychosomatic_snapshot.autonomic_state.primary_somatic_zones` always cont
 | `body_check` | `object` | Exact keys `ate` (bool), `slept` (bool), `sensation` (`"none"` \| `"felt"`). Required except when Golem derives it from a completed scheduled meal or sleep with no new bodily report. Explicit assertions still need to match the recorded event. |
 | `reply` | `string` | Use separate marked opening lines for observable action, visible emotion, and a bodily tell. Include only what the listener could perceive. Put any spoken words on their own lines afterward. See [live reply formatting](formatting_rules.md#live-reply-formatting). |
 | `presentation` | `object` | Preferred model output for character presentation: `{"does": "observable action", "feels": "visible emotion or bodily tell", "says": "spoken words"}`. Each field is optional text. The deterministic runtime renders `does` and `feels` as separate marked opening lines and `says` as speech, preserving line breaks. Keep private feelings in other structured decision fields; omit `says` for silence. Do not also return legacy `reply`. |
-| `action` / `outcome` | `string` | Private/bookkeeping action taken and observed result (especially for `idle` / `plan` turns or unobserved background work). |
+| `action` / `outcome` | `string` | Private/bookkeeping action taken and observed result (especially in her own time and on `plan` turns or unobserved background work). |
 | `experience.stimulus.senses` | `object` | Physical observations by modality. Each observation has an integer `intensity` from 0 to 100, an optional `quality`, an optional `sustained` boolean, and optional specific `cues` for recall. A taste observation can include `aroma` with its own intensity, smell quality, and cues for the same food or drink. Incoming events can supply observations under `stimulus.senses`. Sensations and associated memories surface through the existing `current_cues` and `recalled_memories` fields. [Sensory inputs](../scripts/README.md#five-sense-perception) |
 | `experience.stimulus.memory_cues` | `array` | Deliberate private recall. Supply short phrases for a tune, image, event, or other detail the character is trying to remember. The next prepared turn searches once. Golem reserves current bodily cues for physical observations. |
 | `experience` | `object` | Post-turn feedback: `stimulus` (put `food_intake`, `exertion`, `physical_pain`, `emotional_distress`, `physical_pleasure`, `social_comfort`, `playful_stimulation`, `visceral_comfort`, `sexual_pleasure`, `tactile_contact` (int `0..100`), `thermal_contact` (signed int `-100..100`), `musculoskeletal_soreness`, `ocular_fatigue`, `headache`, `somatic_map` (dict), `emotions` (dict) here — **never at top level**), `appraisal` (`interest`, `attraction`, `disgust`, `unease`, `uncertainty`, `anticipation`, `loss`, `frustration`, `delight`, `relief`), `benefit` / `cost`, `relationship_change`. |
-| `activity` | `object` | Duration lifecycle: `{"op": "start"\|"complete"\|"extend"\|"interrupt"\|"resume", "id": "...", "kind": "...", "state": "awake"\|"resting"\|"sleeping", "duration_seconds": 1800, "data": {...}}`. |
-| `need_deferral` | `object` or `list` | Required on `idle` turns if any `pressing_needs` item is not addressed: `{"need": "hunger"\|"fatigue"\|"sleep_debt", "reason": "Finishing the wiring first."}`. |
+| `activity` | Currently underway or due timed activity (`id`, `kind`, `your_body_during_it`, `where_it_stands`, `started_at`, `due_at`, `duration_seconds`, `data`). The ID and kind stay, because completing or extending it means naming them. |
+| `need_deferral` | `object` or `list` | Required in her own time if any `pressing_needs` item is not addressed: `{"need": "hunger"\|"fatigue"\|"sleep_debt", "reason": "Finishing the wiring first."}`. |
 | `remember` | `object` or `list` | Promote durable memory: `{"summary": "...", "cues": ["keyword"], "kind": "detailed"\|"footnote"\|"dream", "reason": "..."}`. |
 | `plans` | `list[object]` | Future scheduled events: `[{"id": "plan-1", "at": "ISO-8601", "context": "...", "topic": "..."}]`. |
 | `goal_events` / `motivation_events` | `list[object]` | Record goal/motivation status changes grounded in experience. |
@@ -358,9 +377,9 @@ If a decision violates any hard check, `resolve` raises `ValueError` (CLI exits 
 | `constrained_speech_overflow` | In the constrained band, spoken words above the constrained cap (looser than the reactive cap, default ceiling 180) or more than two optional marked lines | Shorten the reply. Concession is still blocked. Secondary goals stay available at lower weight. |
 | Incomplete `experience.stimulus` | Stimulus object omitted while body channels are active, or a channel value is present but unusable (`null`, a string, an out-of-range number) | Non-fatal. `resolve` holds the prior level (no change) and returns `body_feedback_warnings`. A well-typed partial stimulus is an intentional observation and still uses the normal half-life for channels it omits. |
 | `emotion_contradiction` | Asserting joy when sadness/fear/alarm dominates at ≥ 70 (or reverse) | Match what the character actually feels or stay quiet. |
-| `voice_forbidden_opener` / `voice_forbidden_phrase` / `voice_contractions` | Violating card's `forbidden_openers`, `forbidden_phrases`, or `contractions: never` | Rewrite without the banned opener/phrase/contraction. |
+| `voice_forbidden_opener` / `voice_forbidden_phrase` / `voice_contractions` | Violating the card's `forbidden_openers`, `forbidden_phrases`, or its contractions rule | Rewrite without the banned opener/phrase/contraction. |
 | `copied_card_field` | Copying 8+ consecutive words verbatim from the character card | Express the beat in the character's own words. |
-| Unmet `pressing_needs` (idle) | Idle turn ignores a pressing need without `need_deferral` | Address the need or add `need_deferral` with a plain reason. |
+| Unmet `pressing_needs` | Her own time ignores a pressing need without `need_deferral` | Address the need or add `need_deferral` with a plain reason. |
 
 ---
 
@@ -370,20 +389,20 @@ Small Language Models struggle most with (1) large JSON context dilution, (2) ec
 
 ### 5.1 Split & Prioritize the Context
 1. Always request **`split_cache=True`** (`--split-cache`). Put `static_prefix` into the system prompt so it stays cached across turns.
-2. Read `dynamic_turn.packet_tiers` before the flat fields. **`must_respect` is obligatory even under context pressure.** If the window is small (≤ 4K–8K tokens), drop in `drop_order`:
-   1. Drop `advisory` first (full `emotions`, `body.somatic_telemetry`, guidance prose, weakly matched `recalled_memories`).
-   2. Drop `situational` only when the window still does not fit. Keep it whenever you can, including the flat fields it names: leading pull and psychology, mask, one or two cues, the one relevant memory or `decision_residue`, and the current interlocutor.
+2. Read `dynamic_turn.packet_tiers` before the flat fields. **`must_respect` is obligatory even under context pressure.** If the window is small (≤ 4K–8K tokens), follow `how_to_trim_if_room_runs_short`:
+   1. Leave out the `optional` fields first (full `emotions`, `body.body_readings`, guidance prose, weakly matched `recalled_memories`).
+   2. Trim `this_turn` only when the window still does not fit. Keep it whenever you can, including the flat fields it names: leading pull and psychology, mask, one or two cues, the one relevant memory or `decision_residue`, and the current interlocutor.
    3. Never drop `must_respect`, `static_prefix` identity/voice, or `event.id`.
-3. `voice_guidance.active_mode` may be `constrained`. That is not the reactive bypass: keep choosing, do not concede, and stay inside the word cap in `situational.constraints`.
+3. `body.how_your_thinking_sits` may say pressure has narrowed thinking. Her body hasn't taken the lead: keep choosing, do not concede, and stay inside the word cap in `this_turn.limits_pressure_sets`.
 
 ### 5.2 Number-to-Plain-Speech Cheat Sheet (Give This to Your SLM)
 - **0 / omitted** → nothing unusual; do not mention it.
 - **1–19 (faint)** → quiet background; leave unspoken unless relevant.
 - **20–39 (present)** → subtle tint on posture, tone, or patience.
-- **40–69 (strong)** → noticeable physical load or feeling; shapes pacing and choices. If this is stress or arousal, the turn is constrained deliberation: concession stays blocked, speech shortens, secondary goals weigh less, and the packet regime reads `constrained_deliberative`. The character is still choosing.
-- **70–100 (acute)** → dominates attention. If `cognitive_regime == "reactive"`, keep speech short, blunt, and non-conceding. The bypass itself is `stress >= 70`, `arousal >= 75`, or an autonomic surge.
+- **40–69 (strong)** → noticeable physical load or feeling; shapes pacing and choices. If this is stress or arousal, pressure has narrowed thinking: a calm concession stops being available, speech shortens, and secondary goals weigh less. The character is still choosing.
+- **70–100 (acute)** → dominates attention. When `body.how_your_thinking_sits` says her body has taken the lead, keep speech short, blunt, and non-conceding. That happens at `stress >= 70`, `arousal >= 75`, or an autonomic surge.
 - **`body_temperature`** → `50` is neutral; `<= 30` feels cold/shivering; `>= 70` feels hot/flushed.
-- **`register_shift`** → `50` is normal voice; `< 42` is flat/low; `>= 58` is tight/clipped.
+- **`body.body_readings.how_far_your_voice_has_moved`** → `50` is normal voice; `< 42` is flat/low; `>= 58` is tight/clipped.
 - **`headache` / `ocular_fatigue` / `musculoskeletal_soreness`** → physical ache/strain, **not** sadness or anger.
 - **`social_comfort` / `playful_stimulation` / `visceral_comfort`** → warm non-sexual ease, **not** sexual arousal.
 
@@ -398,15 +417,16 @@ Rules:
    "body_check": {"ate": false, "slept": false, "sensation": "none"}.
 2. Only set body_check.sensation to "felt" if you also include a body field inside
    experience.stimulus. Never place body fields at the top level.
-3. Read dynamic_turn.voice_guidance first. Obey active_mode, target_shift, register_rule,
-   somatic_speech_cue, and any voice_drift correction.
+3. Read dynamic_turn.voice_guidance first. It says how your voice sits right now, how it
+   changes for this person, what your body does to it, and any habits to watch.
 4. Put visible action, emotion, and any bodily tell on separate marked opening lines in "reply". Use only the lines the scene calls for. Put spoken words on their own line afterward.
 5. Translate numbers in body/emotions into lived plain speech. NEVER print JSON field names,
    clinical/therapy terms, systems/corporate jargon, bullet lists, or [bracketed tells].
-6. If voice_guidance.active_mode is "reactive", keep reply brief and never calmly concede.
-   If it is "constrained", still never calmly concede, and stay under the constrained word cap.
-7. Obey packet_tiers.must_respect even if you drop advisory fields to fit the window.
-8. On idle turns with pressing_needs, either address the need or include need_deferral.
+6. If body.how_your_thinking_sits says your body has taken the lead, keep the reply brief
+   and never calmly concede. If pressure has only narrowed thinking, still never calmly
+   concede, and stay under the word cap in packet_tiers.this_turn.limits_pressure_sets.
+7. Obey packet_tiers.must_respect even if you leave out optional fields to fit the window.
+8. In your own time, when pressing_needs is present, either address the need or include need_deferral.
 ```
 
 ### 5.4 Host Retry Loop Pattern (LLM & SLM)

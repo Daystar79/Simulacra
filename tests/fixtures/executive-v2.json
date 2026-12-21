@@ -1,0 +1,14 @@
+[
+  {"name":"private thought", "raw":"[Think]private[/Think]{\"says\":\"Hello\",\"feels\":\"hopeful\"}", "choice":{"presentation":{"says":"Hello"},"feels":"hopeful"}},
+  {"name":"missing separator", "raw":"{\"does\":\"Looks away.\" \"says\":\"Wait, please.\",}", "choice":{"presentation":{"does":"Looks away.","says":"Wait, please."}}},
+  {"name":"wrapped reply", "raw":"{\"decision\":{\"reply\":\"No.\"}}", "choice":{"presentation":{"says":"No."}}},
+  {"name":"deliberate silence", "raw":"{\"silence\":true}", "choice":{"silence":true}},
+  {"name":"empty", "raw":"{}", "reject":true},
+  {"name":"silent speech", "raw":"{\"silence\":true,\"says\":\"Yes\"}", "reject":true},
+  {"name":"conflicting aliases", "raw":"{\"reply\":\"No\",\"says\":\"Yes\"}", "reject":true},
+  {"name":"two packets", "raw":"{\"says\":\"No\"}{\"says\":\"Yes\"}", "reject":true},
+  {"name":"duplicate field", "raw":"{\"presentation\":{\"says\":\"No\",\"says\":\"Yes\"}}", "reject":true},
+  {"name":"partial", "raw":"{\"says\":\"No\"", "reject":true},
+  {"name":"forged id", "raw":"{\"id\":\"other\",\"says\":\"No\"}", "reject":true},
+  {"name":"unclosed", "raw":"[think]{\"says\":\"Hello\"}", "reject":true}
+]

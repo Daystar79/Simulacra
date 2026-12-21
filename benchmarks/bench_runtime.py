@@ -94,8 +94,9 @@ class StatementCounter:
             self.counts["write"] += 1
 
 
-def run_resident(db: Path, count: int, base: datetime):
+def run_resident(db: Path, count: int, base: datetime, *, executive_mode=False):
     times = []
+    requests, responses = [], []
     tracemalloc.start()
     try:
         for index in range(count):
@@ -104,19 +105,31 @@ def run_resident(db: Path, count: int, base: datetime):
                      "at": (base + timedelta(minutes=index * 5)).isoformat()}
 
             def decide(request, experience=experience):
-                return {"id": request["event"]["id"], "action": "responds quietly",
-                        "outcome": "the exchange continues",
-                        "reply": "That's a way to see it.",
-                        "body_check": {"ate": bool(experience.get("food_intake")),
-                                       "slept": False, "sensation": "none"},
-                        **({"experience": {"stimulus": experience}} if experience else {})}
+                answer = {
+                    "action": "responds quietly",
+                    "outcome": "the exchange continues",
+                    "reply": "That's a way to see it.",
+                    "body_check": {"ate": bool(experience.get("food_intake")),
+                                   "slept": False, "sensation": "none"},
+                    **({"experience": {"stimulus": experience}} if experience else {}),
+                }
+                if executive_mode:
+                    answer["says"] = answer.pop("reply")
+                else:
+                    answer["id"] = request["event"]["id"]
+                requests.append(golem_loop.executive.size(request))
+                responses.append(golem_loop.executive.size(answer))
+                return answer
 
-            _, elapsed = timed(golem_loop.wake_character, db, decide, event=event)
+            result, elapsed = timed(golem_loop.wake_character, db, decide, event=event,
+                                    executive_mode=executive_mode)
+            if not result["events"] or not result["events"][0].get("resolved"):
+                raise RuntimeError("Benchmark event did not resolve")
             times.append(elapsed * 1000)
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
-    return times, peak
+    return times, peak, requests, responses
 
 
 def main() -> int:
@@ -149,6 +162,8 @@ def main() -> int:
         # 2. CLI-style exchanges, cold process per pair not possible in-process;
         #    each prepare re-reads runtime state from the database the way the CLI does.
         prep_times, res_times, request_bytes, compact_bytes = [], [], [], []
+        perception_bytes, legacy_bytes, reply_bytes, choice_bytes = [], [], [], []
+        field_sizes = {}
         for index in range(options.events):
             at = base + timedelta(minutes=5 * index)
             event = {"id": f"cli-{index}", "kind": "incoming",
@@ -174,6 +189,15 @@ def main() -> int:
             decision = {"id": event["id"], "action": "answers briefly", "outcome": "moves on",
                         "reply": "I slept fine. Coffee sounds good.",
                         "body_check": {"ate": False, "slept": False, "sensation": "none"}}
+            size = golem_loop.executive.size
+            context = golem_loop.decision_context(request)
+            for name, value in context.items():
+                field_sizes.setdefault(name, []).append(size(value))
+            legacy_bytes.append(size(context))
+            perception_bytes.append(size(golem_loop.executive.perception(request)))
+            reply_bytes.append(size(decision))
+            choice_bytes.append(size({"says": decision["reply"], "action": decision["action"],
+                                      "outcome": decision["outcome"], "body_check": decision["body_check"]}))
             with golem_loop.transaction(db) as connection:
                 config = golem_loop.runtime_config(connection)
                 _, rtime = timed(golem_loop.resolve, connection, decision, config["history"], at)
@@ -185,6 +209,14 @@ def main() -> int:
         # optional whitespace, so measure the bytes an LLM actually receives.
         results["measured"]["compact_request_bytes_median"] = statistics.median(compact_bytes)
 
+        results["measured"].update({
+            "legacy_utf8_bytes_median": statistics.median(legacy_bytes),
+            "executive_utf8_bytes_median": statistics.median(perception_bytes),
+            "legacy_reply_bytes_median": statistics.median(reply_bytes),
+            "executive_reply_bytes_median": statistics.median(choice_bytes),
+            "field_bytes_when_present_median": {k: statistics.median(v) for k, v in field_sizes.items()},
+        })
+
         # 3. Resident in-process wakes with statement counting.
         card2, log2 = make_character(work, "resident_character")
         db2 = work / "resident.sqlite3"
@@ -192,9 +224,12 @@ def main() -> int:
                                         idle_seconds=3600, history_at=base.isoformat())
         counter = StatementCounter().attach()
         try:
-            times, peak = run_resident(db2, options.events, base)
+            times, peak, requests, responses = run_resident(db2, options.events, base)
         finally:
             counter.detach()
+        results["measured"]["resident_callbacks"] = len(requests)
+        results["measured"]["resident_total_request_bytes"] = sum(requests)
+        results["measured"]["resident_total_reply_bytes"] = sum(responses)
         stmts = counter.counts
         results["measured"]["resident_wake_ms_median"] = round(statistics.median(times), 3)
         results["measured"]["resident_wake_ms_first"] = round(times[0], 3)
@@ -203,6 +238,23 @@ def main() -> int:
         results["measured"]["sqlite_per_wake"] = {
             key: round(val / options.events, 1) for key, val in stmts.items() if key != "pragmas"
         }
+
+        # Replay identical host decisions on a separate v2 database.
+        db3 = work / "executive.sqlite3"
+        golem_loop.initialize_character(db3, card2, log=log2,
+                                        idle_seconds=3600, history_at=base.isoformat())
+        counter = StatementCounter().attach()
+        try:
+            times_v2, peak_v2, req_v2, out_v2 = run_resident(db3, options.events, base, executive_mode=True)
+        finally:
+            counter.detach()
+        results["measured"].update({
+            "executive_callbacks": len(req_v2),
+            "executive_total_request_bytes": sum(req_v2),
+            "executive_total_reply_bytes": sum(out_v2),
+            "executive_wake_ms_median": round(statistics.median(times_v2), 3),
+            "executive_tracemalloc_peak_kb": round(peak_v2 / 1024, 1),
+        })
 
         # 4. Disk state after the run.
         results["measured"]["db_bytes_cli"] = db.stat().st_size

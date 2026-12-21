@@ -15,6 +15,49 @@ from scripts import golem  # Makes the scripts directory available to the CLI mo
 from scripts import golem_loop, golem_time
 
 
+class TestDecisionPacket(unittest.TestCase):
+    def test_restructure_private_blocks(self):
+        raw = ('[Think]{"action":"wrong"}[/Think]{"id":"e",<think>note</think>'
+               '"reply":"Hi[THINK]private[/THINK]!"}[think]late[/think]')
+        expected = {"id": "e", "reply": "Hi!"}
+        self.assertEqual(golem_loop.parse_decision_packet(raw), expected)
+        with patch("sys.stdin") as stdin:
+            stdin.read.return_value = raw
+            self.assertEqual(golem_loop.read_decision(Path("-")), expected)
+            with self.assertRaises(ValueError):
+                golem_loop.read_object(Path("-"))
+
+    def test_decoded_host_packet(self):
+        packet = {"presentation": {"says": "Hello[Think]hidden[/Think]"}}
+        result = golem_loop.parse_decision_packet(packet)
+        self.assertEqual(result, {"presentation": {"says": "Hello"}})
+
+    def test_wake_saves_only_the_public_decision(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            card, db = root / "card.yaml", root / "body.sqlite3"
+            card.write_text("name: Mira\n", encoding="utf-8")
+            at = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+            golem_loop.initialize_character(db, card, history_at=at)
+
+            def decide(request):
+                return ('{"id":"greet",[Think]private[/Think]"reply":"Hi!",'
+                        '"body_check":{"ate":false,"slept":false,"sensation":"none"}}')
+
+            event = {"id": "greet", "kind": "incoming", "at": at, "stimulus": {"text": "Hello"}}
+            result = golem_loop.wake_character(db, decide, event=event, max_events=1)
+            self.assertEqual(result["events"][0]["reply"], "Hi!")
+            with sqlite3.connect(db) as conn:
+                saved, = conn.execute("SELECT decision FROM events WHERE id='greet'").fetchone()
+                self.assertNotIn("private", saved)
+
+    def test_ambiguous_boundaries(self):
+        for part in ("[Think]", "[/think]", "[think]x</think>",
+                     "[think][think]x[/think][/think]", "1[Think]x[/Think]2"):
+            with self.subTest(part=part), self.assertRaises(ValueError):
+                golem_loop.parse_decision_packet('{"id":"e","value":' + part + '}')
+
+
 class TestSubjectiveTime(unittest.TestCase):
     def test_human_duration_readings(self):
         self.assertEqual(golem_time.human_duration(0), "moments")

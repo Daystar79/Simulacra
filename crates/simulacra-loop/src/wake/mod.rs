@@ -486,15 +486,35 @@ impl Default for WakeOptions<'_> {
 /// host prompt needs, without the full tick internals that remain stored in
 /// SQLite. Pass `split_cache` for a KV-cache-ready split.
 pub fn wake_character(db: &Path, decide: &mut dyn FnMut(&Json) -> Result<Json>, options: &mut WakeOptions) -> Result<Json> {
+    let mut adapter = |payload: &Json, _feedback: Option<&str>| decide(payload);
+    wake_character_with_feedback(db, &mut adapter, options, 0)
+}
+
+/// Like [`wake_character`], but wraps `resolve()` in a retry loop: on
+/// `LoopError::Invalid`, calls `decide_with_feedback(payload, Some(error))` up
+/// to `max_resolve_retries` times so resolve-time rejections teach the model
+/// instead of killing the job.
+pub fn wake_character_with_feedback(
+    db: &Path,
+    decide_with_feedback: &mut dyn FnMut(&Json, Option<&str>) -> Result<Json>,
+    options: &mut WakeOptions,
+    max_resolve_retries: usize,
+) -> Result<Json> {
     let db = db.canonicalize().map_err(|_| LoopError::invalid("Initialize the character database first"))?;
     if options.max_events < 1 {
         return Err(LoopError::invalid("wake_character requires a decision callback and a positive event limit"));
     }
     let conn = db::runtime_connection(&db)?;
-    wake_with_connection(&conn, &db, decide, options)
+    wake_with_connection(&conn, &db, decide_with_feedback, options, max_resolve_retries)
 }
 
-fn wake_with_connection(conn: &Connection, db: &Path, decide: &mut dyn FnMut(&Json) -> Result<Json>, options: &mut WakeOptions) -> Result<Json> {
+fn wake_with_connection(
+    conn: &Connection,
+    db: &Path,
+    decide_with_feedback: &mut dyn FnMut(&Json, Option<&str>) -> Result<Json>,
+    options: &mut WakeOptions,
+    max_resolve_retries: usize,
+) -> Result<Json> {
     let mut owner: Option<String> = None;
     staged_transaction(conn, |conn| {
         ensure_activity_schema(conn)?;
@@ -614,30 +634,48 @@ fn wake_with_connection(conn: &Connection, db: &Path, decide: &mut dyn FnMut(&Js
         let event_id = get_str(&request["event"], "id").unwrap_or("").to_string();
         evaluated |= get_str(&request["event"], "trigger") == Some("behavior_timer");
         let payload = if options.split_cache { prompt_cache_split_latched(conn, &request)? } else { decision_context(&request) };
-        let started = std::time::Instant::now();
-        let decision = decide(&payload)?;
-        let elapsed_ms = started.elapsed().as_millis() as i64;
-        if !decision.is_object() || get_str(&decision, "id") != Some(event_id.as_str()) {
-            return Err(LoopError::invalid("Host must return a decision matching the pending event ID"));
-        }
-        let mut result: Option<Json> = None;
-        staged_transaction(conn, |conn| {
-            let config = runtime_config(conn, None)?;
-            if let Some(lifecycle) = get_str(&config, "lifecycle") {
-                return Err(LoopError::invalid(format!("Character lifecycle: {lifecycle}")));
+        let mut resolve_error: Option<String> = None;
+        let mut attempt = 0usize;
+        let (decision, mut result) = loop {
+            let started = std::time::Instant::now();
+            let decision = decide_with_feedback(&payload, resolve_error.as_deref())?;
+            let elapsed_ms = started.elapsed().as_millis() as i64;
+            if !decision.is_object() || get_str(&decision, "id") != Some(event_id.as_str()) {
+                let err = LoopError::invalid("Host must return a decision matching the pending event ID");
+                if attempt < max_resolve_retries {
+                    resolve_error = Some(err.to_string());
+                    attempt += 1;
+                    continue;
+                }
+                return Err(err);
             }
-            verify_host_context(&config, options.context_file.as_ref())?;
-            let res = resolve(conn, &decision, &config["history"], Utc::now())?;
-            if get_str(&request["event"], "trigger") == Some("behavior_timer") {
-                conn.execute(
-                    "UPDATE events SET request=json_set(request, '$.behavior_model_ms', ?) WHERE id=?",
-                    params![elapsed_ms as f64, &event_id],
-                )?;
+            let mut res_out: Option<Json> = None;
+            let tx_res = staged_transaction(conn, |conn| {
+                let config = runtime_config(conn, None)?;
+                if let Some(lifecycle) = get_str(&config, "lifecycle") {
+                    return Err(LoopError::invalid(format!("Character lifecycle: {lifecycle}")));
+                }
+                verify_host_context(&config, options.context_file.as_ref())?;
+                let res = resolve(conn, &decision, &config["history"], Utc::now())?;
+                if get_str(&request["event"], "trigger") == Some("behavior_timer") {
+                    conn.execute(
+                        "UPDATE events SET request=json_set(request, '$.behavior_model_ms', ?) WHERE id=?",
+                        params![elapsed_ms as f64, &event_id],
+                    )?;
+                }
+                res_out = Some(res);
+                Ok(())
+            });
+            match tx_res {
+                Ok(()) => break (decision, res_out.unwrap()),
+                Err(err @ LoopError::Invalid(_)) if attempt < max_resolve_retries => {
+                    resolve_error = Some(err.to_string());
+                    attempt += 1;
+                    continue;
+                }
+                Err(err) => return Err(err),
             }
-            result = Some(res);
-            Ok(())
-        })?;
-        let mut result = result.unwrap();
+        };
         if result.get("remembered").and_then(|r| r.as_array()).map(|a| !a.is_empty()).unwrap_or(false) {
             db::flush_memory_log(conn)?;
         }

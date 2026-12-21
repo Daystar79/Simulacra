@@ -54,8 +54,11 @@ fn wake(db: &Path, workdir: &Path, event: Option<serde_json::Value>, decide: &mu
 #[test]
 fn python_to_rust_to_python_crossing() {
     let Some(repo) = python_repo() else {
-        eprintln!("SKIP: SIMULACRA_PYTHON_REPO not found; C6 crossing test skipped");
-        return;
+        if std::env::var("SIMULACRA_ALLOW_C6_SKIP").ok().as_deref() == Some("1") {
+            eprintln!("WARN (allowed): SIMULACRA_PYTHON_REPO not found; C6 crossing test skipped");
+            return;
+        }
+        panic!("SIMULACRA_PYTHON_REPO not found; C6 crossing test refuses to skip silently (set SIMULACRA_ALLOW_C6_SKIP=1 to override)");
     };
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/c6_fixture.py");
     let workdir = tmpdir("cross");
@@ -80,9 +83,15 @@ fn python_to_rust_to_python_crossing() {
         }))
     };
 
-    // 2a. A rejection: the host callback errors, the turn stays pending.
-    let rej = wake(&db, &workdir, Some(ev("rust-reject")), &mut |_req| Err(simulacra_loop::LoopError::invalid("host rejected this turn")));
-    assert!(rej.is_err(), "a rejected decision surfaces as an error");
+    // 2a. A real rejection through resolve(): invalid decision (missing body_check
+    // when required / invalid appraisal) is rejected and the turn stays pending.
+    let rej = wake(&db, &workdir, Some(ev("rust-reject")), &mut |req| {
+        Ok(json!({
+            "id": req["event"]["id"], "character_id": cid, "reply": "Should be rejected.",
+            "body_check": {"ate": false, "slept": false, "sensation": "felt"},
+        }))
+    });
+    assert!(rej.is_err(), "a rejected decision through resolve() must surface as an error");
     {
         let conn = Connection::open(&db).unwrap();
         let status: String = conn.query_row("SELECT status FROM events WHERE id='rust-reject'", [], |r| r.get(0)).unwrap();
@@ -120,6 +129,12 @@ fn python_to_rust_to_python_crossing() {
         contact["events"].as_array().map(|e| e.iter().any(|t| t.get("behavior_status").is_some())).unwrap_or(false),
         "autonomous contact turn ran: {contact}"
     );
+    // Verify the contact delivery row contains our exact message text once (catches double-dispatch / dropped text)
+    {
+        let conn = Connection::open(&db).unwrap();
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM behavior_delivery WHERE message = 'Ping from Rust.'", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 1, "expected exactly 1 behavior_delivery row with 'Ping from Rust.', got {count}");
+    }
 
     // 3. Python takes the profile back and verifies everything survived.
     let out = run_python(&repo, &script, "verify", &workdir);

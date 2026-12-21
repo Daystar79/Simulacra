@@ -23,12 +23,16 @@ pub const SYSTEM_PROMPT_COMPACT: &str = concat!(
     "pressing_needs, scene_time, decision_residue, reading, reading_shelf, behavior_context, and recent context. ",
     "In constrained deliberation (constrained_deliberative / voice_guidance.active_mode == 'constrained'), keep choosing without calm concession, stay under the constrained word cap, and use at most 2 marked opening lines. ",
     "Never invent physiological numbers or leak engine/hormone jargon. Output a single valid Simulacra resolve() JSON object ",
-    "containing: ",
-    "required \"id\" matching event.id; required \"body_check\" ({\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\"}); ",
+    "(the host fills \"id\" and \"character_id\") containing: ",
+    "required \"body_check\" ({\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\"}); ",
     "\"presentation\" (object with optional one-line \"does\" action, \"emotion\" visible feeling, \"tell\" bodily tell, and \"says\" in-character dialogue that may span paragraphs; the runtime renders the format — never emit marked lines yourself; required for incoming events unless the turn is silent beats only; \"says\" is forbidden on behavior_timer turns); ",
-    "and optional \"appraisal\" (0..100 for interest/attraction/disgust/unease/uncertainty), ",
-    "\"outcome\", \"experience\", \"activity\", \"behavior\", \"need_deferral\", \"goal_events\", \"motivation_events\", \"plans\", ",
-    "\"learning\", \"remember\", \"dialect\", \"dream\", \"notebook\"."
+    "and optional \"appraisal\" (0..100 for interest|attraction|disgust|unease|uncertainty), ",
+    "\"outcome\", \"experience\", \"activity\" (op: start|complete|extend|interrupt|resume), ",
+    "\"behavior\" (choice: select|continue|interrupt|refuse|defer|withdraw|propose|inactive), ",
+    "\"need_deferral\" (need: sleep_debt|hunger|fatigue, non-empty reason), ",
+    "\"goal_events\" (choice: pursued|passed|prevented; status: active|blocked|abandoned|dormant|completed), ",
+    "\"motivation_events\" (status: active|dormant|abandoned), \"plans\", ",
+    "\"learning\", \"remember\" (kind: detailed|footnote|dream), \"dialect\", \"dream\", \"notebook\"."
 );
 
 pub const SYSTEM_PROMPT_FULL: &str = concat!(
@@ -38,12 +42,16 @@ pub const SYSTEM_PROMPT_FULL: &str = concat!(
     "Use body, emotions, tick.psychosomatic_snapshot, maintenance_needs, pressing_needs, body_echo, decision_residue, reading, reading_shelf, and behavior_context as ground truth—never invent bodily numbers. ",
     "Keep host_notes and recalled_memories private unless this character has reason to disclose them. ",
     "Obey voice_guidance (including constrained deliberation caps and non-concession), behavior_guidance, goal_guidance, and reply_guidance. Output a single valid Simulacra resolve() JSON object ",
-    "containing: ",
-    "required \"id\" matching event.id; required \"body_check\" ({\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\"}); ",
+    "(the host fills \"id\" and \"character_id\") containing: ",
+    "required \"body_check\" ({\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\"}); ",
     "\"presentation\" (object with optional one-line \"does\" action, \"emotion\" visible feeling, \"tell\" bodily tell, and \"says\" in-character dialogue that may span paragraphs; the runtime renders the format — never emit marked lines yourself; required for incoming events unless the turn is silent beats only; \"says\" is forbidden on behavior_timer turns); ",
-    "and optional \"appraisal\" (0..100 for interest/attraction/disgust/unease/uncertainty), ",
-    "\"outcome\", \"experience\", \"activity\", \"behavior\", \"need_deferral\", \"goal_events\", \"motivation_events\", \"plans\", ",
-    "\"learning\", \"remember\", \"dialect\", \"dream\", \"notebook\"."
+    "and optional \"appraisal\" (0..100 for interest|attraction|disgust|unease|uncertainty), ",
+    "\"outcome\", \"experience\", \"activity\" (op: start|complete|extend|interrupt|resume), ",
+    "\"behavior\" (choice: select|continue|interrupt|refuse|defer|withdraw|propose|inactive), ",
+    "\"need_deferral\" (need: sleep_debt|hunger|fatigue, non-empty reason), ",
+    "\"goal_events\" (choice: pursued|passed|prevented; status: active|blocked|abandoned|dormant|completed), ",
+    "\"motivation_events\" (status: active|dormant|abandoned), \"plans\", ",
+    "\"learning\", \"remember\" (kind: detailed|footnote|dream), \"dialect\", \"dream\", \"notebook\"."
 );
 
 pub const STATIC_GUIDANCE_KEYS: &[&str] = &[
@@ -196,6 +204,22 @@ pub fn lived_body_cues(body: &Value) -> Vec<String> {
             cues.push("A chill runs through her.".to_string());
         }
     }
+    let extra_bands: [(&str, f64, f64, &str, &str); 6] = [
+        ("stress", 30.0, 60.0, "Tension sits in the jaw and shoulders; her nerves are pulled taut.", "Stress runs hot and tight through her chest and breath; poise costs effort."),
+        ("arousal", 30.0, 60.0, "Her pulse sits higher than usual; attention sharpens.", "Arousal surges through her; her pulse pounds and thoughts narrow."),
+        ("exertion", 30.0, 60.0, "Recent effort lingers in her breath and muscles.", "Exertion sits heavy in her chest; her muscles burn and shake."),
+        ("headache", 25.0, 60.0, "A dull pressure presses behind her eyes and temples.", "Her head throbs sharply; light and noise dig in."),
+        ("musculoskeletal_soreness", 25.0, 60.0, "A low soreness lingers in her joints and muscles.", "Every joint and muscle aches deeply when she moves."),
+        ("emotional_distress", 30.0, 60.0, "A raw weight sits behind her ribs.", "Distress overwhelms her throat and chest; holding steady is hard."),
+    ];
+    for (key, mild_at, severe_at, mild, severe) in extra_bands {
+        let v = num(key);
+        if v >= severe_at {
+            cues.push(severe.to_string());
+        } else if v >= mild_at {
+            cues.push(mild.to_string());
+        }
+    }
     cues
 }
 
@@ -222,16 +246,14 @@ fn translate_body(obj: &mut Map<String, Value>) {
     }
 }
 
-/// B7: compact a model-facing packet. Standing guidance goes to the cached
-/// core; moment-triggered guidance (tuck-in, continuity, stance) survives;
-/// tier-summarized flat fields are deduplicated; clinical telemetry becomes
-/// lived cues. The loop's stored request is untouched — this shapes only the
-/// host boundary.
+/// B7/Step 4: compact a model-facing packet without thinning the character's
+/// life. Standing `behavior_guidance` boilerplate is stripped; `goal_guidance`,
+/// full `recalled_memories`, `pressing_needs`, `relational_vectors`, and
+/// `current_cues` survive alongside `packet_tiers`; clinical telemetry becomes
+/// lived cues so no body channel is silently deleted.
 pub fn compact_request(req: &Value) -> Value {
     let mut out = req.clone();
     if let Some(obj) = out.as_object_mut() {
-        // standing goal guidance is derivable from the cached core
-        obj.remove("goal_guidance");
         // moment-triggered reply_guidance (stance, continuity, tuck-in) stays
         if let Some(rg) = obj.get_mut("reply_guidance").and_then(Value::as_object_mut) {
             if rg.is_empty() {
@@ -244,12 +266,6 @@ pub fn compact_request(req: &Value) -> Value {
             }
             if bg.is_empty() {
                 obj.remove("behavior_guidance");
-            }
-        }
-        // dedup: when packet_tiers summarize these flat fields, drop the flat copies
-        if obj.get("packet_tiers").is_some() {
-            for dup in ["recalled_memories", "relational_vectors", "pressing_needs", "current_cues"] {
-                obj.remove(dup);
             }
         }
         // clinical telemetry -> lived cues, at every body-ish level
@@ -894,6 +910,20 @@ fn parse_decision_inner(
         }
     }
 
+    // Convert legacy top-level `reply` to `presentation.says` in repair mode
+    // before turn-scoped unknown-key filtering can drop her speech.
+    if opts.repair && !obj_map.contains_key("presentation") {
+        if let Some(legacy_reply) = obj_map.get("reply").cloned() {
+            if legacy_reply.is_string() {
+                obj_map.remove("reply");
+                let mut pres = Map::new();
+                pres.insert("says".to_string(), legacy_reply);
+                obj_map.insert("presentation".to_string(), Value::Object(pres));
+                repairs.push("converted legacy reply to presentation.says".to_string());
+            }
+        }
+    }
+
     let mut unknown: Vec<String> = obj_map
         .keys()
         .filter(|k| !ALLOWED_DECISION_KEYS.contains(k.as_str()) && !BODY_STIMULUS_FIELDS.contains(k.as_str()))
@@ -983,6 +1013,24 @@ fn parse_decision_inner(
         match presentation.as_object_mut() {
             None => issues.push("presentation must be an object".to_string()),
             Some(map) => {
+                // Convert legacy `feels` into `emotion` (or `tell` if `emotion` is already set)
+                // before dropping unknown presentation keys.
+                if opts.repair && map.contains_key("feels") {
+                    let feels_val = map.remove("feels").unwrap();
+                    if let Value::String(s) = &feels_val {
+                        if !s.is_empty() {
+                            if map.get("emotion").map(Value::is_null).unwrap_or(true) {
+                                map.insert("emotion".to_string(), feels_val);
+                                repairs.push("converted legacy presentation.feels to presentation.emotion".to_string());
+                            } else if map.get("tell").map(Value::is_null).unwrap_or(true) {
+                                map.insert("tell".to_string(), feels_val);
+                                repairs.push("converted legacy presentation.feels to presentation.tell".to_string());
+                            } else {
+                                repairs.push("dropped legacy presentation.feels (emotion and tell present)".to_string());
+                            }
+                        }
+                    }
+                }
                 let bad: Vec<String> = map.keys().filter(|k| !PRESENTATION_FIELDS.contains(&k.as_str())).cloned().collect();
                 if !bad.is_empty() {
                     if opts.repair {
@@ -1051,23 +1099,35 @@ fn parse_decision_inner(
         }
     }
 
-    let activity = obj_map.get("activity").cloned();
-    let activity_op = activity
-        .as_ref()
+    let activity_op = obj_map
+        .get("activity")
         .and_then(|a| a.get("op"))
         .and_then(Value::as_str)
         .map(str::to_string);
-    if let Some(activity) = &activity {
+    if let Some(activity) = obj_map.get_mut("activity") {
         if !activity.is_object() {
             issues.push("activity must be an object".to_string());
-        } else if let Some(op) = activity.get("op").and_then(Value::as_str) {
-            if !VALID_ACTIVITY_OPS.contains(op) {
-                issues.push(format!("Invalid activity.op: {op:?}"));
+        } else if let Some(act_map) = activity.as_object_mut() {
+            if let Some(op) = act_map.get("op").and_then(Value::as_str) {
+                if !VALID_ACTIVITY_OPS.contains(op) {
+                    issues.push(format!("Invalid activity.op: {op:?}"));
+                } else if opts.repair && op == "start" {
+                    let missing_id = act_map
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .map(|s| s.trim().is_empty())
+                        .unwrap_or(true);
+                    if missing_id {
+                        act_map.insert("id".to_string(), Value::String(format!("act:{expected_event_id}")));
+                        repairs.push("host-filled activity.id".to_string());
+                    }
+                }
+            } else {
+                issues.push(format!("Invalid activity.op: {:?}", act_map.get("op")));
             }
-        } else {
-            issues.push(format!("Invalid activity.op: {:?}", activity.get("op")));
         }
     }
+    let activity = obj_map.get("activity").cloned();
 
     let experience = obj_map.get("experience").cloned();
     let mut stimulus: Option<Map<String, Value>> = None;
@@ -1263,10 +1323,15 @@ fn parse_decision_inner(
                                 body.get("activity")
                                     .and_then(Value::as_str)
                                     .unwrap_or("")
-                                    .to_string()
+                                    == "sleeping"
+                                    || p.pointer("/activity/state")
+                                        .and_then(Value::as_str)
+                                        == Some("sleeping")
+                                    || p.pointer("/dynamic_turn/activity/state")
+                                        .and_then(Value::as_str)
+                                        == Some("sleeping")
                             })
-                            .unwrap_or_default()
-                            == "sleeping";
+                            .unwrap_or(false);
                         if !act_sleeping && !req_sleeping {
                             issues.push(
                                 "body_check.slept is true without a sleeping activity this turn"
@@ -2492,8 +2557,8 @@ mod tests {
 
     #[test]
     fn compact_packet_dedups_telemetry_to_cues_and_keeps_moment_guidance() {
-        // B7 fixture: tiers beside the flat fields they summarize, clinical
-        // telemetry, and a moment-triggered tuck-in stance.
+        // Step 4 fixture: tiers beside full flat fields, clinical telemetry,
+        // moment-triggered tuck-in stance, and goal_guidance.
         let fixture = json!({
             "event": {"id": "evt_7", "kind": "incoming"},
             "packet_tiers": {
@@ -2501,45 +2566,55 @@ mod tests {
                 "situational": {"most_relevant": {"source": "memory", "summary": "The argument last Tuesday"}, "relational_stance": {"target": "friend", "vector": {"trust": 70}}},
                 "advisory": {"fields": ["recalled_memories"], "weak_memories": [{"summary": "The argument last Tuesday"}]}
             },
-            "recalled_memories": [{"id": "m1", "summary": "The argument last Tuesday"}],
+            "recalled_memories": [{"id": "m1", "summary": "The argument last Tuesday", "details": "she slammed the notebook shut"}],
             "pressing_needs": {"hunger": 82},
             "relational_vectors": {"friend": {"trust": 70}},
             "current_cues": ["hunger (stomach)"],
             "reply_guidance": {"stance": "You are being tucked in. Decide whether she actually falls asleep."},
-            "goal_guidance": "standing guidance text that belongs to the cached core",
-            "body": {"activity": "awake", "hunger": 82.0, "cortisol": 40.0, "hormones": {"cortisol": 40}, "somatic_telemetry": {"hrv": 30}, "ocular_fatigue": 65.0},
+            "goal_guidance": "standing guidance text that must survive compact mode",
+            "body": {
+                "activity": "awake",
+                "hunger": 82.0,
+                "cortisol": 40.0,
+                "hormones": {"cortisol": 40},
+                "somatic_telemetry": {"hrv": 30},
+                "ocular_fatigue": 65.0,
+                "stress": 70.0,
+                "arousal": 50.0,
+                "exertion": 45.0,
+                "headache": 65.0
+            },
             "tick": {"psychosomatic_snapshot": {"activity": "awake", "autonomic_state": {"stress": 70.0, "cortisol": 40.0}, "endocrine_state": {"hormones": {"cortisol": 40}}}}
         });
-        let before = serde_json::to_string(&fixture).unwrap().len();
         let out = compact_request(&fixture);
         let text = serde_json::to_string(&out).unwrap();
-        let after = text.len();
 
-        // each memory/need/stance appears exactly once (tier copy only)
-        assert!(out.get("recalled_memories").is_none(), "flat memories deduped");
-        assert!(out.get("pressing_needs").is_none(), "flat needs deduped");
-        assert!(out.get("relational_vectors").is_none(), "flat vectors deduped");
-        assert_eq!(text.matches("The argument last Tuesday").count(), 2, "focus + weak memory, not three copies: {text}");
-        assert_eq!(text.matches("\"trust\"").count(), 1, "stance appears once");
+        // Step 4: full memories, pressing needs, relational vectors, current cues,
+        // and goal_guidance ALL survive alongside packet_tiers.
+        assert!(out.get("recalled_memories").is_some(), "full recalled_memories kept in compact mode");
+        assert!(text.contains("she slammed the notebook shut"), "full memory details kept");
+        assert!(out.get("pressing_needs").is_some(), "pressing_needs kept in compact mode");
+        assert!(out.get("relational_vectors").is_some(), "relational_vectors kept in compact mode");
+        assert!(out.get("current_cues").is_some(), "current_cues kept in compact mode");
+        assert!(out.get("goal_guidance").is_some(), "goal_guidance kept in compact mode");
 
         // moment-triggered tuck-in guidance survives compact
         assert!(text.contains("being tucked in"), "tuck-in survives: {text}");
-        // standing goal guidance went to the core
-        assert!(out.get("goal_guidance").is_none());
 
         // no clinical field names or raw telemetry in model-facing text
         for term in crate::contract::TELEMETRY_BLEED_TERMS.iter() {
             assert!(!text.to_lowercase().contains(&term.to_lowercase()), "clinical term {term:?} leaked: {text}");
         }
         assert!(!text.contains("somatic_telemetry") && !text.contains("cortisol") && !text.contains("\"hrv\""));
-        // lived cues instead
-        assert!(text.contains("Hunger is acute"), "lived cue present: {text}");
+        // every body channel gets a lived cue instead of being silently deleted
+        assert!(text.contains("Hunger is acute"), "hunger cue present: {text}");
         assert!(text.contains("eyes are burning"), "ocular cue present: {text}");
+        assert!(text.contains("Stress runs hot"), "stress cue present: {text}");
+        assert!(text.contains("pulse sits higher"), "arousal cue present: {text}");
+        assert!(text.contains("Recent effort lingers"), "exertion cue present: {text}");
+        assert!(text.contains("head throbs sharply"), "headache cue present: {text}");
         // non-clinical body fields pass through
         assert_eq!(out.pointer("/body/activity"), Some(&json!("awake")));
-
-        eprintln!("B7 packet size on fixture: {before} -> {after} bytes");
-        assert!(after < before, "compact packet is smaller: {before} -> {after}");
     }
 
     #[test]
@@ -2594,5 +2669,135 @@ mod tests {
         // plain decisions may still carry a legacy reply; presentation decisions may not
         assert!(g.contains("plain-pair ::= core-pair |"));
         assert!(g.contains("reply"));
+    }
+
+    #[test]
+    fn step2_reply_only_incoming_turn_preserves_speech() {
+        use crate::contract::TurnType;
+        let raw = r#"{"id": "e1", "body_check": {"ate": false, "slept": false, "sensation": "none"}, "reply": "I kept the light on for you."}"#;
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(
+            raw,
+            "e1",
+            &ParseDecisionOptions {
+                turn: Some(TurnType::Incoming),
+                require_response: true,
+                require_body_check: true,
+                ..ParseDecisionOptions::new()
+            },
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        let d = d.expect("decision should survive repair");
+        assert_eq!(d.pointer("/presentation/says"), Some(&json!("I kept the light on for you.")));
+        assert!(d.get("reply").is_none());
+        assert!(repairs.iter().any(|r| r.contains("converted legacy reply")), "repairs: {repairs:?}");
+    }
+
+    #[test]
+    fn step2_legacy_feels_converts_to_emotion_or_tell() {
+        use crate::contract::TurnType;
+        let raw = r#"{"id": "e1", "body_check": {"ate": false, "slept": false, "sensation": "none"}, "presentation": {"does": "nods", "feels": "steady warmth"}}"#;
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(
+            raw,
+            "e1",
+            &ParseDecisionOptions { turn: Some(TurnType::Incoming), ..ParseDecisionOptions::new() },
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        let d = d.unwrap();
+        assert_eq!(d.pointer("/presentation/emotion"), Some(&json!("steady warmth")));
+        assert!(d.pointer("/presentation/feels").is_none());
+        assert!(repairs.iter().any(|r| r.contains("converted legacy presentation.feels")), "repairs: {repairs:?}");
+
+        // If emotion is already present, legacy feels moves to tell
+        let raw2 = r#"{"id": "e1", "body_check": {"ate": false, "slept": false, "sensation": "none"}, "presentation": {"emotion": "wary", "feels": "shoulders tight"}}"#;
+        let (d2, _t, issues2, repairs2) = parse_decision_with_repairs(
+            raw2,
+            "e1",
+            &ParseDecisionOptions { turn: Some(TurnType::Incoming), ..ParseDecisionOptions::new() },
+        );
+        assert!(issues2.is_empty(), "issues: {issues2:?}");
+        let d2 = d2.unwrap();
+        assert_eq!(d2.pointer("/presentation/emotion"), Some(&json!("wary")));
+        assert_eq!(d2.pointer("/presentation/tell"), Some(&json!("shoulders tight")));
+        assert!(repairs2.iter().any(|r| r.contains("presentation.tell")), "repairs: {repairs2:?}");
+    }
+
+    #[test]
+    fn step2_sleep_turn_classifies_real_packet_and_keeps_dream() {
+        use crate::contract::{turn_type_of, TurnType};
+        // Real packet shape: activity.state == "sleeping", NO tick key
+        let pkt_activity = json!({"event": {"id": "e1"}, "activity": {"state": "sleeping"}});
+        assert_eq!(turn_type_of(&pkt_activity), TurnType::Sleep);
+        let pkt_dream_opp = json!({"event": {"id": "e2"}, "dream_opportunity": {"depth": "rem"}});
+        assert_eq!(turn_type_of(&pkt_dream_opp), TurnType::Sleep);
+        let pkt_waking = json!({"event": {"id": "e3"}, "waking_dream": {"summary": "shoreline"}});
+        assert_eq!(turn_type_of(&pkt_waking), TurnType::Sleep);
+
+        let raw = r#"{"id": "e1", "body_check": {"ate": false, "slept": true, "sensation": "none"}, "dream": "salt wind and a wooden pier"}"#;
+        let (d, _t, issues, _repairs) = parse_decision_with_repairs(
+            raw,
+            "e1",
+            &ParseDecisionOptions {
+                turn: Some(turn_type_of(&pkt_activity)),
+                request_payload: Some(&pkt_activity),
+                require_body_check: true,
+                ..ParseDecisionOptions::new()
+            },
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert_eq!(d.unwrap().get("dream"), Some(&json!("salt wind and a wooden pier")));
+    }
+
+    #[test]
+    fn step2_goal_motivation_plans_dialect_survive_repair() {
+        use crate::contract::TurnType;
+        let raw = r#"{
+            "id": "e1",
+            "body_check": {"ate": false, "slept": false, "sensation": "none"},
+            "presentation": {"says": "Okay."},
+            "goal_events": {"g1": {"choice": "pursued", "evidence": "spoke up"}},
+            "motivation_events": {"m1": {"strength": 60, "evidence": "steady resolve"}},
+            "plans": [{"id": "p1", "at": "2026-12-21T10:00:00Z", "context": "call back"}],
+            "dialect": {"register": "warm"}
+        }"#;
+        let (d, _t, issues, _repairs) = parse_decision_with_repairs(
+            raw,
+            "e1",
+            &ParseDecisionOptions {
+                turn: Some(TurnType::Incoming),
+                require_response: true,
+                require_body_check: true,
+                ..ParseDecisionOptions::new()
+            },
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        let d = d.unwrap();
+        assert!(d.get("goal_events").is_some());
+        assert!(d.get("motivation_events").is_some());
+        assert!(d.get("plans").is_some());
+        assert!(d.get("dialect").is_some());
+    }
+
+    #[test]
+    fn step3_activity_id_host_filled_and_prompts_state_enums() {
+        for p in [SYSTEM_PROMPT_COMPACT, SYSTEM_PROMPT_FULL] {
+            assert!(p.contains("behavior") && p.contains("select|continue|interrupt|refuse|defer|withdraw|propose|inactive"), "prompt missing behavior.choice enums: {p}");
+            assert!(!p.contains("required \"id\""), "prompt should not demand host-filled id: {p}");
+            assert!(p.contains("sleep_debt|hunger|fatigue"), "prompt missing pressing_needs enums: {p}");
+        }
+        let raw = r#"{"body_check": {"ate": false, "slept": false, "sensation": "none"}, "activity": {"op": "start", "kind": "meal", "state": "awake", "duration_seconds": 900}}"#;
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(
+            raw,
+            "evt_42",
+            &ParseDecisionOptions {
+                turn: Some(crate::contract::TurnType::Behavior),
+                require_body_check: true,
+                ..ParseDecisionOptions::new()
+            },
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        let d = d.unwrap();
+        assert_eq!(d.get("id"), Some(&json!("evt_42")));
+        assert_eq!(d.pointer("/activity/id"), Some(&json!("act:evt_42")));
+        assert!(repairs.iter().any(|r| r.contains("host-filled activity.id")), "repairs: {repairs:?}");
     }
 }

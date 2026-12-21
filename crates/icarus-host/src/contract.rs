@@ -269,12 +269,22 @@ pub const COMMON_TURN_KEYS: &[&str] = &["id", "character_id", "body_check"];
 pub fn allowed_keys_for(turn: TurnType) -> &'static [&'static str] {
     match turn {
         TurnType::Incoming => &[
-            "presentation", "appraisal", "experience", "remember", "need_deferral", "action", "outcome",
+            "presentation", "appraisal", "experience", "remember", "need_deferral",
+            "goal_events", "motivation_events", "plans", "dialect", "action", "outcome",
         ],
-        TurnType::Behavior => &["behavior", "action", "outcome", "activity", "need_deferral"],
-        TurnType::Reading => &["action", "outcome", "activity", "learning", "notebook"],
+        TurnType::Behavior => &[
+            "behavior", "action", "outcome", "activity", "need_deferral",
+            "goal_events", "motivation_events", "plans", "dialect",
+        ],
+        TurnType::Reading => &[
+            "action", "outcome", "activity", "learning", "notebook",
+            "goal_events", "motivation_events", "plans",
+        ],
         TurnType::Sleep => &["activity", "dream", "need_deferral"],
-        TurnType::ContactResponse => &["presentation", "outcome", "appraisal", "behavior"],
+        TurnType::ContactResponse => &[
+            "presentation", "outcome", "appraisal", "behavior",
+            "goal_events", "motivation_events", "plans", "dialect",
+        ],
     }
 }
 
@@ -291,11 +301,23 @@ pub fn turn_type_of(payload: &Value) -> TurnType {
         return TurnType::Behavior;
     }
     let activity = payload
-        .pointer("/tick/next_history/activity")
+        .pointer("/activity/state")
+        .or_else(|| payload.pointer("/dynamic_turn/activity/state"))
+        .or_else(|| payload.pointer("/tick/next_history/activity"))
         .or_else(|| payload.pointer("/dynamic_turn/tick/next_history/activity"))
         .and_then(Value::as_str)
         .unwrap_or("");
-    if activity == "sleeping" || kind == "sleep" {
+    let has_dream_opportunity = payload
+        .get("dream_opportunity")
+        .or_else(|| payload.pointer("/dynamic_turn/dream_opportunity"))
+        .map(|v| !v.is_null())
+        .unwrap_or(false);
+    let has_waking_dream = payload
+        .get("waking_dream")
+        .or_else(|| payload.pointer("/dynamic_turn/waking_dream"))
+        .map(|v| !v.is_null())
+        .unwrap_or(false);
+    if activity == "sleeping" || kind == "sleep" || has_dream_opportunity || has_waking_dream {
         return TurnType::Sleep;
     }
     let reading = payload.get("reading").or_else(|| payload.pointer("/dynamic_turn/reading"));
@@ -317,10 +339,12 @@ fn gbnf_pair_fragment(key: &str) -> String {
         "activity" => "\"\\\"activity\\\"\" ws \":\" ws activity-obj".to_string(),
         "behavior" => "\"\\\"behavior\\\"\" ws \":\" ws behavior-obj".to_string(),
         "presentation" => "\"\\\"presentation\\\"\" ws \":\" ws presentation-obj".to_string(),
-        "experience" | "learning" | "goal_events" | "motivation_events" => {
-            format!("\"\\\"{key}\\\"\" ws \":\" ws object")
-        }
-        "remember" | "need_deferral" => format!("\"\\\"{key}\\\"\" ws \":\" ws ( object | array )"),
+        "experience" => "\"\\\"experience\\\"\" ws \":\" ws experience-obj".to_string(),
+        "learning" => "\"\\\"learning\\\"\" ws \":\" ws object".to_string(),
+        "goal_events" => "\"\\\"goal_events\\\"\" ws \":\" ws goal-events-obj".to_string(),
+        "motivation_events" => "\"\\\"motivation_events\\\"\" ws \":\" ws motivation-events-obj".to_string(),
+        "remember" => "\"\\\"remember\\\"\" ws \":\" ws ( remember-obj | remember-arr )".to_string(),
+        "need_deferral" => "\"\\\"need_deferral\\\"\" ws \":\" ws ( need-deferral-obj | need-deferral-arr )".to_string(),
         "plans" => "\"\\\"plans\\\"\" ws \":\" ws array".to_string(),
         "dialect" | "dream" | "notebook" => format!("\"\\\"{key}\\\"\" ws \":\" ws value"),
         other => format!("\"\\\"{other}\\\"\" ws \":\" ws value"),
@@ -344,6 +368,33 @@ behavior-choice ::= "\"select\"" | "\"continue\"" | "\"interrupt\"" | "\"refuse\
 presentation-obj  ::= "{" ws ( presentation-pair ( ws "," ws presentation-pair )* )? ws "}"
 presentation-pair ::= "\"does\"" ws ":" ws string | "\"emotion\"" ws ":" ws string | "\"tell\"" ws ":" ws string | "\"says\"" ws ":" ws string
 
+need-deferral-arr ::= "[" ws ( need-deferral-obj ( ws "," ws need-deferral-obj )* )? ws "]"
+need-deferral-obj ::= "{" ws "\"need\"" ws ":" ws pressing-need-val ws "," ws "\"reason\"" ws ":" ws string ws "}"
+pressing-need-val ::= "\"sleep_debt\"" | "\"hunger\"" | "\"fatigue\""
+
+remember-arr   ::= "[" ws ( remember-obj ( ws "," ws remember-obj )* )? ws "]"
+remember-obj   ::= "{" ws ( remember-pair ( ws "," ws remember-pair )* )? ws "}"
+remember-pair  ::= "\"id\"" ws ":" ws string | "\"kind\"" ws ":" ws remember-kind | "\"summary\"" ws ":" ws string | "\"reason\"" ws ":" ws string | "\"cues\"" ws ":" ws ( string | string-arr ) | "\"at\"" ws ":" ws string | "\"emotional_intensity\"" ws ":" ws number | "\"physical_intensity\"" ws ":" ws number | "\"remember_by_choice\"" ws ":" ws boolean
+remember-kind  ::= "\"detailed\"" | "\"footnote\"" | "\"dream\""
+
+experience-obj  ::= "{" ws ( experience-pair ( ws "," ws experience-pair )* )? ws "}"
+experience-pair ::= "\"stimulus\"" ws ":" ws object | "\"appraisal\"" ws ":" ws appraisal-obj | "\"food_intake\"" ws ":" ws number | "\"summary\"" ws ":" ws string | "\"note\"" ws ":" ws string
+
+goal-events-obj  ::= "{" ws ( goal-event-pair ( ws "," ws goal-event-pair )* )? ws "}"
+goal-event-pair  ::= string ws ":" ws goal-event-entry
+goal-event-entry ::= "{" ws ( goal-field-pair ( ws "," ws goal-field-pair )* )? ws "}"
+goal-field-pair  ::= "\"evidence\"" ws ":" ws string | "\"choice\"" ws ":" ws goal-choice | "\"status\"" ws ":" ws goal-status | "\"progress\"" ws ":" ws string | "\"motivation\"" ws ":" ws string | "\"objective\"" ws ":" ws string | "\"commitment\"" ws ":" ws string | "\"horizon\"" ws ":" ws string
+goal-choice      ::= "\"pursued\"" | "\"passed\"" | "\"prevented\""
+goal-status      ::= "\"active\"" | "\"blocked\"" | "\"abandoned\"" | "\"dormant\"" | "\"completed\""
+
+motivation-events-obj  ::= "{" ws ( motivation-event-pair ( ws "," ws motivation-event-pair )* )? ws "}"
+motivation-event-pair  ::= string ws ":" ws motivation-event-entry
+motivation-event-entry ::= "{" ws ( motivation-field-pair ( ws "," ws motivation-field-pair )* )? ws "}"
+motivation-field-pair  ::= "\"evidence\"" ws ":" ws string | "\"reason\"" ws ":" ws string | "\"strength\"" ws ":" ws number | "\"status\"" ws ":" ws motivation-status
+motivation-status      ::= "\"active\"" | "\"dormant\"" | "\"abandoned\""
+
+string-arr     ::= "[" ws ( string ( ws "," ws string )* )? ws "]"
+
 object         ::= "{" ws ( pair ( ws "," ws pair )* )? ws "}"
 pair           ::= string ws ":" ws value
 
@@ -358,14 +409,13 @@ ws             ::= [ \t\n\r]?
 "#;
 
 /// B6: renders the turn-scoped GBNF grammar. A turn's grammar can only emit
-/// that turn's fields; `id` is always present but host-filled after parse.
+/// that turn's fields; `id` is optional because the host fills it.
 pub fn render_turn_gbnf(turn: TurnType) -> String {
     let mut keys: Vec<&str> = COMMON_TURN_KEYS.to_vec();
     keys.extend(allowed_keys_for(turn));
-    // `id` leads the object; the rest are pairs.
-    let pairs: Vec<String> = keys[1..].iter().map(|k| gbnf_pair_fragment(k)).collect();
+    let pairs: Vec<String> = keys.iter().map(|k| gbnf_pair_fragment(k)).collect();
     format!(
-        "# Turn-scoped GBNF for {turn:?}.\nroot           ::= ws decision-obj ws\ndecision-obj   ::= \"{{\" ws \"\\\"id\\\"\" ws \":\" ws string ( ws \",\" ws decision-pair )* ws \"}}\"\ndecision-pair  ::= {}\n{}",
+        "# Turn-scoped GBNF for {turn:?}.\nroot           ::= ws decision-obj ws\ndecision-obj   ::= \"{{\" ws ( decision-pair ( ws \",\" ws decision-pair )* )? ws \"}}\"\ndecision-pair  ::= {}\n{}",
         pairs.join(" | "),
         GBNF_SHARED_RULES
     )
@@ -405,7 +455,15 @@ mod tests {
 
         let incoming = render_turn_gbnf(Incoming);
         assert!(incoming.contains("presentation-obj"));
-        assert!(!incoming.contains("dream"), "incoming grammar cannot emit dream");
+        let incoming_pairs = incoming.lines().find(|l| l.starts_with("decision-pair")).unwrap();
+        assert!(!incoming_pairs.contains("\\\"dream\\\""), "incoming grammar cannot emit top-level dream: {incoming_pairs}");
+        assert!(incoming_pairs.contains("goal-events-obj"), "incoming grammar allows goal_events");
+        assert!(incoming_pairs.contains("motivation-events-obj"), "incoming grammar allows motivation_events");
+        assert!(incoming_pairs.contains("need-deferral-obj"), "incoming grammar constrains need_deferral");
+        assert!(incoming_pairs.contains("remember-obj"), "incoming grammar constrains remember");
+        assert!(incoming_pairs.contains("experience-obj"), "incoming grammar constrains experience");
+        assert!(incoming.contains("pressing-need-val ::= \"\\\"sleep_debt\\\"\" | \"\\\"hunger\\\"\" | \"\\\"fatigue\\\"\""));
+        assert!(!incoming.contains("decision-obj   ::= \"{\" ws \"\\\"id\\\"\""), "id is optional in grammar");
 
         let sleep = render_turn_gbnf(Sleep);
         assert!(sleep.contains("dream"));

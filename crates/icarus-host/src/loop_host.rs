@@ -291,6 +291,16 @@ impl DecideCallback {
 
     /// Runs one decide turn against the SLM, retrying up to `config.max_retries` times.
     pub async fn decide(&self, payload: &Value) -> Result<Value, LoopHostError> {
+        self.decide_with_feedback(payload, None).await
+    }
+
+    /// Runs one decide turn against the SLM, optionally seeding the conversation
+    /// with a prior `resolve()` rejection so the model can correct it.
+    pub async fn decide_with_feedback(
+        &self,
+        payload: &Value,
+        resolve_feedback: Option<&str>,
+    ) -> Result<Value, LoopHostError> {
         let event_id = extract_event_id(payload)
             .map_err(LoopHostError::Message)?;
         let require_response = extract_event_kind(payload).as_deref() == Some("incoming");
@@ -305,6 +315,11 @@ impl DecideCallback {
             None
         };
         let mut messages = build_messages(payload, self.config.compact_request);
+        if let Some(err) = resolve_feedback {
+            messages.push(ChatMessage::user(format!(
+                "Your previous decision was rejected by the runtime: {err}. Respond with ONLY one valid JSON object fixing this issue."
+            )));
+        }
         let mut last_issues: Vec<String> = Vec::new();
         let mut turn = TurnStats { event_id: event_id.clone(), ..Default::default() };
         let turn_started = std::time::Instant::now();
@@ -552,16 +567,23 @@ impl LoopHost {
         }
         let callback = &self.callback;
         let runtime = &self.runtime;
-        let mut decider = |payload: &Value| -> simulacra_loop::Result<Value> {
+        let mut decider = |payload: &Value, feedback: Option<&str>| -> simulacra_loop::Result<Value> {
             runtime
-                .block_on(callback.decide(payload))
+                .block_on(callback.decide_with_feedback(payload, feedback))
                 .map_err(|e| simulacra_loop::LoopError::invalid(e.to_string()))
         };
         let mut options = simulacra_loop::wake::WakeOptions {
             event,
+            split_cache: self.config.split_cache,
             ..Default::default()
         };
-        let result = simulacra_loop::wake::wake_character(db, &mut decider, &mut options)?;
+        let max_resolve_retries = self.config.max_retries.max(0) as usize;
+        let result = simulacra_loop::wake::wake_character_with_feedback(
+            db,
+            &mut decider,
+            &mut options,
+            max_resolve_retries,
+        )?;
         self.record_stream_turn(db, &result);
         Ok(result)
     }
@@ -691,5 +713,38 @@ mod tests {
         let payload = json!({"event": {"id": "evt_1", "kind": "behavior_timer"}});
         let err = cb.decide(&payload).await.unwrap_err();
         assert!(matches!(err, LoopHostError::Slm(_)));
+    }
+
+    #[tokio::test]
+    async fn step3_mock_model_receives_constrained_need_deferral_grammar() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let captured = Arc::new(std::sync::Mutex::new(String::new()));
+        let captured_srv = captured.clone();
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 65536];
+            let n = sock.read(&mut buf).await.unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            *captured_srv.lock().unwrap() = req;
+            let body = r#"{"choices":[{"message":{"content":"{\"body_check\":{\"ate\":false,\"slept\":false,\"sensation\":\"none\"},\"presentation\":{\"says\":\"Hi.\"}}"},"finish_reason":"stop"}]}"#;
+            let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+            sock.write_all(resp.as_bytes()).await.unwrap();
+        });
+        let mut config = IcarusConfig::from_env();
+        config.slm_base_url = format!("http://{addr}/v1");
+        config.max_retries = 0;
+        // Grammar is on by default — do not flip it manually
+        assert!(config.use_grammar);
+        let client = build_client(&config);
+        let cb = DecideCallback::new(client, config, Some("syn_1".to_string()), None);
+        let payload = json!({"event": {"id": "evt_g", "kind": "incoming"}});
+        let decision = cb.decide(&payload).await.unwrap();
+        server.await.unwrap();
+        assert_eq!(decision.get("id"), Some(&json!("evt_g")));
+        let req_body = captured.lock().unwrap();
+        assert!(req_body.contains("pressing-need-val"), "need_deferral must be constrained in sent grammar");
+        assert!(req_body.contains("sleep_debt"), "pressing need enum must be in sent grammar");
     }
 }

@@ -34,6 +34,8 @@ fn dormant_profile_reads_are_byte_identical_and_gate_silent() {
         };
         cfg.as_object_mut().unwrap().remove("behavior_settings");
         cfg.as_object_mut().unwrap().remove("behavior_due_at");
+        // Explicitly set idle_at in the past to verify it never wakes a dormant profile
+        cfg.as_object_mut().unwrap().insert("idle_at".to_string(), json!(0.0));
         conn.execute("UPDATE runtime SET data=? WHERE id=1", rusqlite::params![cfg.to_string()]).unwrap();
     }
     let raw_row = || -> String {

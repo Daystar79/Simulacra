@@ -85,14 +85,34 @@ pub fn wake_status(conn: &Connection, config: &Json, now: DateTime<Utc>) -> Resu
     if tables.contains("activities") && missed_activity_completion(conn)?.is_some() {
         return Ok(json!({"status": "ready", "wake": true, "reason": "activity_recovery", "delivery_due": delivery_due}));
     }
-    let (mut deadline, mut reason) = match behavior_deadline(config) {
-        Some(d) => (d, "behavior_timer".to_string()),
-        None => (get_f(config, "idle_at").unwrap_or(0.0), "idle_timer".to_string()),
-    };
+    let is_dormant = config.get("behavior_settings").is_none() && behavior_deadline(config).is_none();
     let queued: Option<f64> = conn
         .query_row("SELECT min(due) FROM events WHERE status='queued'", [], |r| r.get::<_, Option<f64>>(0))
         .optional()?
         .flatten();
+    if is_dormant {
+        if let Some(q) = queued {
+            if q <= crate::py_timestamp(now) {
+                let mut result = json!({"status": "ready", "wake": true, "reason": "scheduled_event", "delivery_due": delivery_due});
+                if tables.contains("activities") {
+                    let (status, _, _) = scheduled_sleep_maintenance(conn, config, now)?;
+                    if status == "ready" {
+                        result.as_object_mut().unwrap().insert("maintenance_due".to_string(), json!(true));
+                    }
+                }
+                return Ok(result);
+            }
+            let next_wake = DateTime::<Utc>::from_timestamp_micros((q * 1_000_000.0).round() as i64)
+                .map(|d| crate::py_isoformat(d))
+                .unwrap_or_default();
+            return Ok(json!({"status": "idle", "wake": false, "reason": "dormant", "delivery_due": delivery_due, "next_wake_at": next_wake}));
+        }
+        return Ok(json!({"status": "idle", "wake": false, "reason": "dormant", "delivery_due": delivery_due}));
+    }
+    let (mut deadline, mut reason) = match behavior_deadline(config) {
+        Some(d) => (d, "behavior_timer".to_string()),
+        None => (get_f(config, "idle_at").unwrap_or(0.0), "idle_timer".to_string()),
+    };
     if let Some(q) = queued {
         if q < deadline || (q == deadline && reason == "idle_timer") {
             deadline = q;

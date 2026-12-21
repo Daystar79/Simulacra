@@ -115,11 +115,13 @@ fn main() -> ExitCode {
             };
             match host.wake(&db, event) {
                 Ok(result) => {
-                    println!("{}", serde_json::to_string_pretty(&result).unwrap());
+                    let stats = host.stats_json();
+                    let out = json!({"result": result, "stats": stats});
+                    println!("{}", serde_json::to_string_pretty(&out).unwrap());
                     ExitCode::SUCCESS
                 }
                 Err(e) => {
-                    eprintln!("wake failed: {e}");
+                    eprintln!("[{}] wake failed: {e}", chrono::Utc::now().to_rfc3339());
                     ExitCode::FAILURE
                 }
             }

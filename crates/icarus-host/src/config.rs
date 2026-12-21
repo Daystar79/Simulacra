@@ -103,7 +103,7 @@ impl IcarusConfig {
             timeout_seconds: env_float("ICARUS_TIMEOUT_SECONDS", 120.0),
             compact_request: env_bool_default_true("ICARUS_COMPACT_REQUEST"),
             split_cache: env_bool_default_true("ICARUS_SPLIT_CACHE"), // B8: split-cache is the default host path
-            use_grammar: env_bool_on("ICARUS_USE_GRAMMAR"),
+            use_grammar: env_bool_default_true("ICARUS_USE_GRAMMAR"),
             check_repetition: env_bool_on("ICARUS_CHECK_REPETITION"),
             grammar_path: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("gbnf/golem_decision.gbnf"),
@@ -199,7 +199,7 @@ mod tests {
         assert!((cfg.timeout_seconds - 120.0).abs() < 1e-9);
         assert!(cfg.compact_request);
         assert!(cfg.split_cache, "B8: split-cache is the default host path");
-        assert!(!cfg.use_grammar);
+        assert!(cfg.use_grammar, "Step 3: grammar is on by default");
         assert!(!cfg.check_repetition);
         assert_eq!(cfg.max_retries, 2);
         assert_eq!(cfg.stream_compaction_trigger_bytes, 48 * 1024);
@@ -207,7 +207,7 @@ mod tests {
 
         env::set_var("ICARUS_SLM_BASE_URL", "http://localhost:9999/v1");
         env::set_var("ICARUS_TEMPERATURE", "0.1");
-        env::set_var("ICARUS_USE_GRAMMAR", "1");
+        env::set_var("ICARUS_USE_GRAMMAR", "0");
         env::set_var("ICARUS_MAX_RETRIES", "5");
         let cfg = IcarusConfig::from_env();
         env::remove_var("ICARUS_SLM_BASE_URL");
@@ -216,7 +216,7 @@ mod tests {
         env::remove_var("ICARUS_MAX_RETRIES");
         assert_eq!(cfg.slm_base_url, "http://localhost:9999/v1");
         assert!((cfg.temperature - 0.1).abs() < 1e-9);
-        assert!(cfg.use_grammar);
+        assert!(!cfg.use_grammar);
         assert_eq!(cfg.max_retries, 5);
 
         // B1: an ambient XAI_API_KEY is never picked up, even with a local base

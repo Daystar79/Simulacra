@@ -174,6 +174,14 @@ pub fn apply_activity_decision(conn: &Connection, activity: &Json, event_id: &st
         {
             return Err(LoopError::invalid("An activity is already active; interrupt or complete it first"));
         }
+        if conn
+            .query_row("SELECT 1 FROM activities WHERE id = ?", params![activity_id], |r| r.get::<_, i64>(0))
+            .is_ok()
+        {
+            return Err(LoopError::invalid(format!(
+                "Activity id {activity_id:?} already exists; choose a new unique id or omit activity.id"
+            )));
+        }
         let due_at = crate::py_isoformat(at_dt + chrono::Duration::seconds(seconds.unwrap()));
         let data = activity.get("data").cloned().unwrap_or(Json::Object(Map::new()));
         if !data.is_object() {

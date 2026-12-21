@@ -20,7 +20,7 @@ pub use phys::{
     relax_toward, somatic_profile, somatic_telemetry, sleep_excitation, APPRAISAL_HALF_LIFE_SECONDS,
     APPRAISAL_SIGNALS, HORMONE_NAMES, PLEASURE_SUBCHANNELS, THERMAL_BASELINE,
 };
-pub use run::{finalize_tick, run_golem};
+pub use run::{finalize_tick, run_golem, run_golem_with_psychology};
 pub use somatic::{
     advance_senses, arousal_sensations, body_cues, parse_realm_num, sensory_sensitivity, somatic_map,
     tactile_sensations, thermal_sensations, REGION_ZONE, SENSE_PROFILES, SOMATIC_ZONES, ZONE_MAP,

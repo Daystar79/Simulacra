@@ -21,7 +21,7 @@ pub const SYSTEM_PROMPT_COMPACT: &str = concat!(
     "Always obey packet_tiers.must_respect even under context pressure. ",
     "Read identity_anchor, voice_contract, voice_guidance, body, emotions, maintenance_needs, ",
     "pressing_needs, scene_time, decision_residue, reading, reading_shelf, behavior_context, and recent context. ",
-    "In constrained deliberation (constrained_deliberative / voice_guidance.active_mode == 'constrained'), keep choosing without calm concession, stay under the constrained word cap, and use at most 2 marked opening lines. ",
+    "When pressure has narrowed your thinking, keep choosing without calm concession, stay under the word cap pressure sets, and use at most 2 marked opening lines. ",
     "Never invent physiological numbers or leak engine/hormone jargon. Output a single valid Simulacra resolve() JSON object ",
     "(the host fills \"id\" and \"character_id\") containing: ",
     "required \"body_check\" ({\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\"}); ",
@@ -311,15 +311,13 @@ pub fn extract_event_id(payload: &Value) -> Result<String, String> {
 
 /// Extracts `event.kind` from either a standard/compact request or a split_cache payload.
 pub fn extract_event_kind(payload: &Value) -> Option<String> {
-    if let Some(kind) = payload
-        .get("dynamic_turn")
-        .and_then(Value::as_object)
-        .and_then(|d| d.get("event"))
-        .and_then(Value::as_object)
-        .and_then(|e| e.get("kind"))
-        .and_then(Value::as_str)
-    {
-        return Some(kind.to_string());
+    if let Some(dyn_event) = payload.get("dynamic_turn").and_then(Value::as_object).and_then(|d| d.get("event")) {
+        if let Some(kind) = dyn_event.get("kind").and_then(Value::as_str) {
+            return Some(kind.to_string());
+        }
+        if let Some(kind) = simulacra_loop::projection::plain::event_kind_of(dyn_event) {
+            return Some(kind);
+        }
     }
     payload
         .get("event")
@@ -327,6 +325,11 @@ pub fn extract_event_kind(payload: &Value) -> Option<String> {
         .and_then(|e| e.get("kind"))
         .and_then(Value::as_str)
         .map(str::to_string)
+        .or_else(|| {
+            payload
+                .get("event")
+                .and_then(simulacra_loop::projection::plain::event_kind_of)
+        })
 }
 
 /// Extracts `identity_anchor` from either a standard/compact request or a split_cache payload.
@@ -863,10 +866,7 @@ fn parse_decision_inner(
             [p.get("event").cloned(), p.pointer("/dynamic_turn/event").cloned()]
                 .into_iter()
                 .flatten()
-                .any(|e| {
-                    e.get("trigger").and_then(Value::as_str) == Some("behavior_timer")
-                        || e.get("kind").and_then(Value::as_str) == Some("behavior_timer")
-                })
+                .any(|e| simulacra_loop::projection::plain::is_behavior_timer_event(&e))
         })
         .unwrap_or(false);
 

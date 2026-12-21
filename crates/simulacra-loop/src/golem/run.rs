@@ -12,6 +12,17 @@ use std::collections::BTreeSet;
 pub fn run_golem(
     state: &Json, stimulus: &Json, realm_data: Option<&Json>, history: Option<&Json>, sensory_source: &str,
 ) -> Result<Json> {
+    run_golem_with_psychology(state, stimulus, realm_data, history, sensory_source, None)
+}
+
+/// Like [`run_golem`], with an optional psychology catalog. `None` loads
+/// the embedded framework catalog; a supplied catalog wins, including an
+/// empty one, so hosts can disable the layer explicitly. `realm_data`
+/// stays accepted and ignored: a supplied catalog can't smuggle tells back in.
+pub fn run_golem_with_psychology(
+    state: &Json, stimulus: &Json, realm_data: Option<&Json>, history: Option<&Json>, sensory_source: &str,
+    realm_psychology: Option<&Json>,
+) -> Result<Json> {
     let _ = realm_data;
     let mut t = TickContext::new(
         state.clone(),
@@ -19,6 +30,7 @@ pub fn run_golem(
         history.cloned().unwrap_or(Json::Object(Map::new())),
     );
     t.sensory_source = sensory_source.to_string();
+    t.realm_psychology = stages::psychology::realm_psychology_catalog(realm_psychology);
     stages::stage_intake(&mut t)?;
     stages::stage_maintenance(&mut t)?;
     stages::stage_autonomic(&mut t)?;
@@ -222,7 +234,13 @@ mod tests {
         let snap = &result["psychosomatic_snapshot"];
         assert_eq!(snap["character_id"], json!("ava"));
         assert_eq!(snap["autonomic_state"]["cognitive_regime"], json!("deliberative"));
-        assert!(snap["priority_arbitration"]["winning_drive"].as_str().unwrap().starts_with("realm_"));
+        // With the catalog loaded, the winning drive is one of the Realm's own
+        // catalog drives (never the old relabeled realm_*_containment pair).
+        let drives = snap["priority_arbitration"]["competing_drives"].as_array().unwrap();
+        let winner = snap["priority_arbitration"]["winning_drive"].as_str().unwrap();
+        assert!(drives.iter().any(|d| d["drive_name"].as_str() == Some(winner)), "winner is a catalog drive: {winner}");
+        assert!(!winner.ends_with("_containment") && winner != "warm_presence_and_intake", "no relabeled generic pair: {winner}");
+        assert!(snap.get("psychology").is_some(), "psychology block present with the catalog loaded");
         assert_eq!(snap["relational_vectors"]["host"]["emotional_safety"], json!(0));
         assert!(result["golem_meta"]["triggered_rules"].as_array().unwrap().contains(&json!("DUAL_CIRCUIT_DELIBERATIVE")));
         assert_eq!(result["next_history"]["character_id"], json!("ava"));

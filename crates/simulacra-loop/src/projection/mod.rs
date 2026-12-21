@@ -2,6 +2,7 @@
 //! guidance (port of `golem_loop_modules/projection.py`).
 
 pub mod context;
+pub mod plain;
 pub mod guidance;
 pub mod text;
 

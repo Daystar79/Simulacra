@@ -296,10 +296,10 @@ pub fn turn_type_of(payload: &Value) -> TurnType {
         .cloned()
         .unwrap_or(Value::Null);
     let trigger = event.get("trigger").and_then(Value::as_str).unwrap_or("");
-    let kind = event.get("kind").and_then(Value::as_str).unwrap_or("");
-    if trigger == "behavior_timer" {
+    if trigger == "behavior_timer" || simulacra_loop::projection::plain::is_behavior_timer_event(&event) {
         return TurnType::Behavior;
     }
+    let kind = simulacra_loop::projection::plain::event_kind_of(&event).unwrap_or_default();
     let activity = payload
         .pointer("/activity/state")
         .or_else(|| payload.pointer("/dynamic_turn/activity/state"))

@@ -13,6 +13,7 @@ pub mod context;
 pub mod intake;
 pub mod maintenance;
 pub mod presentation;
+pub mod psychology;
 pub mod staging;
 
 use crate::{get_f, get_i, get_s};

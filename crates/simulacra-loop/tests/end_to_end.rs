@@ -161,7 +161,10 @@ fn lived_sequence_end_to_end() {
         cfg["behavior_due_at"] = json!(0.0);
     });
     let behavior_result = wake(&db, None, &mut |req| {
-        assert_eq!(req["event"]["trigger"], "behavior_timer", "idle turn becomes a behavior timer: {req}");
+        assert!(
+            simulacra_loop::projection::plain::is_behavior_timer_event(&req["event"]),
+            "idle turn becomes a behavior timer (contract sentence): {req}"
+        );
         assert!(req.get("behavior_context").is_some(), "behavior turns carry a behavior context");
         Ok(json!({
             "id": req["event"]["id"], "character_id": cid,

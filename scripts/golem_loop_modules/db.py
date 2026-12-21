@@ -259,6 +259,38 @@ def check_character_files(config, card, durable):
 _THINK_TAG = re.compile(r"\[/?think\]|</?think>", re.IGNORECASE | re.ASCII)
 
 
+def _unique_fields(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError("Duplicate decision field")
+        obj[key] = value
+    return obj
+
+
+def _invalid_constant(value):
+    raise ValueError("Invalid decision number")
+
+
+# Treat quoted strings as indivisible tokens, including escaped quotes.
+_JSON_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|[{}\[\],:]|[^\s"{}\[\],:]+|\S')
+
+
+def _repair_commas(text):
+    """Only a trailing comma or a missing separator before a quoted key."""
+    tokens = _JSON_TOKEN.findall(text)
+    output = []
+    for i, token in enumerate(tokens):
+        after = tokens[i + 1] if i + 1 < len(tokens) else None
+        if token == "," and after in ("}", "]") and output and output[-1] not in ("{", "[", ",", ":"):
+            continue
+        if (token.startswith('"') and after == ":" and output
+                and output[-1] not in ("{", "[", ",", ":")):
+            output.append(",")
+        output.append(token)
+    return " ".join(output)
+
+
 def parse_decision_packet(packet):
     """Remove complete private blocks only at the model decision boundary."""
     # Host callbacks may already have decoded the JSON.
@@ -290,7 +322,14 @@ def parse_decision_packet(packet):
             parts.append(" ")  # Do not fuse two numbers into one.
         cursor = closing.end()
     parts.append(packet[cursor:])
-    decision = json.loads("".join(parts))
+    text = "".join(parts)
+    decoder = json.JSONDecoder(object_pairs_hook=_unique_fields, parse_constant=_invalid_constant)
+    try:
+        decision = decoder.decode(text)
+    except json.JSONDecodeError:
+        decision = decoder.decode(_repair_commas(text))
+    if _THINK_TAG.search(json.dumps(decision)):
+        raise ValueError("Encoded private delimiters in decision")
     if not isinstance(decision, dict):
         raise ValueError("Decision must be a JSON object")
     return decision
@@ -346,7 +385,7 @@ def compact_event_requests(connection, *, apply=False):
             # Keep the evidence used by recalculate_expectations and recent_events.
             slim = {key: data[key] for key in (
                 "at", "assessment", "body_response", "physical_intensity", "behavior_resolution", "behavior_model_ms",
-                "sensory_memory_cues",
+                "sensory_memory_cues", "executive_receipt", "body_evidence",
             ) if key in data}
             intensity = data.get("tick", {}).get("psychosomatic_snapshot", {}).get("affective_state", {}).get("emotional_intensity")
             if intensity is not None:

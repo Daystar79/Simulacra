@@ -85,12 +85,21 @@ impl Default for CliArgs {
 }
 
 fn read_object_arg(path: &Path) -> Result<Json> {
+    read_packet_arg(path, false)
+}
+
+fn read_packet_arg(path: &Path, decision: bool) -> Result<Json> {
     let text = if path.to_string_lossy() == "-" {
         let mut buf = String::new();
         std::io::stdin().read_to_string(&mut buf).map_err(LoopError::Io)?;
         buf
     } else {
         std::fs::read_to_string(path).map_err(LoopError::Io)?
+    };
+    let text = if decision {
+        crate::decision_packet::split_packet(&text).map_err(LoopError::invalid)?.body
+    } else {
+        text
     };
     let value: Json = serde_json::from_str(&text)?;
     if !value.is_object() {
@@ -245,7 +254,7 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
         match args.command.as_str() {
             "resolve" => {
                 let decision_path = args.decision.as_ref().ok_or_else(|| LoopError::invalid("resolve requires a decision file"))?;
-                let decision = read_object_arg(decision_path)?;
+                let decision = read_packet_arg(decision_path, true)?;
                 let result = resolve(conn, &decision, &config["history"], now)?;
                 if args.receipt {
                     let mut receipt = tag_json.clone();

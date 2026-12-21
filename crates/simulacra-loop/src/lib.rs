@@ -14,6 +14,7 @@ pub mod activities;
 pub mod behavior;
 pub mod cache;
 pub mod db;
+pub mod decision_packet;
 pub mod dreams;
 pub mod golem;
 pub mod host_notes;

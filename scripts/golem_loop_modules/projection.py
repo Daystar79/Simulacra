@@ -16,6 +16,7 @@ if _scripts_dir not in sys.path:
 
 import golem  # noqa: E402
 from golem_loop_modules.db import character_database  # noqa: E402
+from golem_psychology import realm_psychology_catalog  # noqa: E402
 
 
 HUNGER_GUIDANCE = (
@@ -722,21 +723,150 @@ def _plain_drive(drive, *, dormant=False):
 
 
 def _model_psychology(psychology):
-    """The psychology block without its impulse identifier. Realm and mode
-    stay as packet structure, covered by the agency note; the speakable
-    impulse, drive, and shape names don't ship at all."""
-    return {key: value for key, value in psychology.items() if key != "impulse"}
+    """The pressures, in words a person could live inside.
+
+    Rob took the stricter reading of his seventh ruling: Realm and mode
+    don't reach the model packet as structure either. She doesn't know
+    the Gate she stands before and she doesn't know she carries a
+    Remnant, so handing the model a classification and then asking an
+    agency note to talk it out of using the classification was doing the
+    work backwards. The plain pressures carry the psychology by
+    themselves.
+
+    This is a whitelist with plain names, not a blacklist, because a key
+    called looping is a label even when its contents are plain, and a new
+    internal field shouldn't ship by accident. Realm, mode, bias state,
+    and impulse identifiers stay in the stored snapshot, where
+    arbitration, telemetry, and hosts that genuinely depend on them can
+    read them. Quiet keeps its substance too: the internal transition
+    list becomes a plain sentence saying neither thing has happened.
+    """
+    model = {}
+    fields = (
+        ("agency_note", "how_to_hold_this"),
+        ("lens", "where_attention_goes_first"),
+        ("core_struggle", "what_stays_hard"),
+        ("defense_posture", "defense_posture"),
+        ("selection_remainder", "what_wasnt_selected"),
+        ("pressure", "pressure"),
+        ("quiet_state", "this_quiet"),
+    )
+    for internal, plain in fields:
+        if psychology.get(internal):
+            model[plain] = psychology[internal]
+    if psychology.get("available_transitions"):
+        model["if_something_starts"] = (
+            "Pressure could rise, or something could open up. Neither has "
+            "happened, and this quiet doesn't owe either one.")
+    if psychology.get("impulse_plain"):
+        # On a quiet turn the internal meaning only repeats the quiet
+        # sentence, so it doesn't ship twice.
+        active = (
+            ("meaning", "what_this_can_feel_like"),
+            ("impulse_plain", "pull_in_front"),
+            ("counter_impulse_plain", "pull_the_other_way"),
+            ("outward", "how_it_can_look"),
+            ("possible_signs", "things_that_might_show"),
+            ("relief_in_the_loop", "relief_that_leaves_things_as_they_are"),
+            ("relief_on_passage", "relief_of_the_other_kind"),
+            ("relief_caution", "about_relief"),
+            ("waiting_note", "about_waiting"),
+            ("off_page_available_shape_pulls", "ways_this_pressure_can_come_out"),
+            ("shapes_note", "about_these_ways"),
+        )
+        for internal, plain in active:
+            if psychology.get(internal):
+                model[plain] = psychology[internal]
+    if psychology.get("answering"):
+        # Her card's wound or gift name is hers. It ships as written.
+        model["answering"] = psychology["answering"]
+    latent = psychology.get("latent_activated")
+    if isinstance(latent, dict) and latent.get("lens"):
+        # A hit elsewhere colors attention without hijacking the turn.
+        # The coloring is real psychology; its Realm number isn't.
+        stirred = {"where_attention_also_goes": latent["lens"]}
+        if latent.get("impulse_plain"):
+            stirred["pull"] = latent["impulse_plain"]
+        model["also_stirred"] = stirred
+    return model
+
+
+# Card configuration, not lived prose: active_focus and latent_anchors name
+# Realms because the machinery parses them. The model gets what those routes
+# actually do to attention, in plain words. Everything else in the anchor --
+# wound, gift, voice, boundaries, pleasure sources -- is hers and ships as
+# written, Realm language included if her life genuinely gave it to her.
+_REALM_REF = re.compile(r"\bRealm[\s_]+(VIII|VII|III|II|IV|VI|IX|I|V|X)\b")
+
+
+def _plain_route(key, weight=None):
+    profile = (realm_psychology_catalog().get("realms") or {}).get(key)
+    if not isinstance(profile, dict):
+        return None
+    route = {"where_attention_goes": profile.get("perceptual_lens", ""),
+             "what_stays_hard": profile.get("core_struggle", "")}
+    if weight is not None:
+        route["weight"] = weight
+    return route
+
+
+def _route_key(value):
+    """The Realm a configuration entry points at, or None for authored prose."""
+    if isinstance(value, dict):
+        raw = str(value.get("realm", ""))
+        match = _REALM_REF.search(raw) or re.fullmatch(r"(VIII|VII|III|II|IV|VI|IX|I|V|X)", raw.strip())
+        return match.group(1) if match else None
+    if isinstance(value, str):
+        match = _REALM_REF.search(value)
+        if match:
+            return match.group(1)
+        names = {str(p.get("name", "")).casefold(): key
+                 for key, p in (realm_psychology_catalog().get("realms") or {}).items()}
+        return names.get(value.strip().casefold())
+    return None
+
+
+def _model_identity_anchor(anchor, *, psychology_present=True):
+    if not isinstance(anchor, dict):
+        return anchor
+    model = dict(anchor)
+    focus = model.pop("active_focus", None)
+    if focus and not psychology_present:
+        # The psychology block already carries this turn's attention and
+        # pressures, so the focus would only duplicate them. With the
+        # layer off, its substance still reaches the model, unlabeled.
+        route = _plain_route(_route_key(focus) or "")
+        if route:
+            model["where_attention_tends_to_go"] = route
+    routes = []
+    for item in model.pop("latent_anchors", None) or []:
+        key = _route_key(item)
+        route = _plain_route(key, item.get("weight") if isinstance(item, dict) else None) if key else None
+        # An entry the machinery can't parse is authored prose, not
+        # configuration. It stays as written.
+        routes.append(route or item)
+    if routes:
+        model["other_routes_you_know"] = routes
+    return model
+
+
+_RESIDUE_MACHINERY = ("winning_drive", "realm", "realm_name", "mode", "bias_state",
+                      "active_focus", "latent_activated", "impulse", "drive_name")
 
 
 def _model_residue(residue):
-    """Residue may surface turns later, so an old drive identifier stored for
-    telemetry mustn't ride back into a later model packet through it."""
+    """Residue may surface turns later, so telemetry stored beside it
+    mustn't ride back into a later model packet. Telemetry assignments go;
+    what she chose, her reasons, and the consequence are hers and stay."""
     if not isinstance(residue, dict):
         return residue
-    clean = {key: value for key, value in residue.items() if key != "winning_drive"}
+    clean = {key: value for key, value in residue.items()
+             if key not in _RESIDUE_MACHINERY}
     available = clean.get("available_because")
     if isinstance(available, str):
-        clean["available_because"] = re.sub(r"winning_drive=[^;]*;\s*", "", available).strip()
+        assignments = "|".join(_RESIDUE_MACHINERY)
+        clean["available_because"] = re.sub(
+            rf"\b(?:{assignments})=[^;]*;?\s*", "", available).strip(" ;")
     return clean
 
 
@@ -954,8 +1084,13 @@ def decision_context(request):
                 "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "decision_residue", "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "pressing_needs", "body_echo", "expectations",
                 "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations", "relationship_state", "reply_guidance", "expression_guidance", "voice_guidance", "app_render"):
         if request.get(key):
-            context[key] = (_model_residue(request[key]) if key == "decision_residue"
-                            else request[key])
+            if key == "decision_residue":
+                context[key] = _model_residue(request[key])
+            elif key == "identity_anchor":
+                context[key] = _model_identity_anchor(
+                    request[key], psychology_present=bool(snapshot.get("psychology")))
+            else:
+                context[key] = request[key]
     if context.get("goal_guidance"):
         evidence = request.get("goal_evidence", {})
         current_evidence = {key: evidence[key] for key, goal in (request.get("current_goals") or {}).items()

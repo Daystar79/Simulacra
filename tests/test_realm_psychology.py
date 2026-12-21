@@ -6,6 +6,7 @@ nothing in the psychology layer may move a body number or a
 word of output_vector.feels.
 """
 import json
+import re
 import unittest
 
 from scripts import golem
@@ -169,8 +170,11 @@ class TestRealmPsychology(unittest.TestCase):
         tick = golem.run_golem(state, dict(THREAT), history={})
         context = decision_context({"tick": tick, "event": {"id": "syn-1", "kind": "incoming"},
                                     "at": "2026-12-21T09:00:00-08:00", "character": {}})
-        self.assertEqual(context["psychology"]["mode"], "looping")
-        self.assertIn("pull", context["psychology"]["impulse_plain"])
+        # The snapshot knows the mode; the packet a model renders from
+        # doesn't get it, as a field or anywhere else.
+        self.assertEqual(tick["psychosomatic_snapshot"]["psychology"]["mode"], "looping")
+        self.assertNotIn("mode", context["psychology"])
+        self.assertIn("pull", context["psychology"]["pull_in_front"])
         self.assertNotIn("expression", context)
         self.assertTrue(all(d.get("plain") for d in context["competing_drives"]))
 
@@ -236,7 +240,7 @@ class TestRealmPsychology(unittest.TestCase):
                 for field in ("chosen_shape", "inferred_shape", "shape", "shape_name",
                               "next_shape", "shape_transition", "available_shapes"):
                     self.assertNotIn(field, psych)
-                self.assertIn("off-page machinery", psych["shapes_note"].lower())
+                self.assertIn("unnamed by you", psych["shapes_note"])
         # Opposite shapes really do ride together in VI.
         vi = snapshot(synthetic("Realm VI — Compassion"), THREAT)["psychology"]
         pulls = " ".join(vi["off_page_available_shape_pulls"])
@@ -318,14 +322,16 @@ class TestRealmPsychology(unittest.TestCase):
             self.assertIn("follow, resist, or reshape", psych["agency_note"])
             self.assertIn("not facts to enact", psych["agency_note"])
             self.assertIn("not a chosen action", psych["agency_note"])
-            self.assertIn("off-page machinery", psych["agency_note"])
-            self.assertIn("people don't know they carry Remnants", psych["agency_note"])
+            # The note can't name the machinery it keeps off the page.
+            self.assertIn("don't diagnose yourself", psych["agency_note"])
+            for label in ("Realm", "Gate", "Remnant", "looping", "passage", "dormant"):
+                self.assertNotIn(label, psych["agency_note"])
             self.assertIn("no fixed sharpness", psych["agency_note"])
         for stimulus in (THREAT, RELIEF):
             psych = snapshot(synthetic("Realm VI — Compassion"), stimulus)["psychology"]
             self.assertTrue(psych["relief_in_the_loop"])
             self.assertNotEqual(psych["relief_in_the_loop"], psych["relief_on_passage"])
-            self.assertIn("loops pay out too", psych["relief_caution"])
+            self.assertIn("the old way pays out too", psych["relief_caution"])
         # outward is a possibility in the block, never her rationalization.
         snap = snapshot(synthetic("Realm VI — Compassion"), THREAT)
         self.assertNotEqual(snap["subconscious_bias"]["conscious_rationalization"],
@@ -381,12 +387,14 @@ class TestModelPacketMachinery(unittest.TestCase):
                          ["leading_pull", "psychology", "competing_drives"])
         # The block itself, not just its key, occurs once in the real output.
         rendered = json.dumps(packet, ensure_ascii=False)
-        self.assertEqual(rendered.count(packet["psychology"]["core_struggle"]), 1)
-        self.assertEqual(rendered.count(packet["psychology"]["agency_note"]), 1)
+        self.assertEqual(rendered.count(packet["psychology"]["what_stays_hard"]), 1)
+        self.assertEqual(rendered.count(packet["psychology"]["how_to_hold_this"]), 1)
 
     def test_dormant_turn_presents_no_winner_and_history_does_not_move(self):
         tick, packet = self.packet(stimulus=QUIET)
-        self.assertEqual(packet["psychology"]["mode"], "dormant")
+        self.assertEqual(tick["psychosomatic_snapshot"]["psychology"]["mode"], "dormant")
+        self.assertNotIn("mode", packet["psychology"])
+        self.assertIn("Neither has happened", packet["psychology"]["if_something_starts"])
         self.assertNotIn("leading_pull", packet)
         self.assertNotIn("winning_drive", json.dumps(packet))
         self.assertEqual(packet["arbitration_status"], "no_pull_claimed")
@@ -408,7 +416,7 @@ class TestModelPacketMachinery(unittest.TestCase):
                 _, packet = self.packet(stimulus=stimulus)
                 answering = packet["psychology"]["answering"]
                 self.assertEqual(answering, {"side": side, "name": "", "from_card": False})
-                self.assertNotEqual(answering["name"], packet["psychology"]["core_struggle"])
+                self.assertNotEqual(answering["name"], packet["psychology"]["what_stays_hard"])
 
     def test_no_catalog_identifier_reaches_a_real_model_packet(self):
         from scripts.golem_psychology import realm_psychology_catalog
@@ -450,6 +458,138 @@ class TestModelPacketMachinery(unittest.TestCase):
                       "routine as noise", "the identity the carrying built",
                       "consulting the inventory", "one shape is vigilance"):
             self.assertNotIn(label, pulls)
+
+
+    def test_no_realm_or_mode_reaches_a_real_model_packet(self):
+        # Rob's stricter reading of ruling 7: she doesn't know the Gate she
+        # stands before or that she carries a Remnant, so the packet doesn't
+        # hand the model a classification and then ask a note to talk it out
+        # of using one. These synthetic packets carry no authored prose, so
+        # any machinery word in the real output is the tick's, and the scan
+        # can be strict without censoring a person.
+        from scripts.golem_psychology import realm_psychology_catalog
+        realms = realm_psychology_catalog()["realms"]
+        residue = {"event_id": "old", "chosen": "She left the ledger.",
+                   "available_because": ("winning_drive=keep_everyone_unrefusing; "
+                                         "realm=III; mode=looping; "
+                                         "bias_state=DEFENSIVE_ACTIVE; "
+                                         "arbitration=arbitrated; she was tired"),
+                   "consequence": "reply sent", "winning_drive": "keep_everyone_unrefusing",
+                   "realm": "III", "realm_name": "Identity", "mode": "looping",
+                   "bias_state": "DEFENSIVE_ACTIVE"}
+        banned_key_tokens = {"realm", "gate", "looping", "passage", "dormant"}
+        banned_keys = {"mode", "bias_state", "active_focus", "latent_anchors",
+                       "latent_activated", "available_transitions", "state"}
+        whole_values = (set(realms) | {p["name"] for p in realms.values()}
+                        | {"looping", "passage", "dormant", "DORMANT",
+                           "DEFENSIVE_ACTIVE", "GENERATIVE_ACTIVE"})
+        # Capitalized names and machinery nouns can't occur innocently in a
+        # packet with no authored prose. Ordinary English stays legal: will,
+        # form, presence, return, and shape all live inside mechanisms in
+        # lower case, and the scan doesn't touch them. Structure and whole
+        # values catch the rest, so a name doesn't need a substring ban that
+        # would also ban the language.
+        phrases = [re.compile(r"\b" + re.escape(name) + r"\b")
+                   for name in (["Realm", "Gate", "Remnant", "Remnants"]
+                                + [p["name"] for p in realms.values()]
+                                + [p["gate"] for p in realms.values()])]
+        phrases += [re.compile(pat) for pat in
+                    (r"\bloop(s|ing)?\b", r"\bpassage\b", r"\bdormant\b",
+                     r"DEFENSIVE_ACTIVE|GENERATIVE_ACTIVE|\bDORMANT\b")]
+        stimuli = (THREAT, RELIEF, QUIET, {"elapsed_ms": 0, "threat_level": 95},
+                   {"elapsed_ms": 0, "threat_level": 40, "realm_hits": {"VI": 80}})
+        for key, profile in realms.items():
+            card = {"name": "Synthetic",
+                    "active_focus": f"Realm {key} — {profile['name']}",
+                    "latent_anchors": ["Realm VI — Compassion", {"realm": "IX", "weight": 15}],
+                    "transformation_weights": {"latent_anchors": {"Realm_VI": 20}}}
+            state, _ = golem.overlay_log(card, None)
+            for stimulus in stimuli:
+                with self.subTest(realm=key, stimulus=stimulus):
+                    tick = golem.run_golem(state, dict(stimulus), history={})
+                    packet = decision_context({
+                        "tick": tick, "event": {"id": "syn-packet", "kind": "incoming"},
+                        "at": "2026-12-21T09:00:00-08:00", "character": {},
+                        "identity_anchor": build_identity_anchor(card, state),
+                        "decision_residue": dict(residue)})
+                    leaks = []
+                    def walk(value, path=""):
+                        if isinstance(value, dict):
+                            for name, item in value.items():
+                                if (name in banned_keys
+                                        or banned_key_tokens & set(name.split("_"))):
+                                    leaks.append(f"key {path}.{name}")
+                                walk(item, f"{path}.{name}")
+                        elif isinstance(value, list):
+                            for index, item in enumerate(value):
+                                walk(item, f"{path}[{index}]")
+                        elif isinstance(value, str):
+                            if value.strip() in whole_values:
+                                leaks.append(f"value {path}={value!r}")
+                            for phrase in phrases:
+                                if phrase.search(value):
+                                    leaks.append(f"{phrase.pattern} in {path}: {value[:80]!r}")
+                    walk(packet)
+                    self.assertEqual(leaks, [])
+                    # The machinery didn't vanish; it moved where it belongs.
+                    snapshot = tick["psychosomatic_snapshot"]
+                    self.assertEqual(snapshot["psychology"]["realm"], key)
+                    self.assertIn(snapshot["psychology"]["mode"],
+                                  ("looping", "passage", "dormant"))
+                    # Residue keeps what she chose and why, in her words.
+                    self.assertEqual(packet["decision_residue"]["chosen"],
+                                     "She left the ledger.")
+                    self.assertIn("she was tired",
+                                  packet["decision_residue"]["available_because"])
+
+    def test_latent_routes_keep_their_substance_without_their_numbers(self):
+        card = {"name": "Synthetic", "active_focus": "Realm III — Identity",
+                "latent_anchors": ["Realm VI — Compassion"],
+                "transformation_weights": {"latent_anchors": {"Realm_VI": 20}}}
+        state, _ = golem.overlay_log(card, None)
+        tick = golem.run_golem(state, {"elapsed_ms": 0, "threat_level": 40,
+                                       "realm_hits": {"VI": 80}}, history={})
+        packet = decision_context({
+            "tick": tick, "event": {"id": "syn", "kind": "incoming"},
+            "at": "2026-12-21T09:00:00-08:00", "character": {},
+            "identity_anchor": build_identity_anchor(card, state)})
+        anchor = packet["identity_anchor"]
+        self.assertNotIn("active_focus", anchor)
+        self.assertNotIn("latent_anchors", anchor)
+        self.assertEqual(anchor["other_routes_you_know"], [{
+            "where_attention_goes": "Attention goes first to who else is real in the scene, and whether there's room for both truths.",
+            "what_stays_hard": "Real contact asks for neither person to disappear into the other or fill the whole room."}])
+        # A hit elsewhere still colors the turn, as attention and a pull.
+        stirred = packet["psychology"]["also_stirred"]
+        self.assertIn("who else is real", stirred["where_attention_also_goes"])
+        self.assertIn("pull", stirred["pull"])
+        self.assertEqual(tick["psychosomatic_snapshot"]["psychology"]["latent_activated"]["realm"], "VI")
+        # Numbers-only cards keep their weight, which is real information
+        # about how strong the route is.
+        packet = decision_context({
+            "tick": tick, "event": {"id": "syn", "kind": "incoming"},
+            "at": "2026-12-21T09:00:00-08:00", "character": {},
+            "identity_anchor": build_identity_anchor({"name": "Synthetic"}, state)})
+        self.assertEqual(packet["identity_anchor"]["other_routes_you_know"][0]["weight"], 20)
+
+    def test_her_own_history_is_not_scrubbed(self):
+        # The line this fix draws: machinery the tick adds goes, prose she
+        # lived stays. A woman who learned this language in her life keeps it.
+        _, packet = self.packet(
+            identity_anchor={"name": "Synthetic", "active_focus": "Realm III — Identity",
+                             "cognitive_bias": "She calls it her Realm III loop, because the book did.",
+                             "latent_anchors": ["the road her mother taught her"]},
+            recalled_memories=[{"id": "m1", "kind": "episode",
+                                "summary": "She read the Gate of Direction chapter and argued with it."}],
+            recent=[{"id": "e1", "kind": "incoming", "at": "2026-12-21T08:00:00-08:00",
+                     "status": "resolved",
+                     "reply": "Don't tell me I'm looping. I know what a Remnant is."}])
+        self.assertNotIn("active_focus", packet["identity_anchor"])
+        self.assertIn("Realm III loop", packet["identity_anchor"]["cognitive_bias"])
+        self.assertEqual(packet["identity_anchor"]["other_routes_you_know"],
+                         ["the road her mother taught her"])
+        self.assertIn("Gate of Direction", packet["recalled_memories"][0]["summary"])
+        self.assertIn("Remnant", packet["recent"][0]["reply"])
 
     def test_active_turn_leads_with_a_plain_pull_and_urges_survive(self):
         tick, packet = self.packet()

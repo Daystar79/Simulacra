@@ -591,6 +591,20 @@ and pull the speakable labels too."
 - The agency note, shapes note, remainder note, and IV's fire strings now stay
   in second person, so a small model isn't invited to narrate her from outside.
 
-Realm and mode still ship as packet structure. They're not speakable impulse,
-drive, or shape names, and the agency note covers them, but a still stricter
-reading could pull them because the plain pressures don't need them.
+Rob then took that stricter reading the same day: "Pull Realm and mode from
+the model packet too." `decision_context` now whitelists the psychology block
+under plain names (`where_attention_goes_first`, `what_stays_hard`,
+`ways_this_pressure_can_come_out`, `this_quiet`, `if_something_starts`,
+`also_stirred`), so Realm, mode, bias state, transition lists, and identifiers
+stay in the stored snapshot where arbitration and telemetry need them. Card
+configuration gets the same treatment: `active_focus` doesn't ship, because
+the turn's pressures already carry it, and latent anchors arrive as
+`other_routes_you_know` — where attention goes, what stays hard, and the
+weight when a card only carried numbers. The catalog's own strings stopped
+naming looping and passage too, since a relief sentence that says "on passage"
+is a classification wearing prose.
+
+The line matters as much as the scrub. Machinery the tick adds goes; prose she
+lived stays. A woman who read the books and calls it her loop keeps those words
+in her wound, her memories, and her replies, and a test pins that beside the
+scan that fails on machinery across all ten Realms.

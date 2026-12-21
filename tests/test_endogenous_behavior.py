@@ -303,6 +303,59 @@ class TestEndogenousBehavior(unittest.TestCase):
         self.assertEqual(metrics["inactive_evaluations"], 96)
         self.assertEqual(metrics["delivery_statuses"], {})
 
+    def test_body_only_timer_decision_can_be_corrected_without_counting_as_inactivity(self):
+        self.configure(interval_seconds=30)
+        first_packets = []
+
+        def omit_choice(request):
+            first_packets.append(request)
+            return self.resolve(request)
+
+        def correct(request, correction):
+            self.assertEqual(request, first_packets[0])
+            self.assertIn("needs behavior.choice or a private report", correction)
+            return self.resolve(request, action="Drafts a riddle.", outcome="Finishes the first verse.")
+
+        result, = loop.wake_character(self.db, omit_choice, regenerate=correct, max_events=1)["events"]
+        self.assertTrue(result["resolved"])
+        self.assertNotIn("reply", result)
+        with loop.transaction(self.db) as conn:
+            # Simulate a body-only decision already accepted by an older runtime.
+            conn.execute("UPDATE events SET decision=? WHERE id=?",
+                         (json.dumps(self.resolve(first_packets[0])), result["id"]))
+        metrics = self.operation("behavior-metrics")
+        self.assertEqual(metrics["timer_evaluations"], 1)
+        self.assertEqual(metrics["resolved_evaluations"], 1)
+        self.assertEqual(metrics["inactive_evaluations"], 0)
+
+    def test_inactive_narration_stays_in_ledger_and_does_not_mask_active_residue(self):
+        self.configure(interval_seconds=30)
+        narration = "She waits beside the unlit lamp without touching the wick."
+        with loop.transaction(self.db) as conn:
+            for seconds, fields in (
+                (30, {"behavior": {"choice": "select", "branch": "write"},
+                      "action": "Drafts a riddle.", "outcome": "Finishes the first verse."}),
+                (60, {"behavior": {"choice": "inactive", "reason": "She wants time to think."},
+                      "action": narration, "outcome": "The wick stays unlit."}),
+            ):
+                at = self.start + timedelta(seconds=seconds)
+                loop.advance(conn, loop.runtime_config(conn), at)
+                request = loop.pending_request(conn)
+                loop.resolve(conn, self.resolve(request, **fields), request["tick"]["next_history"], at)
+            self.assertIn(narration, conn.execute(
+                "SELECT chosen FROM decision_residue ORDER BY id DESC LIMIT 1"
+            ).fetchone()["chosen"])
+
+            at = self.start + timedelta(seconds=90)
+            loop.advance(conn, loop.runtime_config(conn), at)
+            pending = loop.pending_request(conn)
+            packet = loop.decision_context(pending)
+            self.assertIn("Finishes the first verse.", packet["decision_residue"]["consequence"])
+            self.assertEqual(packet["recent"][-1]["why_you_chose_it"], "She wants time to think.")
+            self.assertNotIn(narration, json.dumps(packet))
+            pending["decision_residue"] = {"event_id": pending["recent"][-1]["id"], "chosen": narration}
+            self.assertNotIn("decision_residue", loop.decision_context(pending))
+
     def test_inactive_timer_uses_a_short_prompt_and_preserves_its_next_wake_on_retry(self):
         self.card.write_text(
             "name: Mira\npleasure_sources: [woodcarving]\n"
@@ -319,7 +372,11 @@ class TestEndogenousBehavior(unittest.TestCase):
             packet = loop.prompt_cache_split(full)["dynamic_turn"]
             guidance = packet["goal_guidance"]
             self.assertLess(len(guidance), len(full["goal_guidance"]) / 2)
-            self.assertIn("choose inactive", guidance)
+            self.assertIn("return behavior.choice=inactive", guidance)
+            self.assertIn("A body check alone is incomplete", guidance)
+            packet_tiers = packet["packet_tiers"]
+            self.assertIn("goal_guidance", packet_tiers["must_respect"]["fields"])
+            self.assertNotIn("goal_guidance", packet_tiers["optional"]["fields"])
             self.assertIn("body_check", guidance)
             self.assertIn("must_respect", packet["packet_tiers"])
             self.assertEqual(packet["behavior_context"]["interests"], ["woodcarving"])

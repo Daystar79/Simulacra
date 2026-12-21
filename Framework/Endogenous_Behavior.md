@@ -34,6 +34,8 @@ The prepared packet includes `behavior_context` when configured. It describes th
 
 A decision may include `behavior.choice` with `select`, `continue`, `interrupt`, `refuse`, `defer`, `withdraw`, `propose`, or `inactive`. Use `branch` for a selected possibility and optional `reason` for a private appraisal. Use the existing `activity` operations for a timed action. Report observed outcomes through the existing `outcome`, `experience`, and memory fields. Acquiring a branch with `behavior.discovery` requires a stable `id`, existing `parent` discipline or branch, `description`, and optional existing simulated `capability`. Its originating event is retained. An unsupported branch remains a possibility to consider.
 
+A timer decision needs an explicit choice or a private report, such as an activity, a dream, or a need deferral. A body check alone leaves the turn pending for correction. Only an explicit `inactive` choice counts as inactivity. Recent continuity preserves that choice and its reason, while its narration stays in the private ledger.
+
 For a specific incoming request, the trusted transport supplies a stable `request_id` and speaker ID. Use `behavior.request_choice` to explicitly accept, refuse, defer, or withdraw. Reuse that request ID for an unchanged request. An unrelated activity leaves the original judgment intact. A revision records a new event. Retries of the same event use its committed receipt.
 
 For outbound contact, return a choice such as the following alongside the normal event identifiers and `body_check`.

@@ -345,11 +345,8 @@ def acknowledge(db, confirmation, now):
 def metrics(db):
     counts = db.execute("""SELECT count(*) AS timer_evaluations,
         count(CASE WHEN status='resolved' THEN 1 END) AS resolved_evaluations,
-        count(CASE WHEN status='resolved'
-            AND (json_extract(decision,'$.behavior.choice')='inactive' OR NOT EXISTS (
-                SELECT 1 FROM json_each(decision)
-                WHERE key NOT IN ('id', 'character_id', 'body_check', 'need_deferral')
-            )) THEN 1 END) AS inactive_evaluations,
+        count(CASE WHEN status='resolved' AND json_extract(decision,'$.behavior.choice')='inactive'
+            THEN 1 END) AS inactive_evaluations,
         count(CASE WHEN json_extract(request,'$.behavior_resolution.status') IN ('completed','ongoing')
             OR json_extract(request,'$.behavior_resolution.delivery_status')='sent'
             THEN 1 END) AS applied_actions,

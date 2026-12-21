@@ -783,6 +783,16 @@ def resolve(connection, decision, history, now):
         raise PacketError(f"Move misplaced stimulus fields to {paths}")
     request = json.loads(row["request"])
     choice = behavior.validate_choice(decision, request)
+    if request["event"].get("trigger") == "behavior_timer" and choice is None:
+        has_report = any(decision.get(key, "").strip() for key in ("action", "outcome")) or any(
+            decision.get(key) for key in (
+                "activity", "plans", "experience", "appraisal", "need_deferral", "dream", "notebook",
+                "remember", "learning", "goal_events", "motivation_events",
+            )
+        )
+        if not has_report:
+            raise PacketError("An autonomous turn needs behavior.choice or a private report of what happened. "
+                              "Use behavior.choice=inactive if the character chose to do nothing.")
     resolution = None
     if choice is not None:
         resolution = behavior.record_choice(connection, config, request, choice,

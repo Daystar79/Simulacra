@@ -98,23 +98,22 @@ class TestPacketTiers(unittest.TestCase):
                 packet = golem_loop.decision_context(request)
             tiers = packet["packet_tiers"]
             self.assertTrue(tiers["must_respect"]["obey_even_under_context_pressure"])
-            self.assertIn("no_system_jargon", tiers["must_respect"]["hard_bans"])
-            self.assertIn(tiers["must_respect"]["cognitive_regime"], (
-                "deliberative", "constrained_deliberative", "reactive",
-            ))
+            self.assertTrue(any("system jargon" in line
+                                for line in tiers["must_respect"]["lines_you_must_not_cross"]))
+            self.assertTrue(tiers["must_respect"]["how_your_thinking_sits"])
             # Quiet claims no pull, so there's no winner to present. The
             # tier names the flat psychology fields rather than copying them.
-            self.assertNotIn("winning_drive", tiers["situational"])
+            self.assertNotIn("winning_drive", tiers["this_turn"])
             self.assertNotIn("leading_pull", packet)
-            self.assertIn("psychology", tiers["situational"]["fields"])
-            self.assertNotIn("psychology", tiers["situational"])
-            self.assertIn("mask", tiers["situational"])
-            self.assertLessEqual(len(tiers["situational"]["somatic_cues"]), 2)
-            self.assertTrue(tiers["advisory"]["may_drop"])
-            self.assertEqual(tiers["drop_order"], ["advisory", "situational"])
-            self.assertIn("Must-respect", tiers["instruction"])
+            self.assertIn("psychology", tiers["this_turn"]["fields"])
+            self.assertNotIn("psychology", tiers["this_turn"])
+            self.assertIn("mask", tiers["this_turn"])
+            self.assertLessEqual(len(tiers["this_turn"]["what_your_body_is_showing"]), 2)
+            self.assertTrue(tiers["optional"]["may_be_left_out"])
+            self.assertIn("optional fields first", tiers["how_to_trim_if_room_runs_short"])
+            self.assertIn("Never trim what must be respected", tiers["how_to_trim_if_room_runs_short"])
 
-    def test_constrained_packet_labels_regime_and_limits_speech(self):
+    def test_pressure_narrows_thinking_in_plain_words_and_limits_speech(self):
         with TemporaryDirectory() as directory:
             db = Path(directory) / "runtime.sqlite3"
             start = datetime(2026, 12, 15, 18, tzinfo=timezone.utc)
@@ -131,16 +130,22 @@ class TestPacketTiers(unittest.TestCase):
                 golem_loop.enqueue(connection, event, config["history"], start + timedelta(minutes=1))
                 golem_loop.advance(connection, config, start + timedelta(minutes=1))
                 packet = golem_loop.decision_context(golem_loop.pending_request(connection))
-            self.assertEqual(packet["body"]["pressure_band"], "constrained")
-            self.assertEqual(packet["body"]["cognitive_regime"], "constrained_deliberative")
-            self.assertEqual(packet["arbitration_status"], "constrained_deliberative")
-            self.assertEqual(packet["packet_tiers"]["must_respect"]["cognitive_regime"], "constrained_deliberative")
-            self.assertIn("concession_blocked", packet["packet_tiers"]["must_respect"]["hard_bans"])
-            limits = packet["packet_tiers"]["situational"]["constraints"]
-            self.assertEqual(limits["concession"], "blocked")
-            self.assertEqual(limits["max_optional_marked_lines"], 2)
-            self.assertEqual(limits["secondary_goal_weight"], 0.35)
-            self.assertEqual(packet["voice_guidance"]["active_mode"], "constrained")
+            # The stored tick still knows the band; the packet says what
+            # the band does to her thinking and her speech.
+            self.assertNotIn("pressure_band", packet["body"])
+            self.assertIn("Pressure has narrowed your thinking",
+                          packet["body"]["how_your_thinking_sits"])
+            self.assertIn("weigh less", packet["how_the_pulls_sit"])
+            self.assertEqual(packet["packet_tiers"]["must_respect"]["how_your_thinking_sits"],
+                             packet["body"]["how_your_thinking_sits"])
+            self.assertTrue(any("Don't concede calmly" in line for line in
+                                packet["packet_tiers"]["must_respect"]["lines_you_must_not_cross"]))
+            limits = packet["packet_tiers"]["this_turn"]["limits_pressure_sets"]
+            self.assertIn("isn't available", limits["conceding"])
+            self.assertEqual(limits["most_optional_marked_lines"], 2)
+            self.assertEqual(limits["how_much_other_goals_weigh_now"], 0.35)
+            self.assertNotIn("active_mode", packet["voice_guidance"])
+            self.assertIn("narrowed", packet["voice_guidance"]["how_your_voice_sits_right_now"])
 
 
 class TestDecisionResidue(unittest.TestCase):
@@ -215,10 +220,8 @@ class TestDecisionResidue(unittest.TestCase):
                 residue_note = request["decision_residue"]
                 self.assertEqual(residue_note["event_id"], "door")
                 self.assertIn("ledger", residue_note["chosen"].casefold())
-                self.assertEqual(
-                    request["packet_tiers"]["situational"]["most_relevant"]["source"],
-                    "decision_residue",
-                )
+                self.assertIn("still bears on this moment",
+                              request["packet_tiers"]["this_turn"]["most_relevant"]["what_this_is"])
                 return {
                     "id": request["event"]["id"],
                     "body_check": {"ate": False, "slept": False, "sensation": "none"},

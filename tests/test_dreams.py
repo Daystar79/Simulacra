@@ -66,7 +66,7 @@ class TestDreams(unittest.TestCase):
                  "cues": ["paper"], "mood": {"wonder": 34}}
         sleeping, _ = self.turn("night", 80, {"dream": dream}, split=True)
         offer = sleeping[0]["dream_opportunity"]
-        self.assertEqual(offer["stage"], "REM")
+        self.assertEqual(offer["where_you_are_in_sleep"], "You're in the dreaming part of sleep.")
         self.assertEqual(offer["conversation"]["speaker"], "Ari")
         self.assertEqual(offer["memory"]["summary"], "An old ferry")
         self.assertEqual(self.memories(), [])
@@ -86,14 +86,14 @@ class TestDreams(unittest.TestCase):
         revisit, _ = self.turn("tomorrow", 1500, kind="incoming", text="Do you have any paper?")
         self.assertNotIn("waking_dream", revisit[0])
         recalled = next(m for m in revisit[0]["recalled_memories"] if m["id"] == "dream:night")
-        self.assertEqual(recalled["kind"], "dream")
+        self.assertIn("dreamed", recalled["how_it_comes_back"])
         self.assertEqual(len(self.memories()), 1)
 
     def test_sleep_activity_can_end_with_only_a_mood(self):
         self.turn("bed", 0, {"activity": {"op": "start", "kind": "nap", "state": "sleeping",
                                          "id": "nap", "duration_seconds": 30 * 60}})
         def wake(req):
-            self.assertEqual(req["dream_opportunity"]["stage"], "NREM")
+            self.assertIn("quieter part of sleep", req["dream_opportunity"]["where_you_are_in_sleep"])
             return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": req["event"]["id"], "dream": {"scene": "Hidden room", "mood": {"unease": 20}},
                     "activity": {"op": "complete", "id": "nap"}}
         loop.wake_character(self.db, wake, max_events=1)
@@ -108,7 +108,7 @@ class TestDreams(unittest.TestCase):
         self.turn("bed", 0, {"activity": {"op": "start", "kind": "nap", "state": "sleeping",
                                          "id": "nap", "duration_seconds": 30 * 60}})
         def decide(req):
-            self.assertEqual(req["activity"]["status"], "due")
+            self.assertIn("planned end has arrived", req["activity"]["where_it_stands"])
             self.assertIn("Process this due event", req["goal_guidance"])
             return {"id": req["event"]["id"], "dream": {"scene": "An empty harbor", "mood": {"wonder": 30}}}
         loop.wake_character(self.db, decide, max_events=1)
@@ -206,7 +206,7 @@ class TestDreams(unittest.TestCase):
                 loop.advance(connection, config, at)
 
         def read(request):
-            self.assertEqual(request["event"]["kind"], "idle")
+            self.assertEqual(request["event"]["what_this_turn_is"], "This is your own time. Nobody new has arrived, and the moment is yours to spend or leave quiet.")
             self.assertEqual(request["body"]["activity"], "awake")
             return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"], "activity": {
                 "op": "start", "id": "book", "kind": "reading", "state": "resting", "duration_seconds": 1200,
@@ -233,10 +233,11 @@ class TestDreams(unittest.TestCase):
         prepare_idle(511)
 
         def morning(request):
-            self.assertEqual(request["event"]["kind"], "idle")
+            self.assertEqual(request["event"]["what_this_turn_is"], "This is your own time. Nobody new has arrived, and the moment is yours to spend or leave quiet.")
             self.assertEqual(request["body"]["activity"], "awake")
             self.assertNotIn("activity", request)
-            self.assertEqual(request["maintenance_needs"]["last_wake_event_id"], "activity:overnight:due:1")
+            # The wake event ID is ledger bookkeeping; the time since waking is hers.
+            self.assertNotIn("last_wake_event_id", request["maintenance_needs"])
             self.assertIn("read a book", request["goal_guidance"])
             return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}
 
@@ -253,7 +254,7 @@ class TestDreams(unittest.TestCase):
             self.turn("try-to-read", 20, resume)
         self.turn("try-to-read", 20)
         waking, _ = self.turn("after-nap", 41)
-        self.assertEqual(waking[0]["event"]["activity_due"], "nap")
+        self.assertEqual(waking[0]["event"]["activity_that_came_due"], "nap")
         self.turn("after-nap", 41, resume)
         with loop.transaction(self.db) as connection:
             active = connection.execute("SELECT id FROM activities WHERE status='active'").fetchall()
@@ -288,7 +289,7 @@ class TestDreams(unittest.TestCase):
         self.turn("day", 0)
         self.turn("bed", 500, stimulus={"activity": "sleeping"})
         waking, _ = self.turn("wake", 575, {"dream": {"scene": "A quiet garden"}}, stimulus={"activity": "awake"})
-        self.assertEqual(waking[0]["dream_opportunity"]["stage"], "REM")
+        self.assertIn("dreaming part", waking[0]["dream_opportunity"]["where_you_are_in_sleep"])
         after, _ = self.turn("morning", 576)
         self.assertNotIn("waking_dream", after[0])
         self.assertNotIn("A quiet garden", json.dumps(after[0]))

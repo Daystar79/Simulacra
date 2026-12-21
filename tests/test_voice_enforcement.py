@@ -447,10 +447,11 @@ class TestVoiceLoopIntegration(unittest.TestCase):
             # Verify teaching + projection in prepared split
             split1 = seen_splits[0]
             self.assertIn("voice_contract", split1["static_prefix"])
-            self.assertEqual(split1["static_prefix"]["voice_contract"]["register"], "plain")
+            self.assertEqual(split1["static_prefix"]["voice_contract"]["how_you_usually_speak"], "Plain everyday speech.")
             vg = split1["dynamic_turn"]["voice_guidance"]
-            self.assertEqual(vg["active_mode"], "baseline")
-            self.assertEqual(vg["target_shift"], {"Elena": "Drops pleasantries; blunt two-beat replies."})
+            self.assertNotIn("active_mode", vg)
+            self.assertTrue(vg["how_your_voice_sits_right_now"])
+            self.assertEqual(vg["how_your_voice_changes_for_this_person"], {"Elena": "Drops pleasantries; blunt two-beat replies."})
             self.assertIn("technical/clinical dialect bleed", split1["dynamic_turn"]["reply_guidance"]["stance"])
 
             # Adopting a technical dialect is rejected on a plain card
@@ -485,7 +486,7 @@ class TestVoiceLoopIntegration(unittest.TestCase):
             )
             self.assertTrue(res2["events"][0]["resolved"])
             self.assertEqual(split1["prefix_hash"], turn2_splits[0]["prefix_hash"])
-            self.assertIn("Headache", turn2_splits[0]["dynamic_turn"]["voice_guidance"]["somatic_speech_cue"])
+            self.assertIn("headache", turn2_splits[0]["dynamic_turn"]["voice_guidance"]["what_your_body_does_to_your_voice"])
             self.assertIn("Non-sexual comfort", turn2_splits[0]["dynamic_turn"]["expression_guidance"])
             self.assertIn("headache is physical load", turn2_splits[0]["dynamic_turn"]["expression_guidance"])
 

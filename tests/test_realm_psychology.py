@@ -380,7 +380,7 @@ class TestModelPacketMachinery(unittest.TestCase):
 
     def test_psychology_ships_once_and_the_tier_names_the_flat_fields(self):
         _, packet = self.packet()
-        situational = packet["packet_tiers"]["situational"]
+        situational = packet["packet_tiers"]["this_turn"]
         self.assertNotIn("psychology", situational)
         self.assertNotIn("competing_drives", situational)
         self.assertEqual(situational["fields"],
@@ -397,9 +397,9 @@ class TestModelPacketMachinery(unittest.TestCase):
         self.assertIn("Neither has happened", packet["psychology"]["if_something_starts"])
         self.assertNotIn("leading_pull", packet)
         self.assertNotIn("winning_drive", json.dumps(packet))
-        self.assertEqual(packet["arbitration_status"], "no_pull_claimed")
-        self.assertNotIn("leading_pull", packet["packet_tiers"]["situational"].get("fields", []))
-        self.assertTrue(all("band_weight" not in d for d in packet["competing_drives"]))
+        self.assertIn("No pull is claiming you", packet["how_the_pulls_sit"])
+        self.assertNotIn("leading_pull", packet["packet_tiers"]["this_turn"].get("fields", []))
+        self.assertTrue(all("how_much_it_weighs_now" not in d for d in packet["competing_drives"]))
         # The stored tie-break winner is untouched, because telemetry and
         # residue read it. Body and history never did, and they still don't.
         self.assertTrue(tick["psychosomatic_snapshot"]["priority_arbitration"]["winning_drive"])
@@ -411,12 +411,19 @@ class TestModelPacketMachinery(unittest.TestCase):
             json.dumps(off["psychosomatic_snapshot"]["autonomic_state"], sort_keys=True))
 
     def test_answering_name_is_empty_without_a_card_name(self):
-        for stimulus, side in ((THREAT, "wound"), (RELIEF, "gift")):
+        # No card name means no invented name, and the side code isn't hers
+        # either: she experiences an old hurt close to the surface, not a
+        # side. The stored snapshot keeps the structure.
+        for stimulus, side, plain in ((THREAT, "wound", "An old hurt is close"),
+                                      (RELIEF, "gift", "Something steadier")):
             with self.subTest(side=side):
-                _, packet = self.packet(stimulus=stimulus)
-                answering = packet["psychology"]["answering"]
-                self.assertEqual(answering, {"side": side, "name": "", "from_card": False})
-                self.assertNotEqual(answering["name"], packet["psychology"]["what_stays_hard"])
+                tick, packet = self.packet(stimulus=stimulus)
+                self.assertEqual(tick["psychosomatic_snapshot"]["psychology"]["answering"],
+                                 {"side": side, "name": "", "from_card": False})
+                answering = packet["psychology"]["what_is_answering"]
+                self.assertTrue(answering.startswith(plain), answering)
+                self.assertNotIn("you know as", answering)
+                self.assertNotIn(packet["psychology"]["what_stays_hard"], answering)
 
     def test_no_catalog_identifier_reaches_a_real_model_packet(self):
         from scripts.golem_psychology import realm_psychology_catalog
@@ -585,7 +592,7 @@ class TestModelPacketMachinery(unittest.TestCase):
                      "status": "resolved",
                      "reply": "Don't tell me I'm looping. I know what a Remnant is."}])
         self.assertNotIn("active_focus", packet["identity_anchor"])
-        self.assertIn("Realm III loop", packet["identity_anchor"]["cognitive_bias"])
+        self.assertIn("Realm III loop", packet["identity_anchor"]["what_pressure_finds_in_you"])
         self.assertEqual(packet["identity_anchor"]["other_routes_you_know"],
                          ["the road her mother taught her"])
         self.assertIn("Gate of Direction", packet["recalled_memories"][0]["summary"])
@@ -600,6 +607,384 @@ class TestModelPacketMachinery(unittest.TestCase):
         _, urged = self.packet(stimulus={**THREAT, "urge": {"action": "reach for a hug",
                                                             "strength": 90}})
         self.assertEqual(urged.get("urge_plain"), "reach for a hug")
+
+
+class TestRemainingLabelSpecies(unittest.TestCase):
+    """Rob's follow-up: pull the remaining label species too.
+
+    Realm and mode were never the whole population. These tests scan a rich
+    packet -- voice, behavior, residue, dreams, goals, memories, a due
+    activity, a depiction ceiling -- across all ten Realms and the review
+    stimuli, because a label that only rides the behavior path is still a
+    label she could say out loud.
+    """
+
+    # Underscored identifiers can't occur innocently in plain prose, so any
+    # substring is a leak. Single ordinary words are checked as whole values
+    # and as keys instead: "stable" inside a mechanism is English, and
+    # banning it would ban the language the mechanisms are written in.
+    IDENTIFIERS = (
+        "brace_stonewall", "fawn_placate", "deflect_banter", "cold_withdrawal",
+        "preemptive_strike", "cool_politeness", "cheerful_competence",
+        "aloof_neutrality", "cool_professional_detachment",
+        "constrained_deliberative", "bypassed_reactive", "impulse_override",
+        "no_pull_claimed", "no_system_jargon", "age_gate", "concession_blocked",
+        "reactive_brevity", "behavior_timer", "fade_to_black", "systems_tech",
+        "corporate_ops", "sleep_debt", "key_point", "in_flight", "long_term",
+        "cognitive_regime", "pressure_band", "arbitration_status",
+        "defense_posture", "social_facade", "facade_type", "mask_strain",
+        "mask_fracture", "fracture_tell", "status_dynamic", "relational_momentum",
+        "active_mode", "band_weight", "drop_order", "somatic_telemetry",
+        "peripheral_perfusion", "postural_bracing",
+        "involuntary_response", "sleep_stage", "polyvagal", "conversation_intent",
+        "push_back", "previous_judgment", "suggested_evaluation", "drift_per_day",
+        "chunk_index", "chunks_total", "abstract_register_drift", "register_creep",
+        "crutch_opener", "tic_saturation", "cognitive_bias", "cognitive_gift",
+        "max_words_reactive", "generative_stance", "syntactical_engine",
+        "hard_bans", "banned_registers", "activity_due", "seconds_since_last_incoming",
+        "subjective_elapsed", "time_scale", "card_context", "DEFENSIVE_ACTIVE",
+        "GENERATIVE_ACTIVE", "ADULT_GATE",
+    )
+    WHOLE_VALUES = {
+        "intellectualize", "defensive", "generative", "constrained", "reactive",
+        "deliberative", "arbitrated", "dominant", "yielding", "equals",
+        "deference", "building", "deepening", "stable", "eroding", "brittle",
+        "suspended", "fractured", "blocked", "incoming", "idle", "plan",
+        "world", "wound", "gift", "none", "REM", "NREM", "sfw", "explicit",
+        "dormant", "active", "due", "resolved", "pending", "sent", "unavailable",
+        "detailed", "footnote", "episode", "physiological", "cognitive",
+        "inactivity", "environmental", "recreational", "executive", "advisory",
+        "situational", "baseline", "colloquial", "clinical", "freeze", "brace",
+        "decline", "boundary", "ask", "open", "prefer", "never", "allow",
+        "directive", "buffering", "evasive",
+    }
+    # IDs her decision has to echo back, and the ordinary words they happen
+    # to be. A branch called "plan" is a verb she can choose, not a
+    # classification of her, so the scan skips ID positions.
+    ID_KEYS = {"id", "event_id", "delivery_id", "request_id", "recipient",
+               "activity_that_came_due", "book", "person", "target",
+               "relationship_target", "interlocutor", "branch", "need",
+               "character_id", "kind"}
+
+    def rich(self, card, state, tick):
+        from scripts import golem_voice
+        from scripts.golem_loop_modules.projection import expression_guidance
+        snapshot = tick["psychosomatic_snapshot"]
+        return {
+            "identity_anchor": build_identity_anchor(card, state),
+            "voice_contract": golem_voice.build_voice_contract(card),
+            "voice_guidance": golem_voice.build_voice_guidance(
+                card, snapshot, relationship_target="Elena",
+                drift={"crutch_opener": {"opener": "well", "count": 3,
+                                         "guidance": "Opening with 'well' has become a crutch."}}),
+            "expression_guidance": expression_guidance(snapshot, "text"),
+            "current_goals": {"ferry": {"objective": "Fix the ferry.", "status": "dormant",
+                                        "horizon": "long_term", "motivation": "route"},
+                              "letter": {"objective": "Write back.", "status": "active"}},
+            "motivations": {"route": {"reason": "The island needs mail.", "strength": 70,
+                                      "status": "dormant"}},
+            "incentives": {"rush": {"trigger": "Someone wants it back early.",
+                                    "stake": "A rushed repair strands the crew."}},
+            "behavior_context": {
+                "possibilities": [{"id": "read", "discipline": "cognitive", "available": True},
+                                  {"id": "rest", "discipline": "inactivity", "available": True},
+                                  {"id": "eat", "discipline": "physiological", "available": False}],
+                "acquired": [{"id": "poetry", "parent": "creative", "capability": "write",
+                              "description": "Try writing a poem.", "event_id": "old",
+                              "available": True}],
+                "contacts": [{"id": "Elena", "available": True}],
+                "recent_delivery": [{"id": "d1", "event_id": "old", "recipient": "Elena",
+                                     "status": "in_flight"}],
+                "previous_judgment": {"event_id": "old", "choice": "refuse"},
+                "relational_context": {"Elena": {"emotional_safety": 40}},
+            },
+            "scene_time": {"elapsed_seconds": 600, "elapsed": "10 minutes",
+                           "subjective_elapsed": "about an hour", "time_scale": 2.0,
+                           "seconds_since_last_incoming": 600,
+                           "since_last_incoming": "10 minutes",
+                           "previous_contact": {"event_id": "old", "at": "2026-12-21T08:00:00+00:00",
+                                                "elapsed_seconds": 3600, "elapsed": "about an hour",
+                                                "subjective_elapsed": "2 hours", "topic": "the ferry"}},
+            "recalled_memories": [
+                {"id": "m1", "kind": "detailed", "summary": "The ferry knocked all winter."},
+                {"id": "episode:old", "kind": "episode", "detail": "key_point",
+                 "summary": "with Elena: A test ride confirmed the repair."},
+                {"id": "m2", "kind": "footnote", "summary": "A smell of tar."}],
+            "decision_residue": {
+                "event_id": "old", "chosen": "She left the ledger. | behavior select",
+                "available_because": ("winning_drive=keep_everyone_unrefusing; "
+                                      "arbitration=constrained_deliberative; regime=deliberative; "
+                                      "pressure_band=constrained; realm=III; mode=looping; "
+                                      "bias_state=DEFENSIVE_ACTIVE; defense_posture=brace_stonewall; "
+                                      "active_mode=defensive; she was tired"),
+                "consequence": "activity start overnight; reply sent",
+                "winning_drive": "keep_everyone_unrefusing", "relevance": 8,
+                "seconds_ago": 300.0, "interlocutor": "Elena"},
+            "recent": [{"id": "old", "kind": "idle", "status": "resolved",
+                        "at": "2026-12-21T08:00:00+00:00", "action": "She wrote a line.",
+                        "behavior_resolution": {"status": "blocked", "delivery_status": "in_flight",
+                                                "delivery_id": "d1"},
+                        "behavior": {"choice": "select", "branch": "write",
+                                     "reason": "The line wouldn't leave her alone."}},
+                       {"id": "older", "kind": "incoming", "status": "resolved",
+                        "relationship_target": "Elena", "related_delivery_id": "d1",
+                        "interpersonal_response": "declined", "reply": "Not tonight."}],
+            "activity": {"id": "overnight", "kind": "sleep", "status": "due",
+                         "state": "sleeping", "started_at": "2026-12-20T22:00:00+00:00",
+                         "due_at": "2026-12-21T06:00:00+00:00", "duration_seconds": 28800,
+                         "ended_at": None, "due_event_id": "activity:overnight:due:1",
+                         "revision": 1, "data": {"topic": "sleep"}},
+            "maintenance_needs": {"hunger": 65, "fatigue": 40, "sleep_debt": 30,
+                                  "activity": "awake", "suggested_evaluation": True,
+                                  "last_wake_event_id": "activity:overnight:due:1",
+                                  "pressing": ["hunger", "sleep_debt"]},
+            "pressing_needs": [{"need": "hunger", "level": 65, "band": 0,
+                                "cue": "Hunger sits in the stomach."},
+                               {"need": "sleep_debt", "level": 90, "band": 1,
+                                "cue": "Sleep debt is acute; the body demands sleep."}],
+            "body_echo": [{"field": "social_comfort", "value": 35, "band": "present",
+                           "at": "2026-12-21T08:00:00+00:00", "seconds_ago": 60.0}],
+            "dream_opportunity": {"stage": "REM",
+                                  "memory": {"kind": "footnote", "summary": "An old ferry"},
+                                  "guidance": "Imagine a private dream."},
+            "reading": {"book": "tokens", "title": "Book of Tokens", "chunk_index": 1,
+                        "chunks_total": 3, "words_total": 250,
+                        "position": "passage 2 of 3", "text": "The ferry knocked."},
+            "reading_shelf": {"books": [{"id": "tokens", "title": "Book of Tokens",
+                                         "words_total": 250, "chunks_total": 3,
+                                         "next_chunk": 1, "finished": False}],
+                              "guidance": "These books are really available."},
+            "relationship_state": {"baseline": {"emotional_safety": 70},
+                                   "values": {"emotional_safety": 49},
+                                   "drift_per_day": {"emotional_safety": 0.5},
+                                   "updated_at": "2026-12-21T09:00:00+00:00",
+                                   "target": "Elena",
+                                   "card_context": {"dynamic": "old friends"}},
+            "app_render": {"depiction": "fade_to_black", "guide": "A guide."},
+            "expectations": {"reading": {"benefit": 60, "cost": 20}},
+            "notebook_page": "Chapter four still isn't right.",
+            "behavior_guidance": {
+                "recent_action_pattern": {"repeated": True, "consecutive_count": 3,
+                                          "action": "the notebook again in her own time"},
+                "recent_reply_pattern": {"repeated_opener": True, "consecutive_count": 2,
+                                         "opener": "well", "echoing_user": True},
+                "voice_drift": {"register_creep": {"terms": ["pipeline"],
+                                                   "guidance": "Pull back to plain speech."}}},
+        }
+
+    def scan(self, packet):
+        leaks = []
+        def walk(value, path="", key=None):
+            if isinstance(value, dict):
+                for name, item in value.items():
+                    # somatic_map is banned as a packet key and allowed in
+                    # guidance, where it's a decision field she has to fill.
+                    if name in self.IDENTIFIERS or name in ("somatic_map", "kind", "status", "source",
+                                                            "trigger", "discipline",
+                                                            "depiction", "stage", "band",
+                                                            "field", "values"):
+                        # activity.kind is the ID she names to finish it.
+                        if not (name == "kind" and path.endswith("activity")):
+                            leaks.append(f"key {path}.{name}")
+                    walk(item, f"{path}.{name}", name)
+            elif isinstance(value, list):
+                for index, item in enumerate(value):
+                    walk(item, f"{path}[{index}]", key)
+            elif isinstance(value, str):
+                for identifier in self.IDENTIFIERS:
+                    if identifier in value:
+                        leaks.append(f"{identifier} in {path}: {value[:90]!r}")
+                if key not in self.ID_KEYS and value.strip() in self.WHOLE_VALUES:
+                    leaks.append(f"value {path}={value!r}")
+        walk(packet)
+        return leaks
+
+    def test_no_label_species_reaches_a_rich_packet_in_any_realm(self):
+        from scripts.golem_loop_modules.projection import prompt_cache_split
+        from scripts.golem_psychology import realm_psychology_catalog
+        realms = realm_psychology_catalog()["realms"]
+        stimuli = (THREAT, RELIEF, QUIET, {"elapsed_ms": 0, "threat_level": 95},
+                   {"elapsed_ms": 0, "threat_level": 40, "realm_hits": {"VI": 80}},
+                   {"elapsed_ms": 0, "activity": "sleeping", "threat_level": 0})
+        defenses = ("brace_stonewall", "intellectualize", "fawn_placate",
+                    "deflect_banter", "cold_withdrawal", "preemptive_strike")
+        facades = ("cool_politeness", "cheerful_competence", "aloof_neutrality",
+                   "cool_professional_detachment")
+        for index, (key, profile) in enumerate(realms.items()):
+            card = {"name": "Synthetic",
+                    "active_focus": f"Realm {key} — {profile['name']}",
+                    "latent_anchors": ["Realm VI — Compassion"],
+                    "cognitive_bias": "Closed Account — keeps the file shut",
+                    "cognitive_gift": "The Ledger",
+                    "defense_posture_default": defenses[index % len(defenses)],
+                    "social_facade_default": facades[index % len(facades)],
+                    "voice": {"baseline": "Plain and brisk.", "register": "plain",
+                              "banned_registers": ["clinical", "systems_tech", "corporate_ops"],
+                              "conversational_stance": "directive",
+                              "verbal_defense": "goes terse and practical",
+                              "generative_stance": "shows someone the next step",
+                              "syntactical_engine": "short clauses",
+                              "hard_bans": ["Corporate speak"], "contractions": "prefer",
+                              "max_words_reactive": 30,
+                              "cadence": {"typical_words": [8, 45], "sentence_style": "clipped"},
+                              "relational_verbal_shifts": {"Elena": "Drops pleasantries."}},
+                    "transformation_weights": {"latent_anchors": {"Realm_VI": 20}}}
+            state, _ = golem.overlay_log(card, None)
+            for stimulus in stimuli:
+                with self.subTest(realm=key, stimulus=stimulus):
+                    tick = golem.run_golem(state, dict(stimulus), history={})
+                    request = {"tick": tick,
+                               "event": {"id": "syn", "kind": "idle",
+                                         "trigger": "behavior_timer",
+                                         "depiction": "fade_to_black",
+                                         "activity_due": "overnight",
+                                         "request_id": "company",
+                                         "scene_characters": ["synthetic", "elena"]},
+                               "at": "2026-12-21T09:00:00-08:00", "character": {},
+                               **self.rich(card, state, tick)}
+                    for packet in (decision_context(request), prompt_cache_split(request)):
+                        self.assertEqual(self.scan(packet), [])
+                    # The machinery didn't vanish. It moved where it belongs.
+                    snapshot = tick["psychosomatic_snapshot"]
+                    self.assertIn(snapshot["autonomic_state"]["pressure_band"],
+                                  ("open", "constrained", "reactive"))
+                    self.assertEqual(snapshot["social_mask"]["facade_type"],
+                                     facades[index % len(facades)])
+
+    def test_the_substance_arrives_instead_of_the_labels(self):
+        card = {"name": "Synthetic", "active_focus": "Realm III — Identity",
+                "cognitive_bias": "Closed Account", "defense_posture_default": "brace_stonewall",
+                "social_facade_default": "cool_politeness",
+                "voice": {"baseline": "Plain.", "register": "plain",
+                          "verbal_defense": "goes terse", "hard_bans": ["Corporate speak"]}}
+        state, _ = golem.overlay_log(card, None)
+        tick = golem.run_golem(state, dict(THREAT), history={})
+        packet = decision_context({"tick": tick, "event": {"id": "x", "kind": "incoming", "activity_due": "overnight",
+                                                           "text": "We need to talk."},
+                                   "at": "2026-12-21T09:00:00-08:00", "character": {},
+                                   **self.rich(card, state, tick)})
+        self.assertIn("brace and go still behind your own wall",
+                      packet["psychology"]["how_you_protect_yourself_right_now"])
+        self.assertIn("Closed Account", packet["psychology"]["what_is_answering"])
+        self.assertEqual(packet["mask"]["effort_it_is_taking"],
+                         tick["psychosomatic_snapshot"]["social_mask"]["mask_strain"])
+        self.assertIn("cool politeness", packet["mask"]["face_people_usually_meet"])
+        self.assertIn("Pressure has narrowed your thinking",
+                      packet["body"]["how_your_thinking_sits"])
+        self.assertIn("still the one choosing", packet["body"]["how_your_thinking_sits"])
+        bond = next(iter(packet["relational_vectors"].values()))
+        self.assertIn("upper hand", bond["how_you_stand_with_each_other"])
+        self.assertIn("steady", bond["where_this_bond_is_going"])
+        self.assertIsInstance(bond["resentment_friction"], int)
+        # Hard lines stay obligations, including the age line and her card's own.
+        lines = packet["packet_tiers"]["must_respect"]["lines_you_must_not_cross"]
+        self.assertTrue(any("Sexual content is not permitted here, without exception" in line
+                            for line in lines))
+        self.assertTrue(any("Don't concede calmly" in line for line in lines))
+        self.assertIn("Corporate speak", lines)
+        limits = packet["packet_tiers"]["this_turn"]["limits_pressure_sets"]
+        self.assertEqual(limits["most_optional_marked_lines"], 2)
+        self.assertIn("isn't available", limits["conceding"])
+        # Residue keeps what she chose and why, and loses the telemetry that
+        # was filed beside it.
+        residue = packet["decision_residue"]
+        self.assertIn("She left the ledger.", residue["chosen"])
+        self.assertEqual(residue["available_because"], "she was tired")
+        self.assertIn("you started overnight", residue["consequence"])
+        # IDs she has to echo back are still IDs.
+        self.assertEqual(packet["activity"]["id"], "overnight")
+        self.assertEqual(packet["event"]["activity_that_came_due"], "overnight")
+        self.assertEqual([p["id"] for p in packet["behavior_context"]["possibilities"]],
+                         ["read", "rest", "eat"])
+        self.assertEqual([n["need"] for n in packet["pressing_needs"]], ["hunger", "sleep"])
+        self.assertIn("insisting", packet["pressing_needs"][1]["how_pressing"])
+        self.assertIn("Fade out", packet["app_render"]["how_far_depiction_may_go"])
+        self.assertIn("You refused",
+                      packet["behavior_context"]["what_you_decided_about_this_before"])
+        self.assertIn("approximate recollection",
+                      packet["recalled_memories"][1]["how_it_comes_back"])
+
+    def test_quiet_keeps_her_tendency_without_claiming_a_defense(self):
+        card = {"name": "Synthetic", "active_focus": "Realm III — Identity",
+                "defense_posture_default": "cold_withdrawal"}
+        state, _ = golem.overlay_log(card, None)
+        tick = golem.run_golem(state, dict(QUIET), history={})
+        packet = decision_context({"tick": tick, "event": {"id": "x", "kind": "idle"},
+                                   "at": "2026-12-21T09:00:00-08:00", "character": {},
+                                   "identity_anchor": build_identity_anchor(card, state)})
+        self.assertNotIn("how_you_protect_yourself_right_now", packet["psychology"])
+        self.assertIn("go cool and step back",
+                      packet["identity_anchor"]["how_you_tend_to_protect_yourself"])
+        self.assertIn("your own time", packet["event"]["what_this_turn_is"])
+        self.assertIn("usual room", packet["body"]["how_your_thinking_sits"])
+
+    def test_a_body_that_took_the_lead_says_so_without_a_circuit_name(self):
+        for stimulus in ({"elapsed_ms": 0, "threat_level": 95},
+                         {"elapsed_ms": 0, "threat_level": 95, "fatigue": 90}):
+            tick = golem.run_golem(synthetic("Realm VI — Compassion"), dict(stimulus), history={})
+            packet = decision_context({"tick": tick, "event": {"id": "x", "kind": "incoming"},
+                                       "at": "2026-12-21T09:00:00-08:00", "character": {}})
+            self.assertIn("Your body has taken the lead", packet["body"]["how_your_thinking_sits"])
+            self.assertIn("moved before any pull could be weighed", packet["how_the_pulls_sit"])
+            lines = packet["packet_tiers"]["must_respect"]["lines_you_must_not_cross"]
+            self.assertTrue(any("brief and raw" in line for line in lines))
+            self.assertEqual(self.scan(packet), [])
+
+    def test_a_real_wake_turn_carries_no_labels_either(self):
+        # decision_context is the only path, but the wake path is where a
+        # host actually meets it, with behavior and a timer attached.
+        import tempfile
+        from datetime import datetime, timedelta, timezone
+        from pathlib import Path
+        from scripts import golem_loop as loop
+        from scripts.golem_loop_modules import behavior
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            card = root / "card.yaml"
+            card.write_text(
+                "name: Mira\ncharacter_id: mira\nage: 30\ncanon_adult: true\n"
+                "active_focus: Realm IV — Will\ndefense_posture_default: brace_stonewall\n"
+                "social_facade_default: cheerful_competence\n"
+                "voice: {baseline: Plain and brisk., register: plain, "
+                "banned_registers: [clinical, systems_tech], max_words_reactive: 30}\n"
+                "goals: {ferry: {objective: Fix the ferry., horizon: long_term}}\n",
+                encoding="utf-8")
+            db = root / "mira.sqlite3"
+            start = datetime.now(timezone.utc) - timedelta(minutes=10)
+            loop.initialize_character(db, card, character_id="mira",
+                                      history_at=start.isoformat())
+            with loop.transaction(db) as conn:
+                behavior.configure(conn, loop.runtime_config(conn),
+                                   {"interval_seconds": 30, "capabilities": ["read", "write"],
+                                    "contacts": {"ari": {"channel": "room"}}}, start)
+            seen = []
+            def decide(request):
+                seen.append(request)
+                return {"id": request["event"]["id"], "character_id": "mira",
+                        "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                        "behavior": {"choice": "inactive", "reason": "She wants quiet."}}
+            loop.wake_character(db, decide, max_events=1)
+            self.assertTrue(seen)
+            self.assertEqual(self.scan(seen[0]), [])
+            self.assertIn("a moment has come to decide",
+                          seen[0]["event"]["what_this_turn_is"])
+            # And an incoming turn, where the reply and body guidance ride
+            # along. The decision contract names its own fields there, which
+            # is the one place identifiers belong.
+            seen.clear()
+            def answer(request):
+                seen.append(request)
+                return {"id": request["event"]["id"], "character_id": "mira",
+                        "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                        "reply": "Give me a minute with the linkage."}
+            loop.wake_character(db, answer, max_events=1, event={
+                "id": "knock", "kind": "incoming", "relationship_target": "ari",
+                "text": "We need the ferry back tonight.",
+                "stimulus": {"threat_level": 60, "social_pressure": 30,
+                             "appraisal": {"unease": 55},
+                             "conversation": {"conflict": "goal"}}})
+            self.assertEqual(self.scan(seen[0]), [])
+            self.assertIn("push back", seen[0]["how_youre_leaning_in_this_conversation"])
 
 
 if __name__ == "__main__":

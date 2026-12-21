@@ -82,8 +82,8 @@ class TestGoalEvolution(unittest.TestCase):
 
         def decide(packet):
             context = packet["dynamic_turn"]
-            self.assertEqual(context["event"]["kind"], "idle")
-            self.assertEqual(packet["static_prefix"]["current_goals"]["perform"]["status"], "active")
+            self.assertEqual(context["event"]["what_this_turn_is"], "This is your own time. Nobody new has arrived, and the moment is yours to spend or leave quiet.")
+            self.assertEqual(packet["static_prefix"]["current_goals"]["perform"]["where_it_stands"], "You're working on this.")
             self.assertIn("concrete feasible step", context["goal_guidance"])
             return {
                 "body_check": {"ate": False, "slept": False, "sensation": "none"}, 
@@ -109,7 +109,7 @@ class TestGoalEvolution(unittest.TestCase):
             idle = loop.advance(connection, config, start)
             request = loop.pending_request(connection)
             context = loop.decision_context(request)
-            self.assertEqual(context["event"]["kind"], "idle")
+            self.assertEqual(context["event"]["what_this_turn_is"], "This is your own time. Nobody new has arrived, and the moment is yours to spend or leave quiet.")
             self.assertEqual(context["body"]["activity"], "awake")
             self.assertIn("awake or resting for daytime downtime", context["goal_guidance"])
             self.assertIn("read a book", context["goal_guidance"])
@@ -171,7 +171,7 @@ class TestGoalEvolution(unittest.TestCase):
 
         def reflect(packet):
             request = packet["dynamic_turn"]
-            self.assertEqual(request["event"]["kind"], "idle")
+            self.assertEqual(request["event"]["what_this_turn_is"], "This is your own time. Nobody new has arrived, and the moment is yours to spend or leave quiet.")
             self.assertIn("missed-rehearsal", {item["id"] for item in request["recalled_memories"]})
             self.assertIn("explanation", {item["id"] for item in request["recent"]})
             self.assertIn("separate remember entry", request["goal_guidance"])
@@ -212,23 +212,23 @@ class TestGoalEvolution(unittest.TestCase):
                                             "evidence": "Realized performing had begun to feel like an obligation."}},
             "goal_events": {"perform": {"status": "dormant", "evidence": "Decided to take a break."}},
         })
-        self.assertNotIn("seconds_since_last_incoming", first["scene_time"])
+        self.assertNotIn("seconds_since_someone_last_spoke", first["scene_time"])
         day_two = turn("reflect", 2, "world", {})
         self.assertEqual(day_two["scene_time"]["elapsed_seconds"], 172800)
-        self.assertEqual(day_two["scene_time"]["seconds_since_last_incoming"], 172800)
+        self.assertEqual(day_two["scene_time"]["seconds_since_someone_last_spoke"], 172800)
         self.assertEqual(day_two["scene_time"]["elapsed"], "2 days")
-        self.assertEqual(day_two["scene_time"]["since_last_incoming"], "2 days")
-        self.assertEqual(day_two["scene_time"]["time_scale"], 1.0)
-        self.assertEqual(day_two["scene_time"]["subjective_elapsed"], "2 days")
+        self.assertEqual(day_two["scene_time"]["since_someone_last_spoke"], "2 days")
+        self.assertEqual(day_two["scene_time"]["how_time_is_moving_for_you"], 1.0)
+        self.assertEqual(day_two["scene_time"]["how_long_it_felt"], "2 days")
         self.assertEqual(day_two["motivations"]["music"],
-                         {"reason": "Enjoys playing", "strength": 30, "status": "dormant"})
+                         {"reason": "Enjoys playing", "strength": 30, "where_it_stands": "This is quiet in you just now, not gone."})
         self.assertEqual(day_two["motivation_evidence"]["music"]["at"], start.isoformat())
-        self.assertEqual(day_two["current_goals"]["perform"]["status"], "dormant")
+        self.assertIn("resting", day_two["current_goals"]["perform"]["where_it_stands"])
         day_three = turn("return", 3, "incoming", {})
         self.assertEqual(day_three["scene_time"]["elapsed_seconds"], 86400)
-        self.assertEqual(day_three["scene_time"]["seconds_since_last_incoming"], 259200)
+        self.assertEqual(day_three["scene_time"]["seconds_since_someone_last_spoke"], 259200)
         self.assertEqual(day_three["scene_time"]["elapsed"], "about a day")
-        self.assertEqual(day_three["scene_time"]["since_last_incoming"], "3 days")
+        self.assertEqual(day_three["scene_time"]["since_someone_last_spoke"], "3 days")
 
     def test_returning_speaker_sees_own_gap_despite_intervening_turns(self):
         start = datetime.now(timezone.utc) - timedelta(days=1)
@@ -247,21 +247,21 @@ class TestGoalEvolution(unittest.TestCase):
 
         first = turn("confidence", 0, "incoming", topic="confidence",
                      stimulus={"caller_or_target": " Ari ", "appraisal": {"unease": 80}})
-        self.assertNotIn("previous_contact", first["scene_time"])
+        self.assertNotIn("last_time_with_this_person", first["scene_time"])
         turn("practice", 110, "world")
         turn("visitor", 119, "incoming", relationship_target="Nia")
         resumed = turn("return", 121, "incoming", relationship_target="Ari")
         self.assertEqual(resumed["scene_time"]["elapsed_seconds"], 120)
         self.assertEqual(resumed["scene_time"]["elapsed"], "2 minutes")
-        self.assertEqual(resumed["scene_time"]["seconds_since_last_incoming"], 120)
-        self.assertEqual(resumed["scene_time"]["previous_contact"], {
-            "event_id": "confidence", "at": start.isoformat(), "elapsed_seconds": 7260,
-            "elapsed": "2 hours", "subjective_elapsed": "2 hours", "topic": "confidence",
+        self.assertEqual(resumed["scene_time"]["seconds_since_someone_last_spoke"], 120)
+        self.assertEqual(resumed["scene_time"]["last_time_with_this_person"], {
+            "at": start.isoformat(), "elapsed_seconds": 7260,
+            "elapsed": "2 hours", "how_long_it_felt": "2 hours", "topic": "confidence",
         })
         self.assertFalse(any(item["id"] == "confidence" for item in resumed["recent"]))
         self.assertIn("acknowledge the pause", resumed["reply_guidance"]["continuity"])
         anonymous = turn("anonymous", 122, "incoming")
-        self.assertNotIn("previous_contact", anonymous["scene_time"])
+        self.assertNotIn("last_time_with_this_person", anonymous["scene_time"])
 
     def test_remember_entry_repaired_through_real_wake(self):
         # Alias keys and unknown keys in a remember entry are repaired by the

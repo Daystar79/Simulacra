@@ -109,16 +109,16 @@ PRESSING_NEED_BANDS = {
 }
 PRESSING_NEED_CUES = {
     "sleep_debt": (
-        "Sleep debt presses on the body; drowsiness rides under every thought.",
-        "Sleep debt is acute; the body demands sleep even if she chooses otherwise.",
+        "You are owed sleep, and drowsiness rides under every thought.",
+        "You are badly owed sleep; your body demands it even if you choose otherwise.",
     ),
     "hunger": (
         "Hunger sits in the stomach and colors attention; eating would help.",
-        "Hunger is acute and hard to set aside; the body insists.",
+        "Hunger is hard to set aside now; your body insists.",
     ),
     "fatigue": (
         "Fatigue weighs on the limbs and slows deliberate effort.",
-        "Fatigue is acute; effort costs visibly more than it should.",
+        "Fatigue has gone past ordinary tiredness; effort costs visibly more than it should.",
     ),
 }
 # A need pressing longer than this raises a host-side operator flag, visible at

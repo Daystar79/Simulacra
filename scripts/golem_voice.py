@@ -1089,7 +1089,7 @@ def build_voice_contract(card: dict[str, Any] | None) -> dict[str, Any]:
     contract: dict[str, Any] = {
         "identity_lock": (
             "Speak strictly as the character in identity_anchor, never as an AI assistant, therapist, or systems analyst. "
-            "Translate Golem physiology and telemetry numbers into lived plain speech; never echo field names or clinical jargon."
+            "Turn body readings into lived plain speech; never echo field names or clinical jargon."
         ),
         "action_before_words": (
             "Open reply with separate optional *marked lines* for an observable action, visible emotion, "
@@ -1097,8 +1097,8 @@ def build_voice_contract(card: dict[str, Any] | None) -> dict[str, Any]:
             "Put dialogue on its own line after them. Keep private thoughts and bodily readings off-page."
         ),
         "rules_enforced_at_resolve": (
-            "Resolve rejects off-page/Golem terminology leaks, psychological labels, banned dialogue markers, "
-            "markdown/bracketed tells, stage placement and unmarked narration, reactive concession or speech overflow, "
+            "A reply gets rejected if machinery or psychological labels leak into it, along with banned dialogue markers, "
+            "markdown/bracketed tells, stage placement and unmarked narration, a calm concession or long speech her body couldn't have produced, "
             "card forbidden openers/phrases, "
             "and technical/clinical dialect bleed."
         ),
@@ -1158,14 +1158,14 @@ def build_voice_guidance(
     if regime == "reactive" or body.get("involuntary_response") == "freeze":
         active_mode = "reactive"
         stance_cue = (
-            "Reactive/freeze regime: drop polished framing and deliver a clipped, raw vocal reflex or silence."
+            "Her body has taken the lead, so polished framing isn't available. Words, if they come, come clipped and raw, or she goes quiet."
         )
         if profile["verbal_defense"]:
             stance_cue += f" Under strain this character defaults to: {profile['verbal_defense']}."
     elif pressure_is_constrained(body) or regime == "constrained_deliberative":
         active_mode = "constrained"
         stance_cue = (
-            "Constrained deliberation: stay in character and keep choosing, but do not concede, "
+            "Pressure has narrowed things without taking the choice away. Stay herself and keep choosing, but do not concede, "
             "keep the spoken reply short, and use at most two optional marked lines. "
             "Secondary goals remain visible and weigh less than the strongest pressure."
         )
@@ -1173,14 +1173,14 @@ def build_voice_guidance(
             stance_cue += f" Under strain this character defaults to: {profile['verbal_defense']}."
     elif bias_state == "DEFENSIVE_ACTIVE" or mask_fracture or mask_strain >= 55:
         active_mode = "defensive"
-        stance_cue = profile["verbal_defense"] or "Defensive pressure: guard the voice, deflect, or shorten replies."
+        stance_cue = profile["verbal_defense"] or "Something in her is guarding itself; the voice can deflect or go shorter."
     elif bias_state == "GENERATIVE_ACTIVE":
         active_mode = "generative"
-        stance_cue = profile["generative_stance"] or profile["baseline"] or "Grounded safety: speak in open baseline voice."
+        stance_cue = profile["generative_stance"] or profile["baseline"] or "She feels grounded enough to speak in her ordinary, open voice."
     else:
         active_mode = "baseline"
         parts = [p for p in (profile["baseline"], profile["conversational_stance"]) if p]
-        stance_cue = " | ".join(parts) if parts else "Use the character's baseline everyday voice."
+        stance_cue = " | ".join(parts) if parts else "Use her ordinary everyday voice."
 
     guidance: dict[str, Any] = {
         "active_mode": active_mode,
@@ -1200,10 +1200,10 @@ def build_voice_guidance(
             f"Keep spoken dialogue in {profile['register']} everyday speech; do not slip into technical, clinical, or ops dialect."
         )
     elif profile["register"]:
-        register_notes.append(f"Hold the card's {profile['register']} register without leaking Golem or framework terms.")
+        register_notes.append(f"Hold her {profile['register']} way of speaking without letting machinery terms into it.")
     else:
         register_notes.append(
-            "Translate body/telemetry cues into plain lived speech; avoid clinical, corporate, or system terminology."
+            "Turn body cues into plain lived speech; avoid clinical, corporate, or system terminology."
         )
     native_vocab = sorted(set(profile["signature_terms"]) | set(profile["knowledge_terms"]))
     if native_vocab:
@@ -1224,7 +1224,7 @@ def build_voice_guidance(
     elif active_mode == "constrained":
         cap = constrained_word_cap(profile["max_words_reactive"])
         register_notes.append(
-            f"Constrained band: concession stays blocked, spoken words stay under {cap}, "
+            f"While pressure has her this wound up, a calm concession isn't available, spoken words stay under {cap}, "
             "and at most two optional marked lines."
         )
     guidance["register_rule"] = " ".join(register_notes)
@@ -1232,7 +1232,7 @@ def build_voice_guidance(
     # Somatic-to-speech delivery cues (including expanded Golem strain & thermal state)
     somatic_speech: list[str] = []
     if body.get("involuntary_response") == "freeze":
-        somatic_speech.append("Freeze response: stall, answer late, or keep words minimal.")
+        somatic_speech.append("Her body froze; she may stall, answer late, or keep words minimal.")
     if telemetry.get("register_shift", 50) >= 58:
         somatic_speech.append("Tension tightens vocal pitch and clips phrasing.")
     elif telemetry.get("register_shift", 50) <= 42:
@@ -1240,7 +1240,7 @@ def build_voice_guidance(
     if telemetry.get("energy_expenditure", 0) >= 45:
         somatic_speech.append("Breath/effort breaks longer sentences short.")
     if (body.get("headache") or 0) >= 40:
-        somatic_speech.append("Headache load makes long explanations costly; keep phrasing blunt or brief.")
+        somatic_speech.append("A headache makes long explanations costly; keep phrasing blunt or brief.")
     if (body.get("ocular_fatigue") or 0) >= 40:
         somatic_speech.append("Eye strain wears down focus; skip dense detail.")
     if (body.get("musculoskeletal_soreness") or 0) >= 50:

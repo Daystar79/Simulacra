@@ -125,7 +125,7 @@ Configured autonomous hosts receive `behavior_context` and can return the option
   },
   "emotions": {"interest": 35, "relief": 20},
   "current_cues": ["head: ache (55)", "whole_body: social comfort (35)"],
-  "winning_drive": "rest_and_regroup",
+  "leading_pull": "One pull is toward rest and regrouping.",
   "arbitration_status": "arbitrated",
   "mask": {"facade_type": "cool_politeness", "mask_strain": 18, "mask_fracture": false},
   "relational_vectors": {
@@ -167,8 +167,8 @@ Configured autonomous hosts receive `behavior_context` and can return the option
       "cognitive_regime": "deliberative"
     },
     "situational": {
-      "winning_drive": "rest_and_regroup",
       "arbitration_status": "arbitrated",
+      "fields": ["leading_pull", "psychology", "competing_drives"],
       "mask": {"facade_type": "cool_politeness", "mask_strain": 18, "mask_fracture": false},
       "somatic_cues": ["head: ache (55)"],
       "relational_stance": {"target": "Elena", "vector": {"emotional_safety": 72}}
@@ -178,7 +178,7 @@ Configured autonomous hosts receive `behavior_context` and can return the option
       "fields": ["emotions", "reply_guidance", "expression_guidance", "voice_guidance", "body.somatic_telemetry"]
     },
     "drop_order": ["advisory", "situational"],
-    "instruction": "Must-respect is mandatory even under context pressure. Keep situational when you can. Advisory fields may be dropped."
+    "instruction": "Must-respect is mandatory even under context pressure. Keep situational, including the flat fields it names, when you can. Advisory fields may be dropped."
   }
 }
 ```
@@ -190,7 +190,7 @@ The compact packet stays flat so existing hosts keep reading `body`, `event`, an
 | Tier | Drop under pressure? | What it carries |
 |---|---|---|
 | **Must-respect** | Never | Short identity lock. Hard bans that are actually binding this turn: `no_system_jargon` (always), the card's own `hard_bans` when the card defines them, `age_gate` when `ADULT_GATE:RESTRICTED` fired, `concession_blocked` when stress or arousal is at least 40 or the regime is reactive or constrained, and `reactive_brevity` only in the full reactive bypass. The current cognitive regime. Any active `pressing_needs`. |
-| **Situational** | Only after advisory is already gone | Winning drive, mask state, one or two somatic cues, the single most relevant memory or prior decision (a surfaced `decision_residue` wins when it still matches this event), and relational stance toward the current interlocutor. In the constrained band, also the speech limits and down-weighted secondary goals. |
+| **Situational** | Only after advisory is already gone | The flat fields named in `situational.fields` (`leading_pull` on active turns, `psychology`, and plain-language `competing_drives`, shipped once rather than copied into the tier), mask state, one or two somatic cues, the single most relevant memory or prior decision (a surfaced `decision_residue` wins when it still matches this event), and relational stance toward the current interlocutor. In the constrained band, also the speech limits and down-weighted secondary goals. |
 | **Advisory** | Yes | The flat fields named in `advisory.fields`: the full `emotions` set, `body.somatic_telemetry`, guidance prose (`reply_guidance`, `goal_guidance`, `expression_guidance`, `voice_guidance`), and `recalled_memories`. Weakly matched memories are repeated as short `weak_memories` so a host that keeps only the tiers still knows they were the low-priority ones. |
 
 `drop_order` is `["advisory", "situational"]`. Do not drop `must_respect`. The identity anchor and voice contract in `static_prefix` are the stable copy of the identity lock; the tier repeats a short form so it survives a truncated dynamic turn.
@@ -248,7 +248,7 @@ In `body`, **`activity` is always present**, and every other field is **omitted 
 | `current_cues` | `string[]` (0–2 items) | Up to 2 most salient bodily sensations this tick. Quiet turns may be `[]`. |
 | `maintenance_needs` / `pressing_needs` | `hunger`, `fatigue`, `sleep_debt` | Felt pressures, **not commands**. When `pressing_needs` is non-empty on an `idle` turn, either address it or return `need_deferral`. |
 | `body_echo` | list (≤ 3) | Last few self-reported sensations with `band` (`faint` \| `present` \| `strong`) and `seconds_ago`. |
-| `winning_drive`, `arbitration_status`, `mask`, `initiative`, `impulse` | strings / object | Top active drive and how it won: `arbitrated`, `constrained_deliberative` (intermediate band; secondary drives carry `band_weight` 0.35), `bypassed_reactive`, or `impulse_override`. Mask is facade strain and fracture. |
+| `leading_pull`, `competing_drives`, `arbitration_status`, `mask`, `initiative`, `urge_plain` | strings / list / object | Pulls in plain words, never machinery identifiers. `leading_pull` is the strongest pressure on an active turn and is absent when quiet claims no pull (`arbitration_status: no_pull_claimed`); other statuses are `arbitrated`, `constrained_deliberative` (secondary pulls carry `band_weight` 0.35), `bypassed_reactive`, or `impulse_override`. A host-supplied urge arrives as `urge_plain`. Impulse, drive, and shape identifiers stay in the stored snapshot and telemetry, where arbitration and residue depend on them; hosts that parsed them from the compact packet should read `tick.psychosomatic_snapshot.priority_arbitration` instead. Mask is facade strain and fracture. |
 | `relational_vectors` / `relationship_state` | object | Current speaker's bond scores (`emotional_safety`, `respect_competence`, `resentment_friction`, `status_dynamic`, etc.). |
 | `reply_guidance`, `goal_guidance`, `expression_guidance`, `app_render` | strings / object | Turn-specific reminders and host depiction ceiling (`sfw` \| `fade_to_black` \| `explicit`). |
 
@@ -371,7 +371,7 @@ Small Language Models struggle most with (1) large JSON context dilution, (2) ec
 1. Always request **`split_cache=True`** (`--split-cache`). Put `static_prefix` into the system prompt so it stays cached across turns.
 2. Read `dynamic_turn.packet_tiers` before the flat fields. **`must_respect` is obligatory even under context pressure.** If the window is small (≤ 4K–8K tokens), drop in `drop_order`:
    1. Drop `advisory` first (full `emotions`, `body.somatic_telemetry`, guidance prose, weakly matched `recalled_memories`).
-   2. Drop `situational` only when the window still does not fit. Keep it whenever you can: winning drive, mask, one or two cues, the one relevant memory or `decision_residue`, and the current interlocutor.
+   2. Drop `situational` only when the window still does not fit. Keep it whenever you can, including the flat fields it names: leading pull and psychology, mask, one or two cues, the one relevant memory or `decision_residue`, and the current interlocutor.
    3. Never drop `must_respect`, `static_prefix` identity/voice, or `event.id`.
 3. `voice_guidance.active_mode` may be `constrained`. That is not the reactive bypass: keep choosing, do not concede, and stay inside the word cap in `situational.constraints`.
 

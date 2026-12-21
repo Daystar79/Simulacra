@@ -359,5 +359,108 @@ class TestRealmPsychology(unittest.TestCase):
             self.assertFalse([t for t in strings if banned in t], banned)
 
 
+class TestModelPacketMachinery(unittest.TestCase):
+    """What the model renders from, after Rob's strict reading of ruling 7.
+
+    Identifiers stay in the stored snapshot, where arbitration, telemetry,
+    and residue depend on them. The compact packet gets plain pulls once.
+    """
+
+    def packet(self, focus="Realm III — Identity", stimulus=THREAT, **extra):
+        tick = golem.run_golem(synthetic(focus), dict(stimulus), history={})
+        request = {"tick": tick, "event": {"id": "syn-packet", "kind": "incoming"},
+                   "at": "2026-12-21T09:00:00-08:00", "character": {}, **extra}
+        return tick, decision_context(request)
+
+    def test_psychology_ships_once_and_the_tier_names_the_flat_fields(self):
+        _, packet = self.packet()
+        situational = packet["packet_tiers"]["situational"]
+        self.assertNotIn("psychology", situational)
+        self.assertNotIn("competing_drives", situational)
+        self.assertEqual(situational["fields"],
+                         ["leading_pull", "psychology", "competing_drives"])
+        # The block itself, not just its key, occurs once in the real output.
+        rendered = json.dumps(packet, ensure_ascii=False)
+        self.assertEqual(rendered.count(packet["psychology"]["core_struggle"]), 1)
+        self.assertEqual(rendered.count(packet["psychology"]["agency_note"]), 1)
+
+    def test_dormant_turn_presents_no_winner_and_history_does_not_move(self):
+        tick, packet = self.packet(stimulus=QUIET)
+        self.assertEqual(packet["psychology"]["mode"], "dormant")
+        self.assertNotIn("leading_pull", packet)
+        self.assertNotIn("winning_drive", json.dumps(packet))
+        self.assertEqual(packet["arbitration_status"], "no_pull_claimed")
+        self.assertNotIn("leading_pull", packet["packet_tiers"]["situational"].get("fields", []))
+        self.assertTrue(all("band_weight" not in d for d in packet["competing_drives"]))
+        # The stored tie-break winner is untouched, because telemetry and
+        # residue read it. Body and history never did, and they still don't.
+        self.assertTrue(tick["psychosomatic_snapshot"]["priority_arbitration"]["winning_drive"])
+        off = golem.run_golem(synthetic("Realm III — Identity"), dict(QUIET), {},
+                              history={}, realm_psychology={})
+        self.assertEqual(tick["next_history"], off["next_history"])
+        self.assertEqual(
+            json.dumps(tick["psychosomatic_snapshot"]["autonomic_state"], sort_keys=True),
+            json.dumps(off["psychosomatic_snapshot"]["autonomic_state"], sort_keys=True))
+
+    def test_answering_name_is_empty_without_a_card_name(self):
+        for stimulus, side in ((THREAT, "wound"), (RELIEF, "gift")):
+            with self.subTest(side=side):
+                _, packet = self.packet(stimulus=stimulus)
+                answering = packet["psychology"]["answering"]
+                self.assertEqual(answering, {"side": side, "name": "", "from_card": False})
+                self.assertNotEqual(answering["name"], packet["psychology"]["core_struggle"])
+
+    def test_no_catalog_identifier_reaches_a_real_model_packet(self):
+        from scripts.golem_psychology import realm_psychology_catalog
+        realms = realm_psychology_catalog()["realms"]
+        identifiers = set()
+        for profile in realms.values():
+            for mode in ("looping", "passage"):
+                identifiers.add(profile[mode]["impulse"])
+                identifiers.update(d["name"] for d in profile[mode]["drives"])
+            identifiers.update(sh["name"] for sh in profile["looping"]["shapes"])
+        identifiers.update(("no_realm_pull_claimed", "reframe_and_deflect",
+                            "lean_in_and_steer", "warm_presence_and_intake",
+                            "self_protection", "winning_drive", "drive_name"))
+        residue = {"event_id": "old", "chosen": "She left the ledger.",
+                   "available_because": ("winning_drive=keep_everyone_unrefusing; "
+                                         "arbitration=arbitrated; regime=deliberative"),
+                   "consequence": "reply sent", "winning_drive": "keep_everyone_unrefusing"}
+        focuses = [f"Realm {key} — {profile['name']}" for key, profile in realms.items()]
+        for focus in focuses:
+            for stimulus in (THREAT, RELIEF, QUIET, {"elapsed_ms": 0, "threat_level": 95}):
+                with self.subTest(focus=focus, stimulus=stimulus):
+                    _, packet = self.packet(focus, stimulus, decision_residue=dict(residue))
+                    rendered = json.dumps(packet, ensure_ascii=False)
+                    # Underscored identifiers can't occur innocently, so
+                    # any substring is a leak. Single ordinary words like
+                    # "prepare" can live inside a mechanism; those leak only
+                    # as a whole JSON value or a telemetry assignment.
+                    leaked = sorted(
+                        name for name in identifiers if name and (
+                            name in rendered if "_" in name
+                            else json.dumps(name) in rendered or f"={name}" in rendered))
+                    self.assertEqual(leaked, [])
+                    self.assertTrue(all(d["plain"] for d in packet["competing_drives"]))
+        # Shape names don't hide in prose either. Ordinary mechanism words
+        # may remain, but the catalog's noun labels shouldn't be on offer.
+        pulls = " ".join(sh["pull"].lower() for p in realms.values()
+                         for sh in p["looping"]["shapes"])
+        for label in ("the hunter", "one shape is ash", "the pendulum", "the pose",
+                      "routine as noise", "the identity the carrying built",
+                      "consulting the inventory", "one shape is vigilance"):
+            self.assertNotIn(label, pulls)
+
+    def test_active_turn_leads_with_a_plain_pull_and_urges_survive(self):
+        tick, packet = self.packet()
+        self.assertIn(packet["leading_pull"],
+                      [d["plain"] for d in packet["competing_drives"]])
+        self.assertTrue(tick["psychosomatic_snapshot"]["priority_arbitration"]["winning_drive"])
+        # A host-supplied urge is plain words, not machinery, so it ships.
+        _, urged = self.packet(stimulus={**THREAT, "urge": {"action": "reach for a hug",
+                                                            "strength": 90}})
+        self.assertEqual(urged.get("urge_plain"), "reach for a hug")
+
+
 if __name__ == "__main__":
     unittest.main()

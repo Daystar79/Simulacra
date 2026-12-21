@@ -360,7 +360,7 @@ def expression_guidance(snapshot, medium=None):
     ):
         cue += (
             " Constrained deliberation: do not concede, keep the spoken reply short, and use at most "
-            "two optional marked lines. Secondary goals stay visible but weigh less than the winning drive."
+            "two optional marked lines. Secondary goals stay visible but weigh less than the strongest pressure."
         )
     return (cue + " Choose at most one salient bodily tell, or leave it private. Use only cues the listener "
             "could perceive. Decide what the character would say or leave "
@@ -688,6 +688,81 @@ def _active_hard_bans(request, context):
     return bans
 
 
+# Identifiers the machinery arbitrates on. They stay in the stored snapshot,
+# telemetry, and residue table, because hosts and tests genuinely depend on
+# them there. They don't reach the packet a model renders from: at small-model
+# size an identifier like a drive name is a very speakable phrase, and she
+# doesn't know the Gate she stands before or that she carries a Remnant.
+# Absence does that work better than an instruction not to say them.
+_FALLBACK_DRIVE_PLAIN = {
+    "broadcast_entertainment_control": "One pull is toward keeping the broadcast shaped and entertaining.",
+    "warm_presence_and_intake": "One pull is toward warmth, presence, and taking something in.",
+    "self_protection": "One pull is toward protecting yourself from what is landing.",
+    "deflect_and_protect_closed_file": "One pull is toward deflecting this and keeping the file closed.",
+}
+_MACHINERY_IMPULSES = {
+    "no_realm_pull_claimed", "reframe_and_deflect", "lean_in_and_steer",
+    "none", "freeze", "brace",
+}
+
+
+def _plain_drive(drive, *, dormant=False):
+    """A drive as the model may see it: the pull in plain words and its weight."""
+    plain = drive.get("plain") or _FALLBACK_DRIVE_PLAIN.get(drive.get("drive_name"), "")
+    if not plain and str(drive.get("drive_name", "")).endswith("_containment"):
+        plain = "One pull is toward containing what this pressure stirs up."
+    if not plain and str(drive.get("drive_name", "")).startswith("defend_"):
+        plain = "One pull is toward defending the place this actually lands."
+    item = {"plain": plain, "salience": drive.get("salience")}
+    # Band weights crown the stored winner with 1.0. On a dormant turn that
+    # would present a winner through the back door, so they don't ship.
+    if "band_weight" in drive and not dormant:
+        item["band_weight"] = drive["band_weight"]
+    return item
+
+
+def _model_psychology(psychology):
+    """The psychology block without its impulse identifier. Realm and mode
+    stay as packet structure, covered by the agency note; the speakable
+    impulse, drive, and shape names don't ship at all."""
+    return {key: value for key, value in psychology.items() if key != "impulse"}
+
+
+def _model_residue(residue):
+    """Residue may surface turns later, so an old drive identifier stored for
+    telemetry mustn't ride back into a later model packet through it."""
+    if not isinstance(residue, dict):
+        return residue
+    clean = {key: value for key, value in residue.items() if key != "winning_drive"}
+    available = clean.get("available_because")
+    if isinstance(available, str):
+        clean["available_because"] = re.sub(r"winning_drive=[^;]*;\s*", "", available).strip()
+    return clean
+
+
+def _leading_pull(snapshot):
+    """The strongest pressure in plain words, or None on a dormant turn.
+
+    Dormant claims no pull, and the drives sit at equal low salience there,
+    so the stored winner is only a tie-break artifact. Presenting it would
+    make the packet contradict itself in its own voice. The stored snapshot
+    keeps the winner unchanged, which matters: band weights, telemetry, and
+    residue read it, and body and next_history never did.
+    """
+    if (snapshot.get("psychology") or {}).get("mode") == "dormant":
+        return None
+    arbitration = snapshot.get("priority_arbitration") or {}
+    if arbitration.get("arbitration_status") == "impulse_override":
+        # The winner is a host-supplied urge in plain words, not a catalog drive.
+        return (snapshot.get("affective_state") or {}).get("impulse") or None
+    winner = arbitration.get("winning_drive")
+    for drive in arbitration.get("competing_drives") or []:
+        if drive.get("drive_name") == winner:
+            return _plain_drive(drive)["plain"] or None
+    return None
+
+
+
 def build_packet_tiers(request, context):
     """Tier the compact packet so a host can drop load without dropping obligations.
 
@@ -737,17 +812,20 @@ def build_packet_tiers(request, context):
         weak = []
 
     situational = {
-        "winning_drive": context.get("winning_drive"),
         "arbitration_status": context.get("arbitration_status"),
         "mask": context.get("mask") or {},
         "somatic_cues": list(context.get("current_cues") or [])[:2],
     }
     # Psychology isn't advisory color. Under context pressure it's the
-    # difference between this person and a generic one, so it rides with
-    # the situational fields a host keeps.
-    for field in ("psychology", "competing_drives"):
-        if context.get(field):
-            situational[field] = context[field]
+    # difference between this person and a generic one, so a host keeps it
+    # with this tier. The tier names the flat fields instead of copying
+    # them, though, the way advisory already does: the compact packet stays
+    # flat for existing hosts, and shipping the block twice cost about half
+    # the layer's added tokens while buying nothing the second time.
+    fields = [field for field in ("leading_pull", "psychology", "competing_drives")
+              if context.get(field)]
+    if fields:
+        situational["fields"] = fields
     if focus:
         situational["most_relevant"] = focus
     vectors = context.get("relational_vectors") or {}
@@ -795,7 +873,8 @@ def build_packet_tiers(request, context):
         "drop_order": ["advisory", "situational"],
         "instruction": (
             "Must-respect is mandatory even under context pressure. "
-            "Keep situational when you can. Advisory fields may be dropped."
+            "Keep situational, including the flat fields it names, when you can. "
+            "Advisory fields may be dropped."
         ),
     }
 
@@ -845,22 +924,38 @@ def decision_context(request):
         "event": scene, "at": request["at"], "emotions": emotions,
         "body": context_body,
         "current_cues": tick.get("golem_meta", {}).get("emitted_cues", []),
-        "winning_drive": snapshot["priority_arbitration"]["winning_drive"],
-        "arbitration_status": snapshot["priority_arbitration"]["arbitration_status"],
+        "arbitration_status": ("no_pull_claimed"
+                               if (snapshot.get("psychology") or {}).get("mode") == "dormant"
+                               else snapshot["priority_arbitration"]["arbitration_status"]),
         "mask": snapshot.get("social_mask", {}),
-        **({"psychology": snapshot["psychology"]} if snapshot.get("psychology") else {}),
-        "competing_drives": snapshot["priority_arbitration"].get("competing_drives", []),
+        **({"psychology": _model_psychology(snapshot["psychology"])}
+           if snapshot.get("psychology") else {}),
+        "competing_drives": [_plain_drive(
+            drive, dormant=(snapshot.get("psychology") or {}).get("mode") == "dormant")
+            for drive in snapshot["priority_arbitration"].get("competing_drives", [])],
         "relational_vectors": snapshot.get("relational_vectors", {}),
         "recent": recent,
     }
-    for key in ("initiative", "impulse"):
-        if key in affect:
-            context[key] = affect[key]
+    if "initiative" in affect:
+        context["initiative"] = affect["initiative"]
+    leading = _leading_pull(snapshot)
+    if leading:
+        context["leading_pull"] = leading
+    # A host-supplied urge arrives in plain words and the model should see
+    # it. Catalog and generic impulse identifiers shouldn't ship, and a
+    # reactive body's involuntary response already sits in body.
+    impulse = affect.get("impulse")
+    if (isinstance(impulse, str) and impulse
+            and impulse not in _MACHINERY_IMPULSES
+            and impulse != (snapshot.get("psychology") or {}).get("impulse")
+            and (snapshot.get("autonomic_state") or {}).get("cognitive_regime") != "reactive"):
+        context["urge_plain"] = impulse
     for key in ("character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives",
                 "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "decision_residue", "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "pressing_needs", "body_echo", "expectations",
                 "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations", "relationship_state", "reply_guidance", "expression_guidance", "voice_guidance", "app_render"):
         if request.get(key):
-            context[key] = request[key]
+            context[key] = (_model_residue(request[key]) if key == "decision_residue"
+                            else request[key])
     if context.get("goal_guidance"):
         evidence = request.get("goal_evidence", {})
         current_evidence = {key: evidence[key] for key, goal in (request.get("current_goals") or {}).items()

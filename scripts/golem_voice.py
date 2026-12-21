@@ -1167,7 +1167,7 @@ def build_voice_guidance(
         stance_cue = (
             "Constrained deliberation: stay in character and keep choosing, but do not concede, "
             "keep the spoken reply short, and use at most two optional marked lines. "
-            "Secondary goals remain visible and weigh less than the winning drive."
+            "Secondary goals remain visible and weigh less than the strongest pressure."
         )
         if profile["verbal_defense"]:
             stance_cue += f" Under strain this character defaults to: {profile['verbal_defense']}."

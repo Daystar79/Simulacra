@@ -102,7 +102,12 @@ class TestPacketTiers(unittest.TestCase):
             self.assertIn(tiers["must_respect"]["cognitive_regime"], (
                 "deliberative", "constrained_deliberative", "reactive",
             ))
-            self.assertIn("winning_drive", tiers["situational"])
+            # Quiet claims no pull, so there's no winner to present. The
+            # tier names the flat psychology fields rather than copying them.
+            self.assertNotIn("winning_drive", tiers["situational"])
+            self.assertNotIn("leading_pull", packet)
+            self.assertIn("psychology", tiers["situational"]["fields"])
+            self.assertNotIn("psychology", tiers["situational"])
             self.assertIn("mask", tiers["situational"])
             self.assertLessEqual(len(tiers["situational"]["somatic_cues"]), 2)
             self.assertTrue(tiers["advisory"]["may_drop"])

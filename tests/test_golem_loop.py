@@ -481,7 +481,11 @@ class TestGolemLoop(unittest.TestCase):
             self.assertEqual(len(seen), 1)
             request = seen[0]
             self.assertNotIn("tick", request)
-            self.assertIn("winning_drive", request)
+            # Machinery identifiers stay in the stored snapshot. A quiet
+            # turn claims no pull, so it presents no winner either.
+            self.assertNotIn("winning_drive", request)
+            self.assertNotIn("leading_pull", request)
+            self.assertIn("competing_drives", request)
             body = request["body"]
             # At rest, markers at their resting value are absent, not zero.
             self.assertNotIn("sexual_arousal", body)

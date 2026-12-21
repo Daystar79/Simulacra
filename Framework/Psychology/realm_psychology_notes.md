@@ -562,3 +562,35 @@ his, after he reads the revised branch.
 What remains deliberately undone: remainder accrual, appraisal weighting,
 and a real small-model render test. Each is its own step, and none of them
 should arrive as a silent addition to this branch.
+
+## Machinery fixes from seeing real packets (Rob, 2026-12-21)
+
+Regenerating the packet review exposed defects tests hadn't, and Rob
+authorized the fixes including the stricter reading of ruling 7: "Fix those
+and pull the speakable labels too."
+
+- The psychology ships once. `packet_tiers.situational` names the flat fields
+  in `situational.fields`, as advisory already did, instead of copying the
+  block and drives word for word. The block stays top level because the
+  compact packet stays flat for existing hosts.
+- A dormant turn presents no winner. The stored tie-break winner remains in
+  the snapshot for band weights, telemetry, and residue, but the model packet
+  gets no `leading_pull`, no band weights that could crown one, and
+  `arbitration_status: no_pull_claimed`. Body and `next_history` never read
+  the winner, and the regenerated review verifies they didn't move.
+- `answering.name` is empty without a card wound or gift. Repeating the core
+  struggle invented a wound, or gave the gift side a wound-shaped sentence.
+- Impulse, drive, and shape identifiers don't reach `decision_context`, the
+  only path that builds a model packet. Active turns get `leading_pull` in
+  plain words, drives carry plain pulls and salience, host urges arrive as
+  `urge_plain`, and surfaced decision residue is cleaned so an identifier
+  stored for telemetry can't ride into a later packet. Shape names hiding in
+  prose went too, starting with "the hunter"; mechanisms stay, noun labels
+  don't. A test scans real packets for every catalog identifier, with residue
+  injected, rather than asserting fields are absent.
+- The agency note, shapes note, remainder note, and IV's fire strings now stay
+  in second person, so a small model isn't invited to narrate her from outside.
+
+Realm and mode still ship as packet structure. They're not speakable impulse,
+drive, or shape names, and the agency note covers them, but a still stricter
+reading could pull them because the plain pressures don't need them.

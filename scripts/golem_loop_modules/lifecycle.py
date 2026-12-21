@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import secrets
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -19,7 +18,7 @@ import golem_time  # noqa: E402
 import golem_voice  # noqa: E402
 import goal_evolution  # noqa: E402
 import relationship_memory  # noqa: E402
-from golem_loop_modules import behavior, db as db_mod, dreams, executive, reading, recall, residue
+from golem_loop_modules import behavior, db as db_mod, dreams, reading, recall, residue
 from golem_loop_modules.activities import (  # noqa: E402
     active_activity, apply_activity_decision, missed_activity_completion, recover_missed_activity_completion,
 )
@@ -326,11 +325,7 @@ def record_body_check_stats(connection, body_check):
         stats["slept"] += 1
     if body_check["sensation"] == "felt":
         stats["felt"] += 1
-    for channel, value in body_check.items():
-        if value is None:
-            name = f"unknown_{channel}"
-            stats[name] = stats.get(name, 0) + 1
-    if body_check["ate"] is False and body_check["slept"] is False and body_check["sensation"] == "none":
+    if not body_check["ate"] and not body_check["slept"] and body_check["sensation"] == "none":
         stats["all_quiet"] += 1
     connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     return stats
@@ -693,7 +688,7 @@ def copied_card_field(card, reply):
     return None
 
 
-def resolve(connection, decision, history, now, *, receipt=None):
+def resolve(connection, decision, history, now):
     config = runtime_config(connection)
     owner = config.get("character_id")
     if owner is not None and decision.get("character_id") != owner:
@@ -773,9 +768,6 @@ def resolve(connection, decision, history, now, *, receipt=None):
                 "cues": cues,
             })
     row = connection.execute("SELECT status, decision, request FROM events WHERE id = ?", (event_id,)).fetchone()
-    request = json.loads(row["request"]) if row and row["request"] else {}
-    if request.get("executive_receipt") != receipt:
-        raise ValueError("Missing or stale executive receipt")
     if row and row["status"] == "resolved":
         accepted = json.loads(row["decision"])
         if owner:
@@ -797,6 +789,7 @@ def resolve(connection, decision, history, now, *, receipt=None):
     if misplaced:
         paths = ", ".join(f"experience.stimulus.{key}" for key in sorted(misplaced))
         raise ValueError(f"Move misplaced stimulus fields to {paths}")
+    request = json.loads(row["request"])
     choice = behavior.validate_choice(decision, request)
     resolution = None
     if choice is not None:
@@ -812,7 +805,7 @@ def resolve(connection, decision, history, now, *, receipt=None):
             "learning", "remember", "dream", "notebook", "reply",
             "presentation",
         )}
-        decision["body_check"] = {} if receipt else {"ate": False, "slept": False, "sensation": "none"}
+        decision["body_check"] = {"ate": False, "slept": False, "sensation": "none"}
         raw_experience = {}
         remember_entries = []
         learning = None
@@ -873,14 +866,7 @@ def resolve(connection, decision, history, now, *, receipt=None):
         request["event"].get("activity_due") and (activity_transition or {}).get("op") == "complete"
         and (scheduled_intake or due_sleep)
     )
-    if receipt:
-        body_check = executive.sparse_body(decision, meal=meal_recorded, slept=slept_during_tick)
-        request["body_evidence"] = {
-            "reported": decision.get("body_check", {}),
-            "scheduled_intake": scheduled_intake,
-            "tick_sleep": slept_during_tick,
-        }
-    elif ("body_check" not in decision and completed_bodily_activity
+    if ("body_check" not in decision and completed_bodily_activity
             and not ("food_intake" in experience_fields or BODY_STIMULUS_FIELDS & observed_fields.keys())):
         body_check = {"ate": scheduled_intake, "slept": slept_during_tick, "sensation": "none"}
     else:
@@ -984,12 +970,8 @@ def resolve(connection, decision, history, now, *, receipt=None):
         result["body_response"] = apply_appraisal(
             connection, request, appraisal, experience, decision=draft,
         )
-    else:
-        if draft_reply is not None:
-            require_consistent_reply(request["tick"], draft_reply, request=request, card=card)
-        # apply_appraisal and behavior resolution already save the full request.
-        if receipt and not resolution:
-            connection.execute("UPDATE events SET request=? WHERE id=?", (json.dumps(request), event_id))
+    elif draft_reply is not None:
+        require_consistent_reply(request["tick"], draft_reply, request=request, card=card)
     if {"goal_events", "motivation_events", "dialect"} & decision.keys():
         config = runtime_config(connection)
         if "goal_events" in decision:
@@ -1068,11 +1050,6 @@ def resolve(connection, decision, history, now, *, receipt=None):
             )
         if new_entries:
             result["remembered"] = [entry["id"] for entry in new_entries]
-    if receipt and decision.get("silence") and not decision.keys() - {"silence", "character_id", "id"}:
-        current = runtime_config(connection)
-        if current.get("idle_attention", {}).get("id") == event_id:
-            current["idle_attention"]["silent"] = True
-            connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(current),))
     result["body_check_stats"] = record_body_check_stats(connection, body_check)
     # A pending contact message belongs to the delivery queue alone. Putting
     # it in the result too would let a host dispatch it twice.
@@ -1216,12 +1193,10 @@ def maintain_scheduled_sleep(connection, config, now):
     return {"status": "woke"}
 
 
-def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True, executive_mode=False):
+def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True):
 
     if connection.execute("SELECT 1 FROM events WHERE status = 'pending'").fetchone():
         return {"status": "waiting_for_host"}
-    if executive_mode and maintain_scheduled_sleep(connection, config, now)["status"] == "woke":
-        return {"status": "woke"}
     recover_missed_activity_completion(connection, config["history"])
     row = next_queued_event(connection, now)
     deadline = behavior_deadline(config)
@@ -1516,20 +1491,6 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True, 
         request["decision_residue"] = surfaced
     config["history"] = tick["next_history"]
     config["idle_at"] = (now + timedelta(seconds=config["idle_seconds"])).timestamp()
-    if executive_mode and row is None and not autonomous:
-        if executive.quiet_idle(config, request):
-            connection.execute("UPDATE events SET status='maintained' WHERE id=?", (event["id"],))
-            connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
-            return {"status": "idle"}
-    else:
-        config.pop("idle_attention", None)
-    if executive_mode:
-        if full_recent and full_recent[-1]["status"] == "resolved":
-            previous = full_recent[-1]
-            feeling = previous["decision"].get("feels")
-            if (isinstance(feeling, str) and feeling and not previous.get("behavior_resolution")):
-                request["prior_feeling"] = feeling[:240]
-        request["executive_receipt"] = {"version": 2, "id": event["id"], "nonce": secrets.token_hex(16)}
     # Periodic database compression: archive resolved requests at most once per
     # compaction interval (default 48h) and checkpoint the WAL.
     db_mod.maybe_compact_database(connection, config, at)

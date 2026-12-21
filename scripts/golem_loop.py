@@ -35,7 +35,7 @@ else:
     import relationship_memory
 
 from golem_logs import mirror_memories  # legacy YAML mirror (one-shot CLI)
-from golem_loop_modules import behavior, executive, host_notes, reading, recall
+from golem_loop_modules import behavior, host_notes, reading, recall
 from golem_loop_modules.activities import (  # noqa: E402, F401
     active_activity,
     apply_activity_decision,
@@ -332,26 +332,15 @@ def execute(db, args):
                 if receipt:
                     return {**tag, **receipt}
         if args.command == "prepare":
-            result = advance(connection, config, now, executive_mode=getattr(args, "executive", False))
+            result = advance(connection, config, now)
             if result["status"] in ("pending", "waiting_for_host"):
                 req = pending_request(connection)
-                if "executive_receipt" in req:
-                    return {"status": "pending", "receipt": req["executive_receipt"],
-                            "request": executive.perception(req, split=getattr(args, "split_cache", False),
-                                                            budget=getattr(args, "max_request_bytes", 8192))}
                 payload = prompt_cache_split(req) if getattr(args, "split_cache", False) else decision_context(req)
                 return {"status": "pending", "request": payload}
             return result
         if args.command == "resolve":
             decision = read_decision(args.decision)
-            receipt = None
-            if set(decision) == {"receipt", "decision"}:
-                receipt = decision["receipt"]
-                if (not isinstance(receipt, dict) or receipt.get("version") != 2
-                        or not isinstance(receipt.get("id"), str)):
-                    raise ValueError("Invalid executive receipt")
-                decision = executive.normalize(decision["decision"], receipt, config.get("character_id"))
-            result = resolve(connection, decision, config["history"], now, receipt=receipt)
+            result = resolve(connection, decision, config["history"], now)
             if getattr(args, "receipt", False):
                 receipt = {**tag, **completed_event(connection, decision["id"])}
                 if getattr(args, "body_feedback", False):
@@ -622,13 +611,8 @@ def assess_contact(db, event, actor_id, screen):
 
 
 def wake_character(db, decide, *, event=None, max_events=64, screen_abuse=None, actor_id=None,
-                   split_cache=False, character_id=None, context_file=None,
-                   executive_mode=False, max_request_bytes=8192):
+                   split_cache=False, character_id=None, context_file=None):
     """Run a host heartbeat. decide(request) returns a decision dict or raw JSON packet.
-
-    executive_mode opts new events into v2. Pass decide=None in that mode
-    to advance offline until a choice is needed. Pending events retain their
-    original contract. max_request_bytes limits the v2 UTF-8 JSON projection.
 
     The callback receives the compact decision context: the projection a
     host prompt needs, without the full tick internals that remain stored in
@@ -639,21 +623,19 @@ def wake_character(db, decide, *, event=None, max_events=64, screen_abuse=None, 
     db = Path(db).resolve()
     if not db.is_file():
         raise ValueError("Initialize the character database first")
-    if (not callable(decide) and not (executive_mode and decide is None)) or type(max_events) is not int or max_events < 1:
+    if not callable(decide) or type(max_events) is not int or max_events < 1:
         raise ValueError("wake_character requires a decision callback and a positive event limit")
     connection = _runtime_connection(db)
     try:
         return _wake_with_connection(connection, db, decide, event=event, max_events=max_events,
                                      screen_abuse=screen_abuse, actor_id=actor_id,
-                                     split_cache=split_cache, character_id=character_id, context_file=context_file,
-                                     executive_mode=executive_mode, max_request_bytes=max_request_bytes)
+                                     split_cache=split_cache, character_id=character_id, context_file=context_file)
     finally:
         connection.close()
 
 
 def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
-                          screen_abuse=None, actor_id=None, split_cache=False, character_id=None, context_file=None,
-                          executive_mode=False, max_request_bytes=8192):
+                          screen_abuse=None, actor_id=None, split_cache=False, character_id=None, context_file=None):
     with staged_transaction(connection):
         ensure_activity_schema(connection)
         config = runtime_config(connection, character_id)
@@ -705,25 +687,22 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
                 request = pending_request(connection)
                 if request is None:
                     result = advance(connection, config, datetime.now(timezone.utc),
-                                     allow_idle=not handled, allow_autonomous=not evaluated, executive_mode=executive_mode)
+                                     allow_idle=not handled, allow_autonomous=not evaluated)
                     if result["status"] == "idle":
                         break
-                    if result["status"] in ("failed", "woke"):
+                    if result["status"] == "failed":
                         handled.append(result)
                         continue
                     request = pending_request(connection)
             # The event and body tick are durable before host work starts.
             event_id = request["event"]["id"]
             evaluated |= request["event"].get("trigger") == "behavior_timer"
-            receipt = request.get("executive_receipt")
-            if decide is None:
-                return {"status": "pending", "events": handled, "id": event_id}
-            started = time.monotonic()
-            if receipt:
-                decision = executive.decide(decide, request, owner, split=split_cache, budget=max_request_bytes)
+            if split_cache:
+                payload = prompt_cache_split(request)
             else:
-                payload = prompt_cache_split(request) if split_cache else decision_context(request)
-                decision = parse_decision_packet(decide(payload))
+                payload = decision_context(request)
+            started = time.monotonic()
+            decision = parse_decision_packet(decide(payload))
             elapsed_ms = round((time.monotonic() - started) * 1000)
             if not isinstance(decision, dict) or decision.get("id") != event_id:
                 raise ValueError("Host must return a decision matching the pending event ID")
@@ -732,7 +711,7 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
                 if config.get("lifecycle"):
                     return {"status": config["lifecycle"]}
                 verify_host_context(config, context_file)
-                result = resolve(connection, decision, config["history"], datetime.now(timezone.utc), receipt=receipt)
+                result = resolve(connection, decision, config["history"], datetime.now(timezone.utc))
                 if request["event"].get("trigger") == "behavior_timer":
                     connection.execute("UPDATE events SET request=json_set(request, '$.behavior_model_ms', ?) WHERE id=?",
                                        (elapsed_ms, event_id))
@@ -765,8 +744,6 @@ def main(argv):
     run.add_argument("--once", action="store_true", help="Process at most one ready event")
     prepare = commands.add_parser("prepare", help="Prepare or resume one compact host decision")
     prepare.add_argument("--event", type=Path, help="Queue this event first (use - for stdin)")
-    prepare.add_argument("--executive", action="store_true", help="Use the version 2 perception and receipt for new events")
-    prepare.add_argument("--max-request-bytes", type=int, default=8192)
     prepare.add_argument("--split-cache", action="store_true", help="Split output into static_prefix + dynamic_turn for KV caching")
     commands.add_parser("wake-status", help="Check for due work without opening a character turn")
     commands.add_parser("maintenance", help="Finish an already scheduled sleep without preparing a character turn")

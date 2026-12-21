@@ -159,10 +159,16 @@ def relevant_for_event(connection, event, goals, at: str) -> dict | None:
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='decision_residue'"
     ).fetchone():
         return None
+    # Quiet choices and reasons already appear in recent continuity. Leave
+    # their narration in the ledger, including rows written before this filter.
     rows = connection.execute(
-        """SELECT event_id, at, chosen, available_because, consequence, drives, goals,
-                  interlocutor, topic
-           FROM decision_residue ORDER BY id DESC LIMIT 8"""
+        """SELECT r.event_id, r.at, r.chosen, r.available_because, r.consequence,
+                  r.drives, r.goals, r.interlocutor, r.topic
+           FROM decision_residue AS r LEFT JOIN events AS e ON e.id=r.event_id
+           WHERE coalesce(json_extract(e.input, '$.kind'), '') != 'idle'
+              OR (coalesce(json_extract(e.decision, '$.behavior.choice'), '') != 'inactive'
+                  AND coalesce(json_extract(e.request, '$.behavior_resolution.status'), '') != 'inactive')
+           ORDER BY r.id DESC LIMIT 8"""
     ).fetchall()
     if not rows:
         return None

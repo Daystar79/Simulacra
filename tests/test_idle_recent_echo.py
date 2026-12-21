@@ -40,6 +40,7 @@ class TestIdleRecentEcho(unittest.TestCase):
     def test_compact_recent_keeps_an_active_idle_action(self):
         active = entry("idle", "She settles in with Montaigne where she left him.")
         active["decision"]["behavior"] = {"choice": "select", "branch": "read"}
+        active["behavior_resolution"]["status"] = "completed"
         (item,) = compact_recent_events([active])
         self.assertEqual(item["action"], "She settles in with Montaigne where she left him.")
         self.assertEqual(item["outcome"], "Nothing changed.")

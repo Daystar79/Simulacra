@@ -60,7 +60,7 @@ Pass `--split-cache` to `prepare` if your host uses LLM KV/prefix caching; it re
 
 If a scheduler tick runs without an active character context, it can use `maintenance` in place of `prepare` and omit `--context-file`. Use the same trusted character route. This only finishes sleep already scheduled by the character. Use the regular bound heartbeat for a new bedtime decision or a dream. [Scheduled sleep maintenance](../scripts/README.md#run-scheduled-sleep-maintenance)
 
-For independent character evaluations during an active conversation, configure the optional behavior timer and keep the bound heartbeat running. Independent messages require a trusted delivery worker connected to the room. [Endogenous behavior and delivery contract](../Framework/Endogenous_Behavior.md)
+For independent character evaluations during an active conversation, configure the optional behavior timer and keep the bound heartbeat running. Independent messages require a trusted delivery worker connected to the room. [Autonomous Actions and delivery](../Framework/Endogenous_Behavior.md)
 
 ## 5. Incoming messages
 

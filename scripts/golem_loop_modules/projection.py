@@ -90,6 +90,12 @@ def resolve_relationship_target(event, stimulus=None):
     return None
 
 
+def _inactive_idle(kind, behavior, resolution):
+    return kind == "idle" and (
+        (behavior or {}).get("choice") == "inactive" or (resolution or {}).get("status") == "inactive"
+    )
+
+
 def compact_recent_events(events, older_limit=None):
     """Decision-context projection; the complete event ledger remains in SQLite.
 
@@ -135,9 +141,8 @@ def compact_recent_events(events, older_limit=None):
         # twelve in a row on 2026-12-21. Only an inactive idle turn
         # loses its wording; its choice and reason still carry.
         keys = ("reply",) if blocked else ("action", "outcome", "reply")
-        if (event.get("kind") == "idle"
-                and (decision.get("behavior") or {}).get("choice") == "inactive"):
-            keys = tuple(key for key in keys if key == "reply")
+        if _inactive_idle(event.get("kind"), decision.get("behavior"), resolution):
+            keys = ("reply",)
         for key in keys:
             if isinstance(decision.get(key), str) and decision[key]:
                 item[key] = decision[key][:limit]
@@ -1196,9 +1201,9 @@ def _plain_recent(recent):
             if key in ("kind", "status", "behavior_resolution", "behavior",
                        "interpersonal_response"):
                 continue
-            if (entry.get("kind") == "idle" and key in ("action", "outcome")
-                    and ((entry.get("behavior") or {}).get("choice") == "inactive"
-                         or (entry.get("behavior_resolution") or {}).get("status") == "inactive")):
+            if key in ("action", "outcome") and _inactive_idle(
+                entry.get("kind"), entry.get("behavior"), entry.get("behavior_resolution")
+            ):
                 continue  # An inactive turn's wording never echoes; see compact_recent_events.
             plain[key] = value
         if entry.get("kind"):
@@ -1788,6 +1793,8 @@ def build_packet_tiers(request, context):
         "event", "character_id", "identity_anchor", "voice_contract",
         "character", "pressing_needs", "app_render",
     ) if context.get(field)]
+    if (request.get("event") or {}).get("trigger") == "behavior_timer":
+        must_fields.extend(field for field in ("behavior_context", "goal_guidance") if context.get(field))
     if body.get("how_your_thinking_sits"):
         # Keep the sentence with the body it describes, and make its
         # priority explicit here instead of shipping it twice.
@@ -1880,7 +1887,7 @@ def build_packet_tiers(request, context):
         field for field in (
             "emotions", "reply_guidance", "goal_guidance", "expression_guidance",
             "voice_guidance",
-        ) if context.get(field)
+        ) if context.get(field) and field not in must_fields
     ]
     if body.get("body_readings"):
         advisory_fields.append("body.body_readings")
@@ -1934,6 +1941,14 @@ def decision_context(request):
     recent = request.get("recent", [])
     if recent and "event" in recent[0]:
         recent = compact_recent_events(recent, older_limit=120)
+    # A pending request saved by an older runtime can already contain the note.
+    stored_residue = request.get("decision_residue")
+    if isinstance(stored_residue, dict) and any(
+        isinstance(item, dict) and item.get("id") == stored_residue.get("event_id")
+        and _inactive_idle(item.get("kind"), item.get("behavior"), item.get("behavior_resolution"))
+        for item in recent
+    ):
+        request = {key: value for key, value in request.items() if key != "decision_residue"}
     emotions = affect.get("emotions")
     if emotions is None:  # Pending ticks from before concurrent emotions.
         emotions = {affect["primary_emotion"]: affect["emotional_intensity"]}
@@ -2085,9 +2100,10 @@ def decision_context(request):
         context["voice_drift"] = _plain_drift(voice_drift)
     if event.get("trigger") == "behavior_timer" and event["kind"] == "idle":
         guidance = [
-            "Use current needs, goals, activity, and behavior_context. Use behavior.choice=select with "
-            "a branch ID, continue, interrupt, defer, or choose inactive. Consider listed interests and projects. "
-            "Doing nothing is valid.",
+            "For Autonomous Actions, consider current needs, goals, activity, and behavior_context. "
+            "Use behavior.choice=select with "
+            "a branch ID, continue, interrupt, or defer. Consider listed interests and projects. "
+            "If you choose to do nothing, return behavior.choice=inactive. A body check alone is incomplete.",
             "Use timed activity for sleep, meals, or ongoing work. Check available food and recent meals. "
             "Address pressing needs or give need_deferral. Record actual outcomes and experience.stimulus.",
             'Every decision must include body_check with ate and slept booleans and sensation "none" or "felt". '

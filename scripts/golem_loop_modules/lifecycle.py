@@ -19,6 +19,7 @@ import golem_voice  # noqa: E402
 import goal_evolution  # noqa: E402
 import relationship_memory  # noqa: E402
 from golem_loop_modules import behavior, db as db_mod, dreams, reading, recall, residue
+from golem_loop_modules.decision_packet import BODY_STIMULUS_FIELDS, PacketError
 from golem_loop_modules.activities import (  # noqa: E402
     active_activity, apply_activity_decision, missed_activity_completion, recover_missed_activity_completion,
 )
@@ -84,15 +85,6 @@ EMOTION_ASSERTIONS = {
 }
 OPPOSING_EMOTIONS = {("joy", "sadness"), ("joy", "alarm"), ("joy", "fear")}
 REACTIVE_STRESS = 40  # CognitivePipeline.md §9 anti-sycophancy floor.
-BODY_STIMULUS_FIELDS = {
-    "food_intake", "exertion", "physical_pain", "pain", "emotional_distress",
-    "cold_exposure", "heat_exposure", "noise_exposure", "bright_light_exposure",
-    "threat_level", "social_pressure", "somatic_map", "emotions",
-    "physical_pleasure", "sexual_pleasure", "sexual_arousal",
-    "social_comfort", "playful_stimulation", "visceral_comfort",
-    "tactile_contact", "thermal_contact", "senses",
-    "musculoskeletal_soreness", "ocular_fatigue", "headache",
-}
 SLEEP_ONSET = re.compile(
     r"(?:I |she |he |they )?(?:falls? asleep|drifts? off(?: to sleep)?|go(?:es)? to sleep)[.!]?",
     re.IGNORECASE,
@@ -129,22 +121,22 @@ OPERATOR_FLAG_AFTER_HOURS = 6.0
 def render_presentation(presentation):
     """Render structured character choices into the canonical live reply layout."""
     if not isinstance(presentation, dict):
-        raise ValueError("presentation must be an object with optional does, feels, and says text")
+        raise PacketError("presentation must be an object with optional does, feels, and says text")
     if set(presentation) - {"does", "feels", "says"}:
-        raise ValueError("presentation accepts only does, feels, and says")
+        raise PacketError("presentation accepts only does, feels, and says")
     lines = []
     for key in ("does", "feels"):
         value = presentation.get(key, "")
         if not isinstance(value, str):
-            raise ValueError(f"presentation.{key} must be text")
+            raise PacketError(f"presentation.{key} must be text")
         value = value.strip().strip("*_ ")
         if value:
             if "\n" in value or "\r" in value:
-                raise ValueError(f"presentation.{key} must be one line; the runtime owns line breaks")
+                raise PacketError(f"presentation.{key} must be one line; the runtime owns line breaks")
             lines.append(f"*{value}*")
     says = presentation.get("says", "")
     if not isinstance(says, str):
-        raise ValueError("presentation.says must be text")
+        raise PacketError("presentation.says must be text")
     # Speech keeps its paragraph breaks; the runtime only normalizes the
     # spacing around them (CRLF, stray trailing spaces, runs of blank lines).
     says = re.sub(r"\n{3,}", "\n\n", "\n".join(
@@ -208,14 +200,14 @@ def validated_body_check(decision):
     """
     body_check = decision.get("body_check")
     if not isinstance(body_check, dict):
-        raise ValueError('Decision requires a signed body_check: '
+        raise PacketError('Decision requires a signed body_check: '
                          '{"ate": bool, "slept": bool, "sensation": "none"|"felt"}')
     if set(body_check) != {"ate", "slept", "sensation"}:
-        raise ValueError("body_check requires exactly the ate, slept, and sensation channels")
+        raise PacketError("body_check requires exactly the ate, slept, and sensation channels")
     if type(body_check["ate"]) is not bool or type(body_check["slept"]) is not bool:
-        raise ValueError("body_check ate and slept must be booleans")
+        raise PacketError("body_check ate and slept must be booleans")
     if body_check["sensation"] not in ("none", "felt"):
-        raise ValueError('body_check sensation must be "none" or "felt"')
+        raise PacketError('body_check sensation must be "none" or "felt"')
     return body_check
 
 
@@ -702,28 +694,28 @@ def resolve(connection, decision, history, now):
     if "presentation" in decision:
         rendered = render_presentation(decision["presentation"])
         if "reply" in decision:
-            raise ValueError("Return presentation or legacy reply, not both")
+            raise PacketError("Return presentation or legacy reply, not both")
         decision = {**decision, "reply": rendered}
     if any(not isinstance(decision.get(key, ""), str) for key in ("action", "outcome")):
-        raise ValueError("Decision action and outcome must be text")
+        raise PacketError("Decision action and outcome must be text")
     if "reply" in decision and not isinstance(decision["reply"], str):
-        raise ValueError("Character reply must be text")
+        raise PacketError("Character reply must be text")
     plans = decision.get("plans", [])
     if not isinstance(plans, list) or any(not isinstance(plan, dict) for plan in plans):
-        raise ValueError("Decision plans must be an array of event objects")
+        raise PacketError("Decision plans must be an array of event objects")
     if "activity" in decision and not isinstance(decision["activity"], dict):
-        raise ValueError("Decision activity must be an object")
+        raise PacketError("Decision activity must be an object")
     learning = decision.get("learning")
     if "learning" in decision:
         if not isinstance(learning, dict):
-            raise ValueError("Decision learning must be an object")
+            raise PacketError("Decision learning must be an object")
         topic_key(learning.get("topic"))
         observation = learning.get("observation")
         if not isinstance(observation, str) or not observation.strip():
-            raise ValueError("Decision learning requires an observation")
+            raise PacketError("Decision learning requires an observation")
         sources = learning.get("sources", [])
         if not isinstance(sources, list) or any(not isinstance(source, str) for source in sources):
-            raise ValueError("Learning sources must be an array of text references")
+            raise PacketError("Learning sources must be an array of text references")
     remember_entries = []
     if "remember" in decision:
         raw_rem = decision["remember"]
@@ -732,7 +724,7 @@ def resolve(connection, decision, history, now):
         elif isinstance(raw_rem, list) and all(isinstance(item, dict) for item in raw_rem):
             raw_list = raw_rem
         else:
-            raise ValueError("Decision remember must be a memory object or list of memory objects")
+            raise PacketError("Decision remember must be a memory object or list of memory objects")
         remember_valid = {"id", "kind", "summary", "reason", "cues", "at",
                           "emotional_intensity", "physical_intensity", "remember_by_choice"}
         remember_aliases = {"text": "summary", "content": "summary", "note": "summary",
@@ -788,7 +780,7 @@ def resolve(connection, decision, history, now):
         misplaced |= ((BODY_STIMULUS_FIELDS - {"food_intake"}) | {"activity"}) & raw_experience.keys()
     if misplaced:
         paths = ", ".join(f"experience.stimulus.{key}" for key in sorted(misplaced))
-        raise ValueError(f"Move misplaced stimulus fields to {paths}")
+        raise PacketError(f"Move misplaced stimulus fields to {paths}")
     request = json.loads(row["request"])
     choice = behavior.validate_choice(decision, request)
     resolution = None
@@ -872,12 +864,12 @@ def resolve(connection, decision, history, now):
     else:
         body_check = validated_body_check(decision)
     if meal_recorded and body_check["ate"] is False:
-        raise ValueError("Food intake is recorded this turn; body_check.ate contradicts the record")
+        raise PacketError("Food intake is recorded this turn; body_check.ate contradicts the record")
     sleeping_now = (activity_transition or {}).get("state") == "sleeping" or slept_during_tick
     if body_check["slept"] and not sleeping_now:
-        raise ValueError("body_check.slept is asserted without a sleeping activity this turn")
+        raise PacketError("body_check.slept is asserted without a sleeping activity this turn")
     if body_check["sensation"] == "felt" and not (BODY_STIMULUS_FIELDS & observed_fields.keys()):
-        raise ValueError('body_check.sensation is "felt" without a bodily field in experience.stimulus')
+        raise PacketError('body_check.sensation is "felt" without a bodily field in experience.stimulus')
     pressing = request.get("pressing_needs") or []
     if pressing and request["event"].get("kind") == "idle":
         deferral = decision.get("need_deferral")

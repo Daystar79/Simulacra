@@ -1,0 +1,119 @@
+"""Malformed model output must leave the pending turn safe to resume."""
+import sqlite3
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
+
+from scripts import golem, golem_loop as loop
+from golem_loop_modules import lifecycle
+from golem_loop_modules.decision_packet import PacketError
+
+CHECK = {"ate": False, "slept": False, "sensation": "none"}
+
+
+class PacketTests(unittest.TestCase):
+    def test_combined_repairs_preserve_text_and_choices(self):
+        raw = r'''[Think]discard[/Think]
+        ```json
+        {event_id:"hand" response:{action:"wait", [think]discard[/think]
+          does:"Pauses.", feels:"Warm." dialogue:"Hi<think>hidden</think>, \"A,}\"!"
+          experience:{body_check:{ate:"False", slept:false, sensation:"felt",},
+                      social_comfort:3,},},}
+        ```'''
+        self.assertEqual(loop.parse_decision_packet(raw), {
+            "id": "hand", "action": "wait",
+            "presentation": {"does": "Pauses.", "feels": "Warm.", "says": 'Hi, "A,}"!'},
+            "body_check": {**CHECK, "sensation": "felt"},
+            "experience": {"stimulus": {"social_comfort": 3}},
+        })
+
+    def test_signed_effect_and_no_mutation(self):
+        original = {"id": "e", "ate": "true", "slept": "false", "sensation": "none",
+                    "food_intake": 20}
+        result = loop.parse_decision_packet(original)
+        self.assertEqual(result["experience"]["stimulus"]["food_intake"], original["food_intake"])
+        self.assertEqual(original["ate"], "true")
+        self.assertNotIn("experience", original)
+
+    def test_ambiguous_packets(self):
+        for raw in ('{"id":"e","id":"e"}', '{"id":"e","event_id":"other"}',
+                    '{"reply":"one","says":"two"}', '{"decision":{},"action":"go"}',
+                    '{"id":"e"} {"id":"f"}', '{"id":"e", "reply":}', '{"id":"e"',
+                    '{"id":"e[think]x[/think]1"}', '{"a[think]x[/think]ction":"go"}',
+                    '{"reply":"a[think]","id":"bad","reply":"[/think]b"}',
+                    '{"pain":NaN}', '{"pain":1e999}', '{"choices":[{},{}]}'):
+            with self.subTest(raw=raw), self.assertRaises(PacketError):
+                loop.parse_decision_packet(raw)
+
+
+class RetryTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        card = root / "card.yaml"
+        card.write_text("name: Mira\n")
+        self.db = root / "state.db"
+        at = (datetime.now(timezone.utc) - timedelta(seconds=2)).isoformat()
+        loop.initialize_character(self.db, card, history_at=at)
+        self.event = {"id": "hand", "kind": "incoming", "at": at,
+                      "stimulus": {"senses": {"touch": {"intensity": 6, "region": "left_hand",
+                                                        "quality": "pressure", "contact": "person"}}}}
+        self.good = {"id": "hand", "reply": "Hello.", "body_check": CHECK}
+
+    def wake(self, decide, regenerate, **kwargs):
+        return loop.wake_character(self.db, decide, event=self.event, max_events=1,
+                                   regenerate=regenerate, **kwargs)
+
+    def test_same_touch_one_tick_one_commit(self):
+        def decide(request):
+            self.assertEqual(request["body"]["somatic_map"]["left_hand"]["pressure"], 6)
+            request.clear()
+            return '[Think]secret[/Think]{"id":"hand","reply":'
+
+        def retry(request, correction):
+            self.assertNotIn("secret", correction)
+            self.assertEqual(request["body"]["somatic_map"]["left_hand"]["pressure"], 6)
+            with sqlite3.connect(self.db, timeout=0) as conn:
+                conn.execute("BEGIN IMMEDIATE")
+            return '{event_id:"hand" dialogue:"Hello.",ate:false slept:"false" sensation:"none",}'
+
+        with patch.object(lifecycle, "body_tick", wraps=lifecycle.body_tick) as tick:
+            result = self.wake(decide, retry)
+            self.assertEqual(result["events"][0]["reply"], "Hello.")
+            self.assertEqual(tick.call_count, 1)
+        self.assertFalse(self.wake(self.fail, self.fail)["events"][0]["resolved"])
+        with sqlite3.connect(self.db) as conn:
+            conn.row_factory = sqlite3.Row
+            self.assertEqual(loop.runtime_config(conn)["body_check_stats"]["turns"], 1)
+
+    def test_rollback_before_correction(self):
+        def retry(request, correction):
+            self.assertIn("body_check", correction)
+            with sqlite3.connect(self.db) as conn:
+                conn.row_factory = sqlite3.Row
+                self.assertEqual(conn.execute("SELECT count(*) FROM activities").fetchone()[0], 0)
+            return self.good
+
+        bad = {"id": "hand", "activity": {"op": "start", "id": "nap", "kind": "sleep",
+                                         "state": "sleeping", "duration_seconds": 600}}
+        self.assertTrue(self.wake(lambda _: bad, retry)["events"][0]["resolved"])
+
+    def test_exhaustion_and_resume(self):
+        retry = Mock(return_value={"id": "hand", "bodyCheck": {**CHECK, "ate": "maybe"}})
+        with self.assertRaises(PacketError):
+            self.wake(lambda _: "broken", retry, max_retries=2)
+        self.assertEqual(retry.call_count, 2)
+        with sqlite3.connect(self.db) as conn:
+            conn.row_factory = sqlite3.Row
+            self.assertEqual(loop.pending_request(conn)["event"]["id"], "hand")
+        result = loop.wake_character(self.db, lambda _: self.good, max_events=1)
+        self.assertTrue(result["events"][0]["resolved"])
+
+    def test_foreign_id_and_provider_errors_are_never_retried(self):
+        with self.assertRaisesRegex(ValueError, "pending event ID"):
+            self.wake(lambda _: {**self.good, "id": "other"}, self.fail)
+        with self.assertRaises(TimeoutError):
+            self.wake(Mock(side_effect=TimeoutError), self.fail)

@@ -14,7 +14,9 @@ use crate::decision::{
     build_messages, extract_event_id, extract_event_kind, extract_identity_anchor,
     extract_recent_replies, parse_decision, parse_decision_with_repairs, ParseDecisionOptions,
 };
-use crate::slm_client::{ChatCompletionOptions, ChatMessage, OpenAICompatibleSlmClient};
+use crate::slm_client::{
+    ChatCompletionOptions, ChatMessage, OpenAICompatibleSlmClient, SlmBackend,
+};
 
 #[derive(Debug, Error)]
 pub enum LoopHostError {
@@ -211,6 +213,10 @@ pub struct AttemptStats {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt_tokens: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub cached_tokens: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_prefill_tokens: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub completion_tokens: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_tokens: Option<i64>,
@@ -248,7 +254,7 @@ pub struct TurnStats {
 /// retries with adjusted sampling parameters on validation failures, and
 /// appends the failed output + error as follow-up messages. Records B4 stats.
 pub struct DecideCallback {
-    client: OpenAICompatibleSlmClient,
+    client: Arc<dyn SlmBackend>,
     config: IcarusConfig,
     character_id: Option<String>,
     on_think: Option<Arc<dyn Fn(String) + Send + Sync>>,
@@ -259,6 +265,15 @@ pub struct DecideCallback {
 impl DecideCallback {
     pub fn new(
         client: OpenAICompatibleSlmClient,
+        config: IcarusConfig,
+        character_id: Option<String>,
+        on_think: Option<Arc<dyn Fn(String) + Send + Sync>>,
+    ) -> Self {
+        Self::with_backend(Arc::new(client), config, character_id, on_think)
+    }
+
+    pub fn with_backend(
+        client: Arc<dyn SlmBackend>,
         config: IcarusConfig,
         character_id: Option<String>,
         on_think: Option<Arc<dyn Fn(String) + Send + Sync>>,
@@ -373,7 +388,26 @@ impl DecideCallback {
             };
 
             let attempt_started = std::time::Instant::now();
-            let full = self.client.chat_completion_full(&messages, &opts).await?;
+            let remaining = deadline.saturating_duration_since(attempt_started);
+            let full = match tokio::time::timeout(
+                remaining,
+                self.client.chat_completion_full(&messages, &opts),
+            )
+            .await
+            {
+                Ok(res) => res?,
+                Err(_) => {
+                    turn.total_elapsed_ms = turn_started.elapsed().as_millis() as i64;
+                    self.turn_stats.lock().unwrap().push(turn);
+                    return Err(LoopHostError::DecisionFailed {
+                        attempts: attempt + 1,
+                        issues: format!(
+                            "deadline of {}s exceeded during attempt {attempt}",
+                            self.config.timeout_seconds
+                        ),
+                    });
+                }
+            };
             let attempt_elapsed_ms = attempt_started.elapsed().as_millis() as i64;
             let raw = full.content;
             let (decision, think, mut issues, attempt_repairs) = parse_decision_with_repairs(
@@ -407,6 +441,8 @@ impl DecideCallback {
                 valid: decision.is_some(),
                 finish_reason: full.finish_reason.clone(),
                 prompt_tokens: full.usage.and_then(|u| u.prompt_tokens),
+                cached_tokens: full.timings.and_then(|t| t.cache_n),
+                new_prefill_tokens: full.timings.and_then(|t| t.prompt_n),
                 completion_tokens: full.usage.and_then(|u| u.completion_tokens),
                 total_tokens: full.usage.and_then(|u| u.total_tokens),
                 prefill_ms: full.timings.and_then(|t| t.prompt_ms),
@@ -468,7 +504,9 @@ impl DecideCallback {
             }
 
             last_issues = issues;
-            messages.push(ChatMessage::assistant(raw.clone()));
+            let (_stripped_think, body_only, _) = crate::decision::split_think_and_body(&raw);
+            let retry_assistant = if body_only.trim().is_empty() { raw.clone() } else { body_only };
+            messages.push(ChatMessage::assistant(retry_assistant));
             messages.push(ChatMessage::user(format!(
                 "Your previous JSON failed validation: {}. Respond with ONLY one valid JSON object whose \"id\" is \"{event_id}\".",
                 last_issues.join("; ")
@@ -517,11 +555,20 @@ impl LoopHost {
         character_id: Option<String>,
         on_think: Option<Arc<dyn Fn(String) + Send + Sync>>,
     ) -> Result<Self, LoopHostError> {
+        let client: Arc<dyn SlmBackend> = Arc::new(build_client(&config));
+        Self::with_backend(client, config, character_id, on_think)
+    }
+
+    pub fn with_backend(
+        backend: Arc<dyn SlmBackend>,
+        config: IcarusConfig,
+        character_id: Option<String>,
+        on_think: Option<Arc<dyn Fn(String) + Send + Sync>>,
+    ) -> Result<Self, LoopHostError> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
-        let client = build_client(&config);
-        let callback = DecideCallback::new(client, config.clone(), character_id.clone(), on_think);
+        let callback = DecideCallback::with_backend(backend, config.clone(), character_id.clone(), on_think);
         Ok(LoopHost {
             runtime,
             callback,
@@ -549,20 +596,29 @@ impl LoopHost {
         self.character_id.clone()
     }
 
-    /// Health probe against the configured endpoint (llama.cpp `/health` and
-    /// OpenAI-compatible `/models`).
+    /// Health probe against the configured backend.
     pub fn health(&self, timeout_seconds: Option<f64>) -> bool {
-        let client = build_client(&self.config);
-        self.runtime.block_on(client.health_check_with_timeout(timeout_seconds))
+        self.runtime
+            .block_on(self.callback.client.health_check_with_timeout(timeout_seconds))
     }
 
     /// Run one host heartbeat. The SLM is health-checked first so a down model
     /// fails in seconds instead of after nested retries.
     pub fn wake(&self, db: &Path, event: Option<Value>) -> Result<Value, LoopHostError> {
+        self.wake_with_context(db, event, None)
+    }
+
+    /// Run one host heartbeat with an optional host context manifest binding.
+    pub fn wake_with_context(
+        &self,
+        db: &Path,
+        event: Option<Value>,
+        context_file: Option<simulacra_loop::wake::ContextFile>,
+    ) -> Result<Value, LoopHostError> {
         if !self.health(Some(5.0)) {
             return Err(LoopHostError::Message(format!(
-                "SLM endpoint {} failed its health check; not running a turn",
-                self.config.slm_base_url
+                "SLM backend {} failed its health check; not running a turn",
+                self.callback.client.describe()
             )));
         }
         let callback = &self.callback;
@@ -575,6 +631,8 @@ impl LoopHost {
         let mut options = simulacra_loop::wake::WakeOptions {
             event,
             split_cache: self.config.split_cache,
+            character_id: self.character_id.clone(),
+            context_file,
             ..Default::default()
         };
         let max_resolve_retries = self.config.max_retries.max(0) as usize;
@@ -706,7 +764,7 @@ mod tests {
     async fn decide_fails_cleanly_when_slm_unreachable() {
         let mut config = IcarusConfig::from_env();
         config.slm_base_url = "http://127.0.0.1:1/v1".to_string();
-        config.timeout_seconds = 1.0;
+        config.timeout_seconds = 5.0;
         config.max_retries = 0;
         let client = build_client(&config);
         let cb = DecideCallback::new(client, config, None, None);
@@ -746,5 +804,101 @@ mod tests {
         let req_body = captured.lock().unwrap();
         assert!(req_body.contains("pressing-need-val"), "need_deferral must be constrained in sent grammar");
         assert!(req_body.contains("sleep_debt"), "pressing need enum must be in sent grammar");
+    }
+
+    #[tokio::test]
+    async fn step3_forced_first_failure_retries_with_exact_error_not_identical() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let requests = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let reqs_srv = requests.clone();
+        let server = tokio::spawn(async move {
+            for i in 0..2 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 65536];
+                let n = sock.read(&mut buf).await.unwrap();
+                reqs_srv.lock().unwrap().push(String::from_utf8_lossy(&buf[..n]).to_string());
+                let body = if i == 0 {
+                    r#"{"choices":[{"message":{"content":"<think>private-secret-thought</think>{\"body_check\":{\"ate\":false,\"slept\":false,\"sensation\":\"none\"},\"need_deferral\":{\"need\":\"bogus_need\",\"reason\":\"later\"}}"},"finish_reason":"stop"}]}"#
+                } else {
+                    r#"{"choices":[{"message":{"content":"{\"body_check\":{\"ate\":false,\"slept\":false,\"sensation\":\"none\"},\"presentation\":{\"says\":\"Okay.\"}}"},"finish_reason":"stop"}]}"#
+                };
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+        });
+        let mut config = IcarusConfig::from_env();
+        config.slm_base_url = format!("http://{addr}/v1");
+        config.max_retries = 1;
+        let cb = DecideCallback::new(build_client(&config), config, Some("syn_1".to_string()), None);
+        let payload = json!({"event": {"id": "evt_retry", "kind": "incoming"}});
+        let decision = cb.decide(&payload).await.unwrap();
+        server.await.unwrap();
+        assert_eq!(decision.get("id"), Some(&json!("evt_retry")));
+        let captured = requests.lock().unwrap();
+        assert_eq!(captured.len(), 2);
+        assert_ne!(captured[0], captured[1], "retry must not be token-identical");
+        assert!(captured[1].contains("sleep_debt") && captured[1].contains("hunger") && captured[1].contains("fatigue"), "retry must state allowed values");
+        assert!(!captured[1].contains("private-secret-thought"), "retry must not echo private reasoning");
+        let stats_json = cb.stats_json().to_string();
+        assert!(!stats_json.contains("private-secret-thought"), "stats must not store private reasoning");
+    }
+
+    #[tokio::test]
+    async fn step3_truncation_reported_and_think_excluded_from_stats() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 65536];
+            let _ = sock.read(&mut buf).await.unwrap();
+            let body = r#"{"choices":[{"message":{"content":"<think>hidden-note</think>{\"presentation\":{\"says\":\"cut off"},"finish_reason":"length"}]}"#;
+            let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+            sock.write_all(resp.as_bytes()).await.unwrap();
+        });
+        let mut config = IcarusConfig::from_env();
+        config.slm_base_url = format!("http://{addr}/v1");
+        config.max_retries = 0;
+        let cb = DecideCallback::new(build_client(&config), config, Some("syn_1".to_string()), None);
+        let payload = json!({"event": {"id": "evt_trunc", "kind": "incoming"}});
+        let err = cb.decide(&payload).await.unwrap_err().to_string();
+        server.await.unwrap();
+        assert!(err.contains("truncated") && err.contains("length"), "error must report truncation: {err}");
+        let stats = cb.stats();
+        assert_eq!(stats[0].attempts[0].finish_reason.as_deref(), Some("length"));
+        assert!(!cb.stats_json().to_string().contains("hidden-note"));
+    }
+
+    #[tokio::test]
+    async fn step3_stuck_mock_hits_total_deadline() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let _server = tokio::spawn(async move {
+            if let Ok((_sock, _)) = listener.accept().await {
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            }
+        });
+        let mut config = IcarusConfig::from_env();
+        config.slm_base_url = format!("http://{addr}/v1");
+        config.timeout_seconds = 0.25;
+        config.max_retries = 2;
+        let cb = DecideCallback::new(build_client(&config), config, Some("syn_1".to_string()), None);
+        let payload = json!({"event": {"id": "evt_stuck", "kind": "incoming"}});
+        let start = std::time::Instant::now();
+        let err = cb.decide(&payload).await.unwrap_err().to_string();
+        assert!(start.elapsed() < std::time::Duration::from_secs(2), "must abort near deadline");
+        assert!(err.contains("deadline"), "error must mention deadline: {err}");
+    }
+
+    #[test]
+    fn step3_grammar_permits_silence_multiparagraph_and_enums() {
+        let g = crate::contract::render_turn_gbnf(crate::contract::TurnType::Incoming);
+        assert!(g.contains(r#"pressing-need-val ::= "\"sleep_debt\"" | "\"hunger\"" | "\"fatigue\"""#));
+        assert!(g.contains(r#"remember-kind  ::= "\"detailed\"" | "\"footnote\"" | "\"dream\"""#));
+        assert!(g.contains(r#"goal-choice      ::= "\"pursued\"" | "\"passed\"" | "\"prevented\"""#));
+        assert!(g.contains(r#"\"n\""#) || g.contains("bfnrt"), "JSON string rule must permit escaped newlines for multi-paragraph says");
+        assert!(g.contains("presentation-pair ::= \"\\\"does\\\"\"") && g.contains("* )? ws \"}\""), "presentation allows empty/silent says");
     }
 }

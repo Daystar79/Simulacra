@@ -13,6 +13,7 @@ pub mod decision;
 pub mod loop_host;
 pub mod slm_client;
 pub mod stream;
+pub mod wire;
 
 pub use config::IcarusConfig;
 pub use contract::{render_golem_decision_gbnf, GOLEM_DECISION_GBNF};
@@ -24,6 +25,6 @@ pub use loop_host::{
     LoopHost, TurnStats,
 };
 pub use slm_client::{
-    ChatCompletionOptions, ChatCompletionResult, ChatMessage, OpenAICompatibleSlmClient, SlmError, Timings,
-    Usage,
+    ChatCompletionOptions, ChatCompletionResult, ChatMessage, OpenAICompatibleSlmClient, SlmBackend,
+    SlmError, Timings, Usage,
 };

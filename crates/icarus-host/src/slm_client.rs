@@ -140,6 +140,8 @@ pub struct Timings {
     #[serde(default)]
     pub prompt_n: Option<i64>,
     #[serde(default)]
+    pub cache_n: Option<i64>,
+    #[serde(default)]
     pub prompt_ms: Option<f64>,
     #[serde(default)]
     pub prompt_per_second: Option<f64>,
@@ -162,6 +164,48 @@ pub struct ChatCompletionResult {
     pub usage: Option<Usage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timings: Option<Timings>,
+}
+
+/// Smallest inference backend interface shared by HTTP (`OpenAICompatibleSlmClient`)
+/// and resident in-process runtimes (Threshold `llama-cpp-2`).
+pub trait SlmBackend: Send + Sync {
+    fn chat_completion_full<'a>(
+        &'a self,
+        messages: &'a [ChatMessage],
+        options: &'a ChatCompletionOptions,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<ChatCompletionResult, SlmError>> + Send + 'a>,
+    >;
+
+    fn health_check_with_timeout<'a>(
+        &'a self,
+        timeout_seconds: Option<f64>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>>;
+
+    fn describe(&self) -> String;
+}
+
+impl SlmBackend for OpenAICompatibleSlmClient {
+    fn chat_completion_full<'a>(
+        &'a self,
+        messages: &'a [ChatMessage],
+        options: &'a ChatCompletionOptions,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<ChatCompletionResult, SlmError>> + Send + 'a>,
+    > {
+        Box::pin(self.chat_completion_full(messages, options))
+    }
+
+    fn health_check_with_timeout<'a>(
+        &'a self,
+        timeout_seconds: Option<f64>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
+        Box::pin(self.health_check_with_timeout(timeout_seconds))
+    }
+
+    fn describe(&self) -> String {
+        format!("{} ({})", self.base_url, self.model)
+    }
 }
 
 /// Minimal async HTTP client for `/v1/chat/completions` endpoints.

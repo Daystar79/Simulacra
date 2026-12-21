@@ -438,29 +438,31 @@ pub fn split_think_and_body_repair(raw_text: &str) -> (Option<String>, String, V
 fn split_think_and_body_mode(raw_text: &str, repair: bool) -> (Option<String>, String, Vec<String>) {
     let mut issues = Vec::new();
     let stripped = raw_text.trim();
-    if stripped.starts_with("[THINK]") {
-        match stripped.find("[/THINK]") {
-            None => {
-                return (
-                    None,
-                    stripped.to_string(),
-                    vec!["Unclosed [THINK] block".to_string()],
-                )
-            }
-            Some(end_idx) => {
-                let think = stripped["[THINK]".len()..end_idx].trim().to_string();
-                let mut body = stripped[end_idx + "[/THINK]".len()..].trim().to_string();
-                if think.contains("[THINK]") {
-                    issues.push("Nested [THINK] tag inside leading [THINK] block".to_string());
+    for (open, close) in [("[THINK]", "[/THINK]"), ("<think>", "</think>")] {
+        if stripped.starts_with(open) {
+            match stripped.find(close) {
+                None => {
+                    return (
+                        None,
+                        stripped.to_string(),
+                        vec![format!("Unclosed {open} block")],
+                    )
                 }
-                if body.contains("[THINK]") || body.contains("[/THINK]") {
-                    if repair {
-                        body = body.replace("[/THINK]", "").replace("[THINK]", "");
-                    } else {
-                        issues.push("Extra [THINK] tag outside leading block".to_string());
+                Some(end_idx) => {
+                    let think = stripped[open.len()..end_idx].trim().to_string();
+                    let mut body = stripped[end_idx + close.len()..].trim().to_string();
+                    if think.contains(open) {
+                        issues.push(format!("Nested {open} tag inside leading {open} block"));
                     }
+                    if body.contains(open) || body.contains(close) {
+                        if repair {
+                            body = body.replace(close, "").replace(open, "");
+                        } else {
+                            issues.push(format!("Extra {open} tag outside leading block"));
+                        }
+                    }
+                    return (Some(think), body, issues);
                 }
-                return (Some(think), body, issues);
             }
         }
     }
@@ -1013,8 +1015,8 @@ fn parse_decision_inner(
         match presentation.as_object_mut() {
             None => issues.push("presentation must be an object".to_string()),
             Some(map) => {
-                // Convert legacy `feels` into `emotion` (or `tell` if `emotion` is already set)
-                // before dropping unknown presentation keys.
+                // Convert legacy `feels` into `emotion` only when `emotion` is absent.
+                // Never invent `tell` text from legacy `feels` when `emotion` is already set.
                 if opts.repair && map.contains_key("feels") {
                     let feels_val = map.remove("feels").unwrap();
                     if let Value::String(s) = &feels_val {
@@ -1022,11 +1024,8 @@ fn parse_decision_inner(
                             if map.get("emotion").map(Value::is_null).unwrap_or(true) {
                                 map.insert("emotion".to_string(), feels_val);
                                 repairs.push("converted legacy presentation.feels to presentation.emotion".to_string());
-                            } else if map.get("tell").map(Value::is_null).unwrap_or(true) {
-                                map.insert("tell".to_string(), feels_val);
-                                repairs.push("converted legacy presentation.feels to presentation.tell".to_string());
                             } else {
-                                repairs.push("dropped legacy presentation.feels (emotion and tell present)".to_string());
+                                repairs.push("dropped legacy presentation.feels (emotion already present; never invent tell)".to_string());
                             }
                         }
                     }
@@ -2707,7 +2706,8 @@ mod tests {
         assert!(d.pointer("/presentation/feels").is_none());
         assert!(repairs.iter().any(|r| r.contains("converted legacy presentation.feels")), "repairs: {repairs:?}");
 
-        // If emotion is already present, legacy feels moves to tell
+        // If emotion is already present, legacy feels is dropped with a repair note;
+        // never invent somatic tell text from legacy feels.
         let raw2 = r#"{"id": "e1", "body_check": {"ate": false, "slept": false, "sensation": "none"}, "presentation": {"emotion": "wary", "feels": "shoulders tight"}}"#;
         let (d2, _t, issues2, repairs2) = parse_decision_with_repairs(
             raw2,
@@ -2717,8 +2717,12 @@ mod tests {
         assert!(issues2.is_empty(), "issues: {issues2:?}");
         let d2 = d2.unwrap();
         assert_eq!(d2.pointer("/presentation/emotion"), Some(&json!("wary")));
-        assert_eq!(d2.pointer("/presentation/tell"), Some(&json!("shoulders tight")));
-        assert!(repairs2.iter().any(|r| r.contains("presentation.tell")), "repairs: {repairs2:?}");
+        assert!(d2.pointer("/presentation/tell").is_none(), "repair must not invent tell text");
+        assert!(d2.pointer("/presentation/feels").is_none());
+        assert!(
+            repairs2.iter().any(|r| r.contains("never invent tell")),
+            "repairs: {repairs2:?}"
+        );
     }
 
     #[test]

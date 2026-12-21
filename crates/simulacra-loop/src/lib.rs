@@ -18,6 +18,7 @@ pub mod dreams;
 pub mod golem;
 pub mod host_notes;
 pub mod lifecycle;
+pub mod operator_queue;
 pub mod projection;
 pub mod reading;
 pub mod stages;

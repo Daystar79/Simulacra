@@ -69,13 +69,13 @@ class RetryTests(unittest.TestCase):
 
     def test_same_touch_one_tick_one_commit(self):
         def decide(request):
-            self.assertEqual(request["body"]["somatic_map"]["left_hand"]["pressure"], 6)
+            self.assertEqual(request["body"]["where_you_feel_it"]["left hand"]["pressure"], 6)
             request.clear()
             return '[Think]secret[/Think]{"id":"hand","reply":'
 
         def retry(request, correction):
             self.assertNotIn("secret", correction)
-            self.assertEqual(request["body"]["somatic_map"]["left_hand"]["pressure"], 6)
+            self.assertEqual(request["body"]["where_you_feel_it"]["left hand"]["pressure"], 6)
             with sqlite3.connect(self.db, timeout=0) as conn:
                 conn.execute("BEGIN IMMEDIATE")
             return '{event_id:"hand" dialogue:"Hello.",ate:false slept:"false" sensation:"none",}'

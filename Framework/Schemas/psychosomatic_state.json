@@ -320,7 +320,7 @@
       "properties": {
         "winning_drive": {
           "type": "string",
-          "description": "Drive seizing top priority lock"
+          "description": "The leading pressure after arbitration. Leading pressure is not a chosen action; the person may follow, resist, or reshape any pull."
         },
         "salience_score": { "type": "integer", "minimum": 0, "maximum": 100 },
         "arbitration_status": {
@@ -340,7 +340,7 @@
             "type": "object",
             "properties": {
               "drive_name": { "type": "string" },
-              "plain": { "type": "string", "description": "What the drive wants, in plain second person." },
+              "plain": { "type": "string", "description": "The pull in plain words. A pull, not an instruction and not a want claimed for her." },
               "pull": { "type": "string", "enum": ["looping", "passage", "card"] },
               "band_weight": { "type": "number" },
               "salience": { "type": "integer" }
@@ -373,20 +373,37 @@
     },
     "psychology": {
       "type": "object",
-      "description": "Realm psychology for this turn: how the person reads the scene, what the pressure means, whether they are looping or in passage, and which side of the card is answering. Plain strings a small model can render without knowing what a Realm is. The card overrides the Realm wherever the card speaks.",
+      "description": "The Realm as a state and its pressures for this turn. The Guide is a state machine for the soul: impulses and drives are pulls a person may follow, resist, or reshape, looping lists every available shape without code choosing one, and dormant claims no pull at all because quiet alone proves neither passage nor looping. The card overrides the Realm wherever the card speaks.",
       "properties": {
         "realm": { "type": "string" },
         "realm_name": { "type": "string" },
-        "mode": { "type": "string", "enum": ["looping", "passage"] },
+        "state": { "type": "string" },
+        "mode": { "type": "string", "enum": ["looping", "passage", "dormant"] },
+        "agency_note": { "type": "string", "description": "States the contract in the packet itself: state not identity, pulls not instructions, possible signs not facts, leading drive not chosen action." },
         "lens": { "type": "string" },
         "core_struggle": { "type": "string" },
         "meaning": { "type": "string" },
-        "impulse": { "type": "string" },
+        "pressure": { "type": "string" },
+        "quiet_state": { "type": "string", "description": "Dormant only: what quiet may be here, without claiming it is." },
+        "available_transitions": { "type": "array", "items": { "type": "string" } },
+        "impulse": { "type": "string", "description": "The family of pull. Absent when dormant." },
         "impulse_plain": { "type": "string" },
         "counter_impulse_plain": { "type": "string" },
-        "mask": { "type": "string" },
-        "signs": { "type": "array", "items": { "type": "string" } },
-        "answering": { "type": "object" },
+        "available_shapes": {
+          "type": "array",
+          "description": "Looping only: every shape the loop can take, opposite ones included. None is claimed and none carries salience; the shape taken, if any, is hers.",
+          "items": {
+            "type": "object",
+            "properties": { "name": { "type": "string" }, "pull": { "type": "string" } }
+          }
+        },
+        "shapes_note": { "type": "string" },
+        "outward": { "type": "string", "description": "How this state can look from outside. A possibility, never what she shows." },
+        "possible_signs": { "type": "array", "items": { "type": "string" }, "description": "Possibilities to check, not facts to enact." },
+        "relief_in_the_loop": { "type": "string", "description": "How the loop pays out. Relief usually lives here, so easing is not proof of passage." },
+        "relief_on_passage": { "type": "string" },
+        "relief_caution": { "type": "string" },
+        "answering": { "type": "object", "description": "Which side of the card the pressure is on; side is none when dormant." },
         "bias_state": { "type": "string" },
         "defense_posture": { "type": "string" },
         "latent_activated": { "type": "object" }
@@ -394,7 +411,7 @@
     },
     "expression": {
       "type": "object",
-      "description": "How pressure may show: catalog tells and vocal behavior at the live tier. Expression only, never a sensation; the somatic map and output_vector.feels stay authoritative for what the body felt. Cues stay empty on quiet turns.",
+      "description": "Initial-state defaults for how pressure may show: catalog tells and vocal behavior at the live tier. Not a sensation and not necessarily habits this person ever adopted; omit or replace where card, history, or scene say otherwise. The somatic map is live sensation and stays authoritative. Cues stay empty on quiet turns.",
       "properties": {
         "realm": { "type": "string" },
         "realm_name": { "type": "string" },

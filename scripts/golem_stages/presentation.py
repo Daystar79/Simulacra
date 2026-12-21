@@ -135,8 +135,11 @@ def stage_presentation(t):
             hit = realm_profile(t.realm_psychology, t.hit_realm_key)
             if hit:
                 latent = {"realm": t.hit_realm_key, "realm_name": hit.get("name", ""),
-                          "lens": hit.get("perceptual_lens", ""),
-                          "impulse_plain": hit[t.psychology_mode].get("impulse_plain", "")}
+                          "lens": hit.get("perceptual_lens", "")}
+                # A latent hit on a dormant turn colors attention; it doesn't
+                # manufacture a pull the turn itself didn't claim.
+                if t.psychology_mode in hit:
+                    latent["impulse_plain"] = hit[t.psychology_mode].get("impulse_plain", "")
         t.psychology = psychology_block(
             t.psychology_profile, t.active_realm_key, t.psychology_mode,
             t.bias_state, t.wound, t.gift, t.defense_posture, latent)
@@ -144,7 +147,8 @@ def stage_presentation(t):
             # Her own wound or gift stays named; the Realm adds what the
             # pressure means, which the template never knew.
             t.visceral_truth = f"{t.visceral_truth} {t.psychology['meaning']}".strip()
-            t.rationalization = t.psychology["mask"] or t.rationalization
+            # outward stays in the psychology block as a possibility. Putting
+            # it in conscious_rationalization would dictate what she shows.
     excluded = set(t.state.get("excluded_cues", ()))
     if t.state.get("conversational_stance") == "dominant":
         excluded.add("scan eyes for approval")

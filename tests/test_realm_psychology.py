@@ -56,7 +56,7 @@ class TestRealmPsychology(unittest.TestCase):
         self.assertEqual(threat["psychology"]["mode"], "looping")
         self.assertEqual(relief["psychology"]["mode"], "passage")
         self.assertEqual(threat["psychology"]["realm"], relief["psychology"]["realm"])
-        self.assertEqual(threat["affective_state"]["impulse"], "become_what_is_needed")
+        self.assertEqual(threat["affective_state"]["impulse"], "seek_direction_outside")
         self.assertEqual(relief["affective_state"]["impulse"], "follow_what_moves")
         self.assertEqual(threat["psychology"]["answering"]["side"], "wound")
         self.assertEqual(relief["psychology"]["answering"]["side"], "gift")
@@ -159,7 +159,7 @@ class TestRealmPsychology(unittest.TestCase):
         context = decision_context({"tick": tick, "event": {"id": "syn-1", "kind": "incoming"},
                                     "at": "2026-12-21T09:00:00-08:00", "character": {}})
         self.assertEqual(context["psychology"]["mode"], "looping")
-        self.assertTrue(context["psychology"]["impulse_plain"].startswith("You "))
+        self.assertIn("pull", context["psychology"]["impulse_plain"])
         self.assertTrue(context["expression"]["cues"])
         self.assertTrue(all(d.get("plain") for d in context["competing_drives"]))
 
@@ -168,11 +168,103 @@ class TestRealmPsychology(unittest.TestCase):
         realms = realm_psychology_catalog()["realms"]
         self.assertEqual(list(realms), ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"])
         for profile in realms.values():
+            self.assertTrue(profile["quiet_state"])
+            self.assertNotEqual(profile["relief_in_the_loop"], profile["relief_on_passage"])
+            self.assertGreaterEqual(len(profile["looping"]["shapes"]), 4)
             for mode in ("looping", "passage"):
                 self.assertEqual(len(profile[mode]["drives"]), 2)
-                self.assertTrue(profile[mode]["impulse_plain"].startswith("You "))
+                self.assertIn("pull", profile[mode]["impulse_plain"])
+                self.assertTrue(profile[mode]["outward"])
+                self.assertTrue(profile[mode]["possible_signs"])
         impulses = {p[m]["impulse"] for p in realms.values() for m in ("looping", "passage")}
         self.assertEqual(len(impulses), 20)
+
+    def test_dormant_quiet_claims_no_pull_and_no_answering_side(self):
+        snap = snapshot(synthetic("Realm III — Identity", cognitive_bias="The Hearth",
+                                  cognitive_gift="The Open Eye"), QUIET)
+        psych = snap["psychology"]
+        self.assertEqual(psych["mode"], "dormant")
+        self.assertEqual(snap["affective_state"]["impulse"], "no_realm_pull_claimed")
+        for field in ("impulse", "impulse_plain", "available_shapes", "possible_signs", "outward"):
+            self.assertNotIn(field, psych)
+        self.assertEqual(psych["answering"]["side"], "none")
+        self.assertEqual(psych["pressure"], "low")
+        self.assertTrue(psych["quiet_state"])
+        self.assertEqual(psych["available_transitions"], ["looping", "passage"])
+        self.assertEqual(snap["expression"]["cues"], [])
+        # Both pulls stay available and low; quiet isn't a contest, and the
+        # warp names neither wound nor gift as answering.
+        drives = snap["priority_arbitration"]["competing_drives"]
+        self.assertEqual({d["pull"] for d in drives}, {"looping", "passage"})
+        self.assertTrue(all(d["salience"] <= 28 for d in drives))
+        warp = snap["subconscious_bias"]["perceptual_warp"]
+        self.assertNotIn("The Hearth", warp)
+        self.assertNotIn("The Open Eye", warp)
+
+    def test_looping_lists_every_shape_and_code_chooses_none(self):
+        from scripts.golem_psychology import realm_psychology_catalog
+        catalog = realm_psychology_catalog()["realms"]
+        for key, focus in (("III", "Realm III — Identity"), ("VI", "Realm VI — Compassion"),
+                           ("IV", "Realm IV — Will")):
+            with self.subTest(realm=key):
+                psych = snapshot(synthetic(focus), THREAT)["psychology"]
+                listed = [shape["name"] for shape in psych["available_shapes"]]
+                self.assertEqual(listed, [sh["name"] for sh in catalog[key]["looping"]["shapes"]])
+                # No salience, rank, or chosen flag: shapes aren't arbitrated.
+                for shape in psych["available_shapes"]:
+                    self.assertEqual(set(shape), {"name", "pull"})
+                self.assertNotIn("chosen_shape", psych)
+        # Opposite shapes really do ride together in VI.
+        vi = snapshot(synthetic("Realm VI — Compassion"), THREAT)["psychology"]
+        names = {shape["name"] for shape in vi["available_shapes"]}
+        self.assertTrue({"flood_with_heat", "manage_at_arms_length", "dissolve"} <= names)
+        self.assertEqual(vi["impulse"], "control_the_temperature")
+
+    def test_agency_note_and_relief_split_ride_in_every_active_packet(self):
+        for stimulus in (THREAT, RELIEF, QUIET):
+            psych = snapshot(synthetic("Realm VI — Compassion"), stimulus)["psychology"]
+            self.assertIn("not identity or instructions", psych["agency_note"])
+            self.assertIn("follow, resist, or reshape", psych["agency_note"])
+            self.assertIn("not facts to enact", psych["agency_note"])
+            self.assertIn("not a chosen action", psych["agency_note"])
+        for stimulus in (THREAT, RELIEF):
+            psych = snapshot(synthetic("Realm VI — Compassion"), stimulus)["psychology"]
+            self.assertTrue(psych["relief_in_the_loop"])
+            self.assertNotEqual(psych["relief_in_the_loop"], psych["relief_on_passage"])
+            self.assertIn("loops pay out too", psych["relief_caution"])
+        # outward is a possibility in the block, never her rationalization.
+        snap = snapshot(synthetic("Realm VI — Compassion"), THREAT)
+        self.assertNotEqual(snap["subconscious_bias"]["conscious_rationalization"],
+                            snap["psychology"]["outward"])
+        self.assertIn("initial-state defaults", snap["expression"]["note"].lower())
+        self.assertIn("not necessarily habits this person ever adopted", snap["expression"]["note"])
+
+    def test_catalog_language_offers_pulls_not_orders(self):
+        from scripts.golem_psychology import realm_psychology_catalog
+        realms = realm_psychology_catalog()["realms"]
+        # Coincidence is a loop product in V, never part of the lens, and the
+        # solitary flat ground lives only in quiet.
+        self.assertNotIn("coincidence", realms["V"]["perceptual_lens"].lower())
+        self.assertIn("coincidences", realms["V"]["relief_in_the_loop"])
+        self.assertIn("flat ground", realms["V"]["quiet_state"])
+        # I's unwitnessed day is quiet, not a sign; VI keeps be-needed inside
+        # the heat shape; IX protects the untested step.
+        self.assertIn("unwitnessed", realms["I"]["quiet_state"])
+        self.assertFalse(any("unwitnessed" in sign for sign in realms["I"]["looping"]["possible_signs"]))
+        self.assertFalse(any("needed" in d["name"] for d in realms["VI"]["looping"]["drives"]))
+        self.assertEqual([d["name"] for d in realms["IX"]["looping"]["drives"]],
+                         ["protect_untested_potential", "make_unknown_known"])
+        strings = []
+        def collect(value):
+            if isinstance(value, str):
+                strings.append(value)
+            elif isinstance(value, dict):
+                [collect(v) for v in value.values()]
+            elif isinstance(value, list):
+                [collect(v) for v in value]
+        collect(realms)
+        for banned in ("You want", "You show", "You read", "you take it to mean"):
+            self.assertFalse([t for t in strings if banned in t], banned)
 
 
 if __name__ == "__main__":

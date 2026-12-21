@@ -5,14 +5,17 @@ cut in the first place:
 
 - Sensation belongs to the somatic map in golem_somatic. Nothing in this
   module may invent a feeling or move a body number.
-- Psychology comes from Framework/Psychology/realm_psychology.yaml: how a
-  person shaped by a Realm reads a scene, what threat and relief mean to
-  them, which impulse and drives answer, and whether they are looping or in
-  passage. The Realm is a prior. The card is the person, so card wound,
-  gift, defense posture, and authored inner text always win where they speak.
-- Expression comes from realm_data.yaml, the old somatic catalog, now used
-  honestly: tells and vocal behavior are how pressure shows, not what the
-  body felt.
+- Psychology comes from Framework/Psychology/realm_psychology.yaml. The
+  Guide is a state machine for the soul, so a Realm here is a state and the
+  pressures it exerts, never an identity: what the state draws attention
+  to, the pulls it makes available, and whether the turn is looping, in
+  passage, or honestly dormant. The shape taken is up to the person. Code
+  lists the available shapes and never chooses one, and card wound, gift,
+  defense posture, and authored inner text always win where they speak.
+- Expression comes from realm_data.yaml, the old somatic catalog. It
+  helped with initial states and that's still its honest job: defaults for
+  how pressure may show, which this person may never have adopted. The body
+  map is live sensation.
 
 Python parses both catalogs once. A host model receives plain fields it can
 render without knowing what a Realm is.
@@ -73,12 +76,32 @@ def bias_state_for(threat, latent_hit_bonus, unease, stress, interest, reward,
 
 
 def psychology_mode(bias_state: str, cognitive_regime: str) -> str:
-    """Looping is the defensive Remnant pattern, passage the generative one.
-    A dormant turn leans on passage: nothing is pressing anyone into the loop,
-    and inventing a wound for a quiet scene would be its own lie."""
-    if bias_state == "DEFENSIVE_ACTIVE" or cognitive_regime == "reactive":
+    """Looping under defensive pressure, passage when something generative
+    is actually moving, and dormant for quiet.
+
+    Dormant is a real mode, not a polite name for passage. The Book of
+    Remnants shows quiet loops everywhere, but a diagnostic book goes
+    looking for loops, so it can't establish that quiet usually is one.
+    Quiet alone proves neither passage nor looping, and the packet says so
+    instead of inventing an impulse. A reactive turn is looping pressure,
+    though the impulse itself stays the body's — see affect."""
+    if cognitive_regime == "reactive" or bias_state == "DEFENSIVE_ACTIVE":
         return "looping"
-    return "passage"
+    if bias_state == "GENERATIVE_ACTIVE":
+        return "passage"
+    return "dormant"
+
+
+# The packet says this in so many words, every turn, because a small model
+# handed drives and signs will otherwise enact them as orders.
+AGENCY_NOTE = (
+    "This Realm is a state and a set of pressures, not identity or "
+    "instructions. Impulses and drives are pulls you may follow, resist, "
+    "or reshape; card, history, relationships, and present scene decide "
+    "the shape taken. Possible signs are possibilities to check, not facts "
+    "to enact, and the leading drive is the strongest pressure, not a "
+    "chosen action."
+)
 
 
 def realm_profile(catalog: dict[str, Any], realm_key: str) -> dict[str, Any] | None:
@@ -101,8 +124,10 @@ def psychology_drives(profile: dict[str, Any], mode: str, bias_strength: int,
                       latent_hit_bonus: int, threat: int, interest: float,
                       reward: float, settling: float, vasopressin: float = 5.0) -> list[dict[str, Any]]:
     """Real competing drives: both pulls stay on the table every turn, and
-    pressure decides which one leads. The salience math is shared, but what
-    competes is the Realm's, not a universal containment label."""
+    pressure decides which one leads. Leading is all it means — arbitration
+    ranks pressure, it doesn't choose an action for her. The salience math
+    is shared, but what competes is the Realm's family of pulls; which shape
+    a loop takes is hers, so shapes carry no salience at all."""
     # Vasopressin amplifies the defensive pull, as it always has. The body
     # constrains cognition; it just doesn't get to name her drives for her.
     looping = (36 + 0.25 * bias_strength + 0.3 * latent_hit_bonus + 0.25 * threat
@@ -110,8 +135,12 @@ def psychology_drives(profile: dict[str, Any], mode: str, bias_strength: int,
     passage = 48 + 0.25 * max(interest, reward, settling) - 0.15 * threat
     if mode == "looping":
         looping += 12
-    else:
+    elif mode == "passage":
         passage += 6
+    else:
+        # Dormant: both pulls available, neither boosted, and the whole
+        # field kept low. Quiet pressure shouldn't read as a contest.
+        looping, passage = min(looping, 28.0), min(passage, 28.0)
     drives = []
     for pull, base, circuit in (("looping", looping, "body"), ("passage", passage, "mind")):
         for rank, drive in enumerate(profile[pull].get("drives") or []):
@@ -128,46 +157,83 @@ def psychology_drives(profile: dict[str, Any], mode: str, bias_strength: int,
 def psychology_block(profile: dict[str, Any], realm_key: str, mode: str,
                      bias_state: str, wound: str, gift: str,
                      defense_posture: str, latent: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The packet field a small model renders from. Plain sentences, no label
-    it has to understand first. Card text wins wherever the card speaks."""
-    active = profile[mode]
-    other = profile["passage" if mode == "looping" else "looping"]
-    answering = wound if mode == "looping" else gift
+    """The packet field a small model renders from: a state, its pressures,
+    and the shapes available, in plain sentences.
+
+    Looping lists every shape the loop can take, opposite ones included,
+    because one impulse can't hold flooding and arm's-length management at
+    once and code must not pick between them. Dormant claims almost nothing:
+    the lens, the quiet state, low pressure, and the transitions available
+    if something does start moving."""
     block = {
         "realm": realm_key,
         "realm_name": profile.get("name", ""),
+        "state": profile.get("name", ""),
         "mode": mode,
+        "agency_note": AGENCY_NOTE,
         "lens": profile.get("perceptual_lens", ""),
         "core_struggle": profile.get("core_struggle", ""),
-        "meaning": profile.get("threat_means" if mode == "looping" else "relief_means", ""),
-        "impulse": active.get("impulse", ""),
-        "impulse_plain": active.get("impulse_plain", ""),
-        "counter_impulse_plain": other.get("impulse_plain", ""),
-        "mask": active.get("mask", ""),
-        "signs": list(active.get("signs") or []),
-        # The card names her wound and gift; the Realm only says which side
-        # is answering. An empty card leaves the Realm's own struggle to speak.
-        "answering": {
-            "side": "wound" if mode == "looping" else "gift",
-            "name": answering or profile.get("core_struggle", ""),
-            "from_card": bool(answering),
-        },
         "bias_state": bias_state,
         "defense_posture": defense_posture,
     }
+    if mode == "dormant":
+        block.update({
+            "pressure": "low",
+            "quiet_state": profile.get("quiet_state", ""),
+            "meaning": profile.get("quiet_state", ""),
+            "available_transitions": ["looping", "passage"],
+            # No wound or gift is answering, because nothing asked.
+            "answering": {"side": "none", "name": "", "from_card": False},
+        })
+    else:
+        active = profile[mode]
+        other = profile["passage" if mode == "looping" else "looping"]
+        answering = wound if mode == "looping" else gift
+        block.update({
+            "meaning": profile.get("threat_means" if mode == "looping" else "relief_on_passage", ""),
+            "impulse": active.get("impulse", ""),
+            "impulse_plain": active.get("impulse_plain", ""),
+            "counter_impulse_plain": other.get("impulse_plain", ""),
+            "outward": active.get("outward", ""),
+            "possible_signs": list(active.get("possible_signs") or []),
+            # Relief usually pays out inside the loop — a label dropping
+            # tension, a room gone manageable — so both easings ride along
+            # and neither gets to pose as proof of passage.
+            "relief_in_the_loop": profile.get("relief_in_the_loop", ""),
+            "relief_on_passage": profile.get("relief_on_passage", ""),
+            "relief_caution": "Relief by itself doesn't prove passage; loops pay out too.",
+            # The card names her wound and gift; the Realm only says which
+            # side the pressure is on. An empty card leaves the state's own
+            # struggle to speak.
+            "answering": {
+                "side": "wound" if mode == "looping" else "gift",
+                "name": answering or profile.get("core_struggle", ""),
+                "from_card": bool(answering),
+            },
+        })
+        if mode == "looping":
+            block["available_shapes"] = [
+                {"name": shape.get("name", ""), "pull": shape.get("pull", "")}
+                for shape in active.get("shapes") or []]
+            block["shapes_note"] = ("Every shape this loop can take, listed "
+                                    "whole. None is claimed; the shape taken, if any, is hers.")
     if latent:
         block["latent_activated"] = latent
     return block
 
 
 def perceptual_warp(profile: dict[str, Any], mode: str, wound: str, gift: str) -> str:
-    """A real warp, not a template with the label swapped in: her lens, then
-    what this pressure means through it, then her own wound or gift by name."""
-    meaning = profile.get("threat_means" if mode == "looping" else "relief_means", "")
+    """A real warp, not a template with the label swapped in: the lens, then
+    what this pressure can mean through it, then her own wound or gift by
+    name. Dormant stops at lens and quiet, since nothing is answering."""
+    if mode == "dormant":
+        return " ".join(p for p in (profile.get("perceptual_lens", ""),
+                                    profile.get("quiet_state", "")) if p)
+    meaning = profile.get("threat_means" if mode == "looping" else "relief_on_passage", "")
     named = wound if mode == "looping" else gift
     parts = [profile.get("perceptual_lens", ""), meaning]
     if named:
-        parts.append(f"Your own {'wound' if mode == 'looping' else 'gift'}, {named}, is the one answering.")
+        parts.append(f"Her own {'wound' if mode == 'looping' else 'gift'}, {named}, is where this pressure lands.")
     return " ".join(part for part in parts if part)
 
 
@@ -228,5 +294,7 @@ def expression_block(catalog: dict[str, Any], realm_key: str, stress: int,
         "cues": cues,
         "vocal_behavior": (profile.get("vocal_behavior") or {}).get(tier, "") if cues else "",
         "zone": profile.get("zone", ""),
-        "note": "Expression only: how pressure may show. It is not a sensation and may be omitted.",
+        "note": ("Initial-state defaults for how pressure may show — not a sensation, and "
+                         "not necessarily habits this person ever adopted. Omit or replace them "
+                         "where card, history, or scene say otherwise; the body map is live sensation."),
     }

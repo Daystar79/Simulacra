@@ -58,7 +58,10 @@ def stage_affect(t):
         t.primary_emotion, t.secondary_emotion = "warm_amusement", "poised_curiosity"
         t.impulse = "lean_in_and_steer"
     if t.psychology_profile and t.cognitive_regime != "reactive":
-        t.impulse = t.psychology_profile[t.psychology_mode]["impulse"]
+        # Dormant claims no pull. Borrowing the passage impulse for a quiet
+        # turn would dress absence of pressure up as growth.
+        t.impulse = ("no_realm_pull_claimed" if t.psychology_mode == "dormant"
+                     else t.psychology_profile[t.psychology_mode]["impulse"])
     t.rules.append(f"PSYCHOLOGY_MODE:{t.psychology_mode}")
     t.emotional_pressures = {
         "fear": t.release["alarm"], "joy": t.release["reward"], "relief": t.release["settling"],

@@ -322,3 +322,167 @@ Sources: canon chapter files in `WanderersGuide/Drafts/` (primary); historical r
 3. VIII kept ordinary (Rue's depth left to cards); X extrapolated down to everyday scale.
 4. `relief_means` everywhere — derived from Keys, not extracted.
 5. Canon followed over the historical files in every disagreement, most consequentially in X.
+
+---
+
+# Book of Remnants cross-reference, and the state-machine revision
+
+Rob's framing governs this revision, in his words: "the shape taken is up
+to the person. Wanderers Guide is just a state machine for the soul... It
+helped with the initial somatic states." So the Realms here are states,
+pressures, and transitions. Impulses and drives are pulls a person may
+follow, resist, or reshape; card, history, relationships, and the present
+scene decide the shape taken. The somatic catalog keeps its honest job as
+initial-state defaults, and the body map is live sensation.
+
+## What the Book of Remnants is, and what it can and can't establish
+
+The Guide says what a Realm is. The Book of Remnants (completed chapters
+1–10, read whole for this revision) shows the Remnant in ordinary life —
+kitchens, streaks, padded phrases, a manageable room. That ordinary
+register is exactly what the runtime needed, and most strings in the YAML
+now sit at the book's own scale rather than at ceremony scale.
+
+But the book is diagnostic. It goes looking for loops, and a Remnant-only
+book can't establish a base rate. Its quiet loops are real — habits,
+routine, coat-swapping, banked fire or ash, reflection running alone,
+management, the pose, filing, padded phrases, low-level busyness — yet
+quiet doesn't prove looping any more than it proves passage. The first cut
+called every quiet turn passage, which dressed absence of pressure up as
+growth. Quiet now has a true `dormant` mode: the lens, a `quiet_state` that
+names what quiet may be here, low pressure, available transitions, and no
+impulse or answering wound or gift claimed.
+
+## The five calls from the first cut, where they landed
+
+1. **VI's two-pole Remnant and `be_needed_enough` — settled.** One impulse
+   never could hold flooding and arm's-length management. The loop now
+   carries a family impulse (`control_the_temperature`) plus a shapes list,
+   and being needed lives only inside the heat shape, not as a family drive.
+2. **IX's `stay_close_without_crossing` and the dropped Projection —
+   settled.** The invented attachment motive is gone. The drives are
+   `protect_untested_potential` and `make_unknown_known`, and projection is
+   back as a shape of its own.
+3. **VIII kept ordinary; X extrapolated to everyday scale — settled, with a
+   correction.** Ordinary in VIII isn't mild, and the struggle says so: a
+   cover can file real experience unopened. X's everyday scale turned out
+   to be the book's own, not an extrapolation needing apology.
+4. **`relief_means` derived everywhere — complicated, then rebuilt.** The
+   Remnants book showed why the field felt thin: relief usually pays out
+   inside the loop. A label drops tension, a box gets checked, the room
+   goes smooth or manageable, the cut lands first, the edit finishes, the
+   pose holds, one side drops, the rehearsal felt real, busyness relieves
+   the quiet. Relief is now split into `relief_in_the_loop` and
+   `relief_on_passage`, both riding in the packet, so easing can't pose as
+   proof of passage.
+5. **Canon over the historical files — still the working rule, and the
+   Remnants book didn't disturb it.** Where the two books differ in job
+   (the Guide defines, the Remnants book diagnoses) this revision follows
+   the job rather than forcing agreement. The stamp is still Rob's.
+
+## Per-Realm changes, with sources
+
+- **I — Origin.** Family impulse `intercept_what_lands`; performance isn't
+  the default any more, it's one shape among label-fast, turn-it-over,
+  familiar shape, announce, and collect-insights. The unwitnessed day moved
+  to `quiet_state` only and stopped being a sign.
+- **II — Form.** Shapes: routine as noise, the wall, the expired cage, the
+  streak, the polished surface. The interruption test is the possible sign
+  worth noticing, and passage includes the empty hour and visible seams.
+- **III — Identity.** The accommodating default now shares the loop with
+  its opposites: the hunter (denied material leaking as resentment and
+  outrage), wrong roots, borrowed flame, splitting under threat or proof,
+  and circling fresh starts.
+- **IV — Will.** Banked fire, cut close, erupt, demand reflection, hunger,
+  and ash. The ash exit is plain stopping, and heard caution looks like
+  staying in the chair and asking what else they see.
+- **V — Echoes.** Settled as interpersonal report versus rigged echo. Signs
+  and coincidences are loop products, so coincidence left the lens entirely.
+  Shapes: preloaded script, rigged echo, edited flash, thunder arrival. The
+  solitary flat ground lives only in `quiet_state`.
+- **VI — Compassion.** Flood with heat, perform the script, dissolve, manage
+  at arm's length, merge. Passage includes a plain no and ordinary mess;
+  nothing prescribes warmth.
+- **VII — Presence.** Audit, technique, narrate it live, optimize the hour,
+  pose. Boredom and tenderness belong to passage, and an unuseful moment is
+  grounded rather than wasted.
+- **VIII — Integration.** Separate rooms, drop one side (the forced arch),
+  pendulum, file the self, inventory.
+- **IX — Threshold Fear.** Prepare, safe word, projection, managed
+  trembling, rehearsed step. Passage is a step proportionate to the edge,
+  not an irreversibility prescription.
+- **X — Return.** Story, vigilance, grief as ritual, identity, motion. Rest
+  can sit with things unfinished, and anonymity belongs to passage.
+
+## Conflicts and things deliberately not carried over
+
+- **I's action material is diagnostic, not definitional.** The book's tests
+  help spot a loop; they don't redefine Origin, so they entered as possible
+  signs at most.
+- **II's disobedience is medicine.** Breaking the form on purpose is a
+  practice the book prescribes, not a personality trait, and the catalog
+  doesn't hand it to anyone as a pull.
+- **III's splitting can run loud and tribal** in the book. The shape is
+  here, but the tribal register stayed out of the strings; a card can carry
+  it if a person really lives there.
+- **IV's verdict register got dropped.** Words like cowardice belong to a
+  diagnostic book talking to a willing reader. In a packet they'd scold a
+  person for her state, and looping isn't villainy.
+- **V's solitary material versus the report.** Reflection alone and an
+  interpersonal report aren't the same event; the revision keeps solitude
+  in quiet and the report in the lens, which is a call Rob may want to
+  revisit (see below).
+- **VI's exiled self has a Gatekeeper gap.** The book's exiled-self material
+  doesn't line up cleanly with the Guide's Gatekeeper, so nothing here
+  invents the bridge.
+- **VIII's filed self and inventory overlap** in the sources. They're kept
+  as separate shapes because they feel different from inside — filing is
+  not opening, inventory is consulting instead of walking — but the
+  duplication is real and flagged.
+- **IX is still "Completion" in the Guide's introduction** while the
+  chapter and X carry their own titles. The tension stays noted, not
+  resolved.
+- **Practices are prescriptions, not personality.** Exercises from either
+  book didn't become drives or signs.
+- **CompleteMapping stays off-page,** as before. Its correspondences aren't
+  strings a model should render.
+
+## How the contract changed in code
+
+`mask` became `outward` on both sides, since passage never had a mask and
+"how this state can look" is honest for either. `signs` became
+`possible_signs`, conditional in their own wording and in the packet's
+agency note. That note now rides in every packet: state, not identity;
+pulls she may follow, resist, or reshape; signs are possibilities; the
+leading drive is the strongest pressure, not a chosen action. Looping lists
+`available_shapes` whole, with no salience and no chosen flag, because code
+must not choose the shape. Dormant claims no impulse
+(`no_realm_pull_claimed`), keeps both drive pulls available and low, and
+names no answering side. A reactive turn is still looping pressure, but the
+impulse stays the body's. Presentation no longer copies `outward` into
+`conscious_rationalization`, and expression cues are labeled initial-state
+defaults she may never have adopted. Sensation stays byte-identical with the
+layer on or off, and a test still pins that.
+
+## Calls that remain Rob's
+
+1. **Schema width.** Shapes are implemented as a listed family under one
+   impulse and two drives a side. Should a shape ever be chosen and stored
+   — by her, in a decision, never by code — so history can say which shape
+   she tends to take?
+2. **V in solitude.** Flat ground sits in quiet only. Does an idle, solitary
+   turn deserve an echo state of its own, or is no report simply no report?
+3. **VI's exiled self** and the Gatekeeper gap: bridge it, card-only, or
+   leave it out?
+4. **IV's banked fire** appears as both quiet and a looping shape. Resting
+   state, shape, or honestly both?
+5. **Register sharpness.** The verdict words are out. Is what's left sharp
+   enough to be useful, or did the strings go soft?
+6. **IX and irreversibility.** Passage is proportionate here. Some edges in
+   the books really are one-way; should the catalog say so somewhere?
+7. **Transitions between shapes.** The state machine has modes but no edges
+   between shapes — ash after eruption, say. Worth building, or is that
+   history's job?
+8. **Somatic expression: suppress or label?** Initial-state defaults are
+   labeled and omittable now. Should a person with a rich card and history
+   stop receiving them at all?

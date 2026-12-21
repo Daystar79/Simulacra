@@ -332,8 +332,9 @@ to the person. Wanderers Guide is just a state machine for the soul... It
 helped with the initial somatic states." So the Realms here are states,
 pressures, and transitions. Impulses and drives are pulls a person may
 follow, resist, or reshape; card, history, relationships, and the present
-scene decide the shape taken. The somatic catalog keeps its honest job as
-initial-state defaults, and the body map is live sensation.
+scene decide the shape taken. This revision still gave the somatic catalog
+a job as initial-state defaults; Rob retired that job later the same day,
+and the rulings at the end of this file say why.
 
 ## What the Book of Remnants is, and what it can and can't establish
 
@@ -454,35 +455,110 @@ impulse or answering wound or gift claimed.
 `possible_signs`, conditional in their own wording and in the packet's
 agency note. That note now rides in every packet: state, not identity;
 pulls she may follow, resist, or reshape; signs are possibilities; the
-leading drive is the strongest pressure, not a chosen action. Looping lists
-`available_shapes` whole, with no salience and no chosen flag, because code
-must not choose the shape. Dormant claims no impulse
-(`no_realm_pull_claimed`), keeps both drive pulls available and low, and
-names no answering side. A reactive turn is still looping pressure, but the
-impulse stays the body's. Presentation no longer copies `outward` into
-`conscious_rationalization`, and expression cues are labeled initial-state
-defaults she may never have adopted. Sensation stays byte-identical with the
-layer on or off, and a test still pins that.
+leading drive is the strongest pressure, not a chosen action. Looping listed
+the shapes whole, with no salience and no chosen flag, because code must not
+choose the shape; Rob's rulings below then took the catalog names out of the
+packet altogether, leaving pulls under an off-page field. Dormant claims no
+impulse (`no_realm_pull_claimed`), keeps both drive pulls available and low,
+and names no answering side. A reactive turn is still looping pressure, but
+the impulse stays the body's. Presentation no longer copies `outward` into
+`conscious_rationalization`. Sensation stays byte-identical with the layer
+on or off, and a test still pins that.
 
-## Calls that remain Rob's
+## The eight calls, ruled by Rob on 2026-12-21
 
-1. **Schema width.** Shapes are implemented as a listed family under one
-   impulse and two drives a side. Should a shape ever be chosen and stored
-   — by her, in a decision, never by code — so history can say which shape
-   she tends to take?
-2. **V in solitude.** Flat ground sits in quiet only. Does an idle, solitary
-   turn deserve an echo state of its own, or is no report simply no report?
-3. **VI's exiled self** and the Gatekeeper gap: bridge it, card-only, or
-   leave it out?
-4. **IV's banked fire** appears as both quiet and a looping shape. Resting
-   state, shape, or honestly both?
-5. **Register sharpness.** The verdict words are out. Is what's left sharp
-   enough to be useful, or did the strings go soft?
-6. **IX and irreversibility.** Passage is proportionate here. Some edges in
-   the books really are one-way; should the catalog say so somewhere?
-7. **Transitions between shapes.** The state machine has modes but no edges
-   between shapes — ash after eruption, say. Worth building, or is that
-   history's job?
-8. **Somatic expression: suppress or label?** Initial-state defaults are
-   labeled and omittable now. Should a person with a rich card and history
-   stop receiving them at all?
+Rob walked these one at a time and ruled each. They aren't open gaps
+anymore, and several of them are things code must not do, which is why the
+reasoning rides along instead of just the outcome. The merge stamp is still
+his, after he reads the revised branch.
+
+1. **No chosen shape at decision time.** A person doesn't truly know the
+   Gate or Gates she stands before when she makes a choice. The
+   deterministic side holds the state machine — pressures, available pulls,
+   loops — and code must not infer a shape for her or prompt her to name one
+   on schedule. Retrospective recognition in her own words stays hers and
+   lives in the ledger as prose. The packet therefore has no chosen,
+   inferred, ranked, or stored shape, and a test pins the absence.
+2. **No idle or solitude state; quiet is a chosen moment.** There is no
+   truly idle time for a person, because the mind always runs and the body
+   always feels. Not actively doing something is itself a chosen moment:
+   lying under a tree, pondering an idea, reading a book. Flat ground stays
+   available inside V's quiet, and Echoes runs when reflection does rather
+   than when the room empties. Dormant means low pressure within a chosen
+   moment, not nobody home.
+3. **The exiled self is card-supplied contents under a general pressure.**
+   Rob pinned this one, reread the Gatekeeper record, and asked for a review
+   of *A History of the Great Wheel* first. The History settled it: the
+   exile isn't a shape and isn't VI's alone. Form, Identity, and Will each
+   require selecting a self, selection has a remainder, and VI is simply the
+   first Gate with another person in it. A card supplies contents where it
+   honestly has them, her own ledger could accrue them later, and a new
+   person with neither has a shallow well, which is correct rather than a
+   gap. This branch adds only the Wheel-level `selection_remainder` note, no
+   contents named and no quantity tracked. Accrual from her own record is
+   deferred, not rejected, because recognizing a reduction without code
+   diagnosing her from outside runs straight into ruling 1.
+4. **IV's fire dies passively, and quiet gets its own words.** When a person
+   lets her own fire die down it's generally passive. She stops feeding it,
+   one reasonable evening at a time, one not-tonight, until the wanting
+   stops asking; nobody decides against the fire and nobody smothered
+   anything. The earlier "tended in private" string made the loop sound more
+   dignified than it is, so it's gone, and the shape is now
+   `letting_the_fire_die`. Quiet is the hearth, the seed still warm after the
+   burning, rest that still includes the wanting. The difference between
+   rest and letting-die isn't the height of the flame; it's whether she
+   still turns toward it. Checking all ten quiet strings found the same loan
+   from the Remnant in I (an unwitnessed day), III (coats swapped between
+   rooms), VI (contact managed at a careful distance), VII (a pose held),
+   VIII (filing done smoothly), IX (padded phrases), and X (busyness
+   humming). Each now describes quiet in its own words, and II and V were
+   adjusted only to say the moment is chosen. A test bans the old vocabulary
+   from every quiet string.
+5. **Register is by situation and context.** Sharpness isn't the catalog's
+   job. The catalog holds mechanisms with their teeth in, her card carries
+   her lexicon and how hard she is on herself, and the scene — who's in the
+   room, what landed, what her body is doing — sets how sharp this moment
+   gets. A verdict can be true only if it's hers. There are no intensity
+   variants in the data, because code doesn't decide how it felt; the agency
+   note says so in every packet.
+6. **IX: fear stays, handling changes.** Knowing your own fear depends on
+   the situation and on what the fear is at the moment, and facing it time
+   and time again never makes it easier. Rob's examples were hundreds of
+   HEMA matches, afraid before every fight, what-ifs about what you can't
+   control, and court paperwork in the same shape. You learn to calm the
+   nerves, and the handling is a real skill that lives in her history, but
+   the fear stays full price and the body keeps reporting it. Code never
+   discounts trembling for prior crossings, never tracks mastery, and
+   doesn't treat what-ifs as errors when they're an accurate read of an
+   uncontrolled situation; a check of the tick found no mastery curve,
+   habituation, or familiarity discount to remove, only ordinary body
+   recovery over elapsed time. Waiting can cost something, since some doors
+   expire while a person gets ready, so `waiting_note` names that as a
+   possibility on active IX turns. It isn't a timer, countdown, or cost
+   calculation, and a quiet season with no edge doesn't receive it.
+7. **No edges between shapes, because Remnants are carried unknowingly.**
+   People don't know they carry Remnants. From inside, the counterfeit feels
+   like care, seriousness, or just how she is. Edges would need a recorded
+   starting shape, which ruling 1 forbids, so continuity lives in her body,
+   her ledger in prose, and the people who remember. Ash arrives as
+   tiredness she can't explain, not as a labeled consequence. The packet
+   implication mattered in code: shape names used to reach the model as
+   speakable identifiers, so they don't anymore. Looping sends
+   `off_page_available_shape_pulls`, the agency note calls Realm, Remnant,
+   shape, impulse, and drive labels off-page machinery, and what she may
+   notice, occasionally and late, is texture in her own words.
+8. **Somatic expression defaults leave the live packet.** They existed
+   because originally the body wasn't mapped and somatic state didn't exist.
+   Now Golem owns sensation, and a Realm cue beside a real body state repeats
+   it, contradicts it, or invents a tell nobody measured. The tick builds no
+   expression block, the compact packet carries none, a mask fracture shows
+   measured body cues or nothing, and `run_golem` accepts an old `realm_data`
+   argument without letting it smuggle tells back in. `realm_data.yaml` stays
+   because `build_card` reads Realm names from it and the catalog is history
+   worth keeping. Card creation never seeded cues from it, so there was no
+   creation-time path to preserve. If a small model renders flat, the fix is
+   plainer rendering of the actual body state, not a second fictional body.
+
+What remains deliberately undone: remainder accrual, appraisal weighting,
+and a real small-model render test. Each is its own step, and none of them
+should arrive as a silent addition to this branch.

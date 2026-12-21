@@ -742,6 +742,12 @@ def build_packet_tiers(request, context):
         "mask": context.get("mask") or {},
         "somatic_cues": list(context.get("current_cues") or [])[:2],
     }
+    # Psychology isn't advisory color. Under context pressure it's the
+    # difference between this person and a generic one, so it rides with
+    # the situational fields a host keeps.
+    for field in ("psychology", "expression", "competing_drives"):
+        if context.get(field):
+            situational[field] = context[field]
     if focus:
         situational["most_relevant"] = focus
     vectors = context.get("relational_vectors") or {}
@@ -842,6 +848,9 @@ def decision_context(request):
         "winning_drive": snapshot["priority_arbitration"]["winning_drive"],
         "arbitration_status": snapshot["priority_arbitration"]["arbitration_status"],
         "mask": snapshot.get("social_mask", {}),
+        **({"psychology": snapshot["psychology"]} if snapshot.get("psychology") else {}),
+        **({"expression": snapshot["expression"]} if snapshot.get("expression", {}).get("cues") else {}),
+        "competing_drives": snapshot["priority_arbitration"].get("competing_drives", []),
         "relational_vectors": snapshot.get("relational_vectors", {}),
         "recent": recent,
     }

@@ -16,24 +16,14 @@ if _scripts_dir not in sys.path:
 
 
 from golem_physiology import APPRAISAL_HALF_LIFE_SECONDS, advance_hormone, clamp
+from golem_psychology import bias_state_for, psychology_mode
 
 DOPAMINE_ORGASM_PULSE = 35.0
 DOPAMINE_MEAL_PULSE_MAX = 30.0
 
 
 def stage_affect(t):
-    # 2. Affective impulse
     t.emotional_intensity = clamp(25 + int(0.5 * t.stress) + int(0.3 * t.arousal))
-    if t.cognitive_regime == "reactive":
-        t.primary_emotion, t.secondary_emotion = "guarded_alert", "tension"
-        t.impulse = t.involuntary_response
-    elif t.threat >= 35 or t.latent_hit_bonus >= 15:
-        t.primary_emotion, t.secondary_emotion = "cool_amusement", "guarded_recognition"
-        t.impulse = "reframe_and_deflect"
-    else:
-        t.primary_emotion, t.secondary_emotion = "warm_amusement", "poised_curiosity"
-        t.impulse = "lean_in_and_steer"
-
     # Relative activation, with separate body and appraisal inputs.
     # These are simulation scales rather than measured hormone concentrations.
     t.release = {
@@ -49,6 +39,27 @@ def stage_affect(t):
     for key, value in t.release.items():
         decay = t.alarm_remaining if key == "alarm" else t.remaining_appraisal
         t.release[key] = min(100, max(value, t.prior_release.get(key, 0) * decay))
+    # 2. Affective impulse. Release computes first so one shared decision
+    # drives both the impulse here and the drives in arbitration. The body
+    # still owns the reactive bypass: an involuntary response isn't a choice,
+    # and no Realm gets to rename a freeze.
+    t.bias_state = bias_state_for(
+        t.threat, t.latent_hit_bonus, t.unease, t.stress, t.interest,
+        t.release["reward"], t.release["settling"], t.attraction,
+        t.active_realm_key, t.realm_hits)
+    t.psychology_mode = psychology_mode(t.bias_state, t.cognitive_regime)
+    if t.cognitive_regime == "reactive":
+        t.primary_emotion, t.secondary_emotion = "guarded_alert", "tension"
+        t.impulse = t.involuntary_response
+    elif t.threat >= 35 or t.latent_hit_bonus >= 15:
+        t.primary_emotion, t.secondary_emotion = "cool_amusement", "guarded_recognition"
+        t.impulse = "reframe_and_deflect"
+    else:
+        t.primary_emotion, t.secondary_emotion = "warm_amusement", "poised_curiosity"
+        t.impulse = "lean_in_and_steer"
+    if t.psychology_profile and t.cognitive_regime != "reactive":
+        t.impulse = t.psychology_profile[t.psychology_mode]["impulse"]
+    t.rules.append(f"PSYCHOLOGY_MODE:{t.psychology_mode}")
     t.emotional_pressures = {
         "fear": t.release["alarm"], "joy": t.release["reward"], "relief": t.release["settling"],
         "sadness": t.appraisal_effects["loss"], "anger": t.appraisal_effects["frustration"],

@@ -340,6 +340,9 @@
             "type": "object",
             "properties": {
               "drive_name": { "type": "string" },
+              "plain": { "type": "string", "description": "What the drive wants, in plain second person." },
+              "pull": { "type": "string", "enum": ["looping", "passage", "card"] },
+              "band_weight": { "type": "number" },
               "salience": { "type": "integer" }
             }
           }
@@ -366,6 +369,40 @@
           "type": "string",
           "description": "Optional action supplied by the cognitive pipeline"
         }
+      }
+    },
+    "psychology": {
+      "type": "object",
+      "description": "Realm psychology for this turn: how the person reads the scene, what the pressure means, whether they are looping or in passage, and which side of the card is answering. Plain strings a small model can render without knowing what a Realm is. The card overrides the Realm wherever the card speaks.",
+      "properties": {
+        "realm": { "type": "string" },
+        "realm_name": { "type": "string" },
+        "mode": { "type": "string", "enum": ["looping", "passage"] },
+        "lens": { "type": "string" },
+        "core_struggle": { "type": "string" },
+        "meaning": { "type": "string" },
+        "impulse": { "type": "string" },
+        "impulse_plain": { "type": "string" },
+        "counter_impulse_plain": { "type": "string" },
+        "mask": { "type": "string" },
+        "signs": { "type": "array", "items": { "type": "string" } },
+        "answering": { "type": "object" },
+        "bias_state": { "type": "string" },
+        "defense_posture": { "type": "string" },
+        "latent_activated": { "type": "object" }
+      }
+    },
+    "expression": {
+      "type": "object",
+      "description": "How pressure may show: catalog tells and vocal behavior at the live tier. Expression only, never a sensation; the somatic map and output_vector.feels stay authoritative for what the body felt. Cues stay empty on quiet turns.",
+      "properties": {
+        "realm": { "type": "string" },
+        "realm_name": { "type": "string" },
+        "tier": { "type": "string", "enum": ["micro", "moderate", "macro", "release"] },
+        "cues": { "type": "array", "items": { "type": "string" } },
+        "vocal_behavior": { "type": "string" },
+        "zone": { "type": "string" },
+        "note": { "type": "string" }
       }
     }
   }

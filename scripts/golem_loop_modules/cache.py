@@ -204,6 +204,15 @@ def build_identity_anchor(card, state):
     for key in ("active_focus", "defense_posture", "social_facade"):
         if key in state:
             anchor[key] = state[key]
+    # Secondary coping routes belong in the packet. The card's own list
+    # wins; durable weights fill in when a card only carries numbers.
+    anchors = card.get("latent_anchors")
+    if isinstance(anchors, list) and anchors:
+        anchor["latent_anchors"] = anchors
+    elif state.get("latent_weights"):
+        anchor["latent_anchors"] = [
+            {"realm": str(key).replace("Realm_", ""), "weight": weight}
+            for key, weight in state["latent_weights"].items()]
     return anchor
 
 

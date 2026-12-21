@@ -17,6 +17,7 @@ if _scripts_dir not in sys.path:
 from golem_physiology import THERMAL_BASELINE, clamp, somatic_telemetry
 
 from golem_time import sleep_stage
+from golem_psychology import expression_block, perceptual_warp, psychology_block, realm_profile
 from golem_somatic import arousal_sensations, body_cues, somatic_map, tactile_sensations, thermal_sensations
 
 
@@ -125,6 +126,34 @@ def stage_presentation(t):
     else:
         t.visceral_truth = f"Baseline {t.state['active_focus']} awareness; {t.wound or 'the defensive response'} stays unactivated."
 
+    # Psychology and expression, built after sensation is finished so
+    # neither can reach back into the body map or the feels text.
+    t.psychology = {}
+    if t.psychology_profile:
+        latent = None
+        if t.hit_realm_key != t.active_realm_key:
+            hit = realm_profile(t.realm_psychology, t.hit_realm_key)
+            if hit:
+                latent = {"realm": t.hit_realm_key, "realm_name": hit.get("name", ""),
+                          "lens": hit.get("perceptual_lens", ""),
+                          "impulse_plain": hit[t.psychology_mode].get("impulse_plain", "")}
+        t.psychology = psychology_block(
+            t.psychology_profile, t.active_realm_key, t.psychology_mode,
+            t.bias_state, t.wound, t.gift, t.defense_posture, latent)
+        if not t.closed_account:
+            # Her own wound or gift stays named; the Realm adds what the
+            # pressure means, which the template never knew.
+            t.visceral_truth = f"{t.visceral_truth} {t.psychology['meaning']}".strip()
+            t.rationalization = t.psychology["mask"] or t.rationalization
+    excluded = set(t.state.get("excluded_cues", ()))
+    if t.state.get("conversational_stance") == "dominant":
+        excluded.add("scan eyes for approval")
+    t.expression = expression_block(
+        t.realm_data, t.hit_realm_key, t.stress, t.release["settling"], t.realm_hits,
+        t.recent_cues, f"{t.state['character_id']}:{t.event_label}:{len(t.recent_cues)}", excluded)
+    if t.expression["cues"]:
+        t.rules.append(f"EXPRESSION:{t.hit_realm_key}:{t.expression['tier']}")
+
     safety = clamp(t.bond.get("emotional_safety", t.bond.get("trust", 0)))
     intimacy = 0
     if safety:
@@ -198,7 +227,9 @@ def stage_presentation(t):
             "active_wound": _label(t.state["cognitive_bias"]),
             "active_gift": _label(t.state["cognitive_gift"]),
             "bias_state": t.bias_state,
-            "perceptual_warp": f"Filters stimulus through {t.state['active_focus']} ({t.bias_state}).",
+            "perceptual_warp": (perceptual_warp(t.psychology_profile, t.psychology_mode, t.wound, t.gift)
+                                if t.psychology_profile else
+                                f"Filters stimulus through {t.state['active_focus']} ({t.bias_state})."),
             "subconscious_visceral_truth": t.state.get("subconscious_visceral_truth") or t.visceral_truth,
             "conscious_rationalization": t.state.get("conscious_rationalization") or t.rationalization,
             "defense_posture": t.defense_posture,
@@ -207,7 +238,11 @@ def stage_presentation(t):
             "facade_type": t.state["social_facade"],
             "mask_strain": t.mask_strain,
             "mask_fracture": t.mask_fracture,
-            "fracture_tell": t.cue_text if t.mask_strain >= (22 if t.pressure_band == "constrained" else 30) and t.cue_text else "none",
+            # A fracture tell is expression by definition, so the catalog
+            # cue leads when one exists; sensation is the fallback.
+            "fracture_tell": ("; ".join(t.expression["cues"]) or t.cue_text)
+                             if t.mask_strain >= (22 if t.pressure_band == "constrained" else 30)
+                             and (t.expression["cues"] or t.cue_text) else "none",
         },
         "relational_vectors": {
             t.target: {
@@ -229,4 +264,6 @@ def stage_presentation(t):
             "competing_drives": t.drives,
         },
         "output_vector": {"feels": t.feels},
+        **({"psychology": t.psychology} if t.psychology else {}),
+        "expression": t.expression,
     }

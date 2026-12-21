@@ -24,7 +24,8 @@ if _SCRIPTS_DIR not in sys.path:
 import validate_state  # noqa: E402
 from goal_evolution import current_goals  # noqa: E402
 
-from golem_paths import ROOT, REALM_DATA_PATH, SCHEMA_PATH  # noqa: E402
+from golem_paths import ROOT, REALM_DATA_PATH, REALM_PSYCHOLOGY_PATH, SCHEMA_PATH  # noqa: E402
+from golem_psychology import realm_expression_catalog, realm_psychology_catalog  # noqa: E402
 from golem_physiology import (  # noqa: E402
     ACTIVATION_RECOVERY_MINUTES, ADULT_SEX_PROFILES, APPRAISAL_HALF_LIFE_SECONDS,
     APPRAISAL_SIGNALS, DEFAULT_AROUSAL_REGIONS, DEFAULT_PHYSIOLOGY_CALIBRATION,
@@ -67,10 +68,18 @@ def run_golem(
     history: dict[str, Any] | None = None,
     *,
     sensory_source: str = "standalone",
+    realm_psychology: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Orchestrate a deterministic tick. Older hosts may still pass realm_data."""
+    """Orchestrate a deterministic tick.
+
+    Older hosts may still pass realm_data, and a supplied catalog wins,
+    including an empty one. Passing nothing loads the framework catalogs
+    instead of leaving the tick with generic psychology.
+    """
     t = TickContext(state=state, stimulus=stimulus, history={} if history is None else history)
     t.sensory_source = sensory_source
+    t.realm_data = realm_expression_catalog(realm_data)
+    t.realm_psychology = realm_psychology_catalog(realm_psychology)
     stage_intake(t)
     stage_maintenance(t)
     stage_autonomic(t)

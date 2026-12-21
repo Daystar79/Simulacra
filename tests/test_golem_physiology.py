@@ -404,8 +404,9 @@ class TestHormoneRegulation(unittest.TestCase):
         _, high = self.tick({"hormones": {"vasopressin": 60.0}}, **stimulus)
 
         def defensive(drives):
-            return next(d["salience"] for d in drives
-                        if d["drive_name"].startswith("defend") or d["drive_name"] == "self_protection")
+            # No card wound is named here, so the Realm's looping pull is
+            # the defensive drive vasopressin has to amplify.
+            return max(d["salience"] for d in drives if d.get("pull") in ("looping", "card"))
 
         low_drives = low["priority_arbitration"]["competing_drives"]
         high_drives = high["priority_arbitration"]["competing_drives"]

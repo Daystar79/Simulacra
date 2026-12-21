@@ -6,6 +6,8 @@ What this contract shares with manuscript drafting, and where live hosts are str
 
 For a general-purpose host's agent instructions, copy the [host AGENTS.md example](../Examples/HOST_AGENTS.md). It covers age verification, jurisdiction, and conservative defaults. The host verifies the receiving audience and selects a ceiling before preparing a turn. Golem checks the portrayed cast and can lower that ceiling.
 
+What changed on 2026-12-21, the eight design rulings Rob made that day, and what's genuinely still open for the contract work is in the [contract handoff](LLM_SLM_Contract_Handoff.md). Read it before rebuilding a plan from this document.
+
 Configured autonomous hosts receive `behavior_context` and can return the optional `behavior` decision. See the [endogenous behavior contract](Endogenous_Behavior.md) for scheduling, host delivery, and private state.
 
 - **Golem** is deterministic Python physiology + time + loop state. It emits JSON on `stdout` (errors on `stderr`, non-zero exit).

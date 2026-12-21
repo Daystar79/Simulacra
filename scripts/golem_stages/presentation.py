@@ -17,7 +17,7 @@ if _scripts_dir not in sys.path:
 from golem_physiology import THERMAL_BASELINE, clamp, somatic_telemetry
 
 from golem_time import sleep_stage
-from golem_psychology import expression_block, perceptual_warp, psychology_block, realm_profile
+from golem_psychology import perceptual_warp, psychology_block, realm_profile
 from golem_somatic import arousal_sensations, body_cues, somatic_map, tactile_sensations, thermal_sensations
 
 
@@ -126,8 +126,9 @@ def stage_presentation(t):
     else:
         t.visceral_truth = f"Baseline {t.state['active_focus']} awareness; {t.wound or 'the defensive response'} stays unactivated."
 
-    # Psychology and expression, built after sensation is finished so
-    # neither can reach back into the body map or the feels text.
+    # Psychology, built after sensation is finished so it can't reach back
+    # into the body map or the feels text. No Realm somatic cues join it:
+    # the body map owns sensation (Rob's ruling 8).
     t.psychology = {}
     if t.psychology_profile:
         latent = None
@@ -150,14 +151,6 @@ def stage_presentation(t):
             t.visceral_truth = f"{t.visceral_truth} {t.psychology['meaning']}".strip()
             # outward stays in the psychology block as a possibility. Putting
             # it in conscious_rationalization would dictate what she shows.
-    excluded = set(t.state.get("excluded_cues", ()))
-    if t.state.get("conversational_stance") == "dominant":
-        excluded.add("scan eyes for approval")
-    t.expression = expression_block(
-        t.realm_data, t.hit_realm_key, t.stress, t.release["settling"], t.realm_hits,
-        t.recent_cues, f"{t.state['character_id']}:{t.event_label}:{len(t.recent_cues)}", excluded)
-    if t.expression["cues"]:
-        t.rules.append(f"EXPRESSION:{t.hit_realm_key}:{t.expression['tier']}")
 
     safety = clamp(t.bond.get("emotional_safety", t.bond.get("trust", 0)))
     intimacy = 0
@@ -243,11 +236,9 @@ def stage_presentation(t):
             "facade_type": t.state["social_facade"],
             "mask_strain": t.mask_strain,
             "mask_fracture": t.mask_fracture,
-            # A fracture tell is expression by definition, so the catalog
-            # cue leads when one exists; sensation is the fallback.
-            "fracture_tell": ("; ".join(t.expression["cues"]) or t.cue_text)
-                             if t.mask_strain >= (22 if t.pressure_band == "constrained" else 30)
-                             and (t.expression["cues"] or t.cue_text) else "none",
+            # Body cues only. A catalog tell here would be a second,
+            # fictional body beside the measured one.
+            "fracture_tell": t.cue_text if t.mask_strain >= (22 if t.pressure_band == "constrained" else 30) and t.cue_text else "none",
         },
         "relational_vectors": {
             t.target: {
@@ -270,5 +261,4 @@ def stage_presentation(t):
         },
         "output_vector": {"feels": t.feels},
         **({"psychology": t.psychology} if t.psychology else {}),
-        "expression": t.expression,
     }

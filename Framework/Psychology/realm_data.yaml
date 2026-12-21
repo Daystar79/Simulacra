@@ -1,5 +1,15 @@
 # Psychology Realm Data (compressed)
-# Core framework — always load with Cognitive Pipeline.
+# RETIRED FROM THE LIVE PACKET (Rob, 2026-12-21). These somatic cues and
+# vocal defaults existed because originally the body wasn't mapped and
+# somatic state didn't exist. Golem's body map owns sensation now, so a
+# catalog cue beside a real body state would only repeat it, contradict
+# it, or invent a tell nobody measured. No tick reads the cues, and
+# run_golem ignores a supplied realm_data catalog on purpose. The file
+# stays because build_card still reads the Realm names from it and because
+# the catalog is history worth keeping; card creation never seeded cues
+# from it, so there was no creation-time path to preserve. If a small
+# model renders flat, render the actual body state more plainly instead
+# of reviving a second fictional body.
 # Single-document YAML (safe for yaml.safe_load).
 
 realms:

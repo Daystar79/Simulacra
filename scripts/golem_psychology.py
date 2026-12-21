@@ -1,6 +1,6 @@
-"""Realm psychology and expression, downstream of the body.
+"""Realm psychology, downstream of the body.
 
-Three layers stay separate here, because mixing them is what got the Realms
+Two layers stay separate here, because mixing them is what got the Realms
 cut in the first place:
 
 - Sensation belongs to the somatic map in golem_somatic. Nothing in this
@@ -12,17 +12,39 @@ cut in the first place:
   passage, or honestly dormant. The shape taken is up to the person. Code
   lists the available shapes and never chooses one, and card wound, gift,
   defense posture, and authored inner text always win where they speak.
-- Expression comes from realm_data.yaml, the old somatic catalog. It
-  helped with initial states and that's still its honest job: defaults for
-  how pressure may show, which this person may never have adopted. The body
-  map is live sensation.
+There is no expression layer, and that's deliberate (Rob, 2026-12-21). The
+old Realm somatic cues existed because originally the body wasn't mapped
+and somatic state didn't exist. Now the body map owns sensation, so a
+catalog cue beside a real body state would only repeat it, contradict it,
+or invent a tell nobody measured. Body and her own accumulated habits own
+expression; if a small model renders flat, the fix is plainer rendering of
+the actual body state, not a second fictional body. Don't rewire
+realm_data.yaml's cues into a tick.
 
-Python parses both catalogs once. A host model receives plain fields it can
+Rob's eight rulings of 2026-12-21 govern this module, and several of them
+are things code must not do:
+
+1. No chosen or inferred shape. She doesn't know the Gate she stands
+   before, so code lists pulls and records nothing about which one she took.
+2. No idle or solitude state. Quiet is a chosen moment; dormant means low
+   pressure within one.
+3. Selection has a remainder, at Wheel level. No contents, no quantity.
+4. A fire dies passively in the loop, and quiet keeps its own words.
+5. Mechanisms here, edge from context. No intensity variants, because code
+   doesn't decide how it felt.
+6. Fear stays full price. No mastery, no discount for prior crossings, no
+   treating what-ifs as errors, and no timer on a door.
+7. No edges between shapes. Remnants are carried unknowingly, so body,
+   ledger, and the people who remember carry continuity, and shape names
+   stay off the page.
+8. No somatic expression defaults in the live packet, per above.
+
+realm_psychology_notes.md carries each ruling with its reasoning. Python
+parses the catalog once, and a host model receives plain fields it can
 render without knowing what a Realm is.
 """
 from __future__ import annotations
 
-import hashlib
 import sys
 from pathlib import Path
 from typing import Any
@@ -33,15 +55,10 @@ if _scripts_dir not in sys.path:
 
 import yaml
 
-from golem_paths import REALM_DATA_PATH, REALM_PSYCHOLOGY_PATH
+from golem_paths import REALM_PSYCHOLOGY_PATH
 
 _CATALOG_CACHE: dict[Path, dict[str, Any]] = {}
 
-# Expression appears only when something is actually happening. The old
-# selector forced two catalog cues into every turn, quiet ones included,
-# which is part of why the catalog lost its job.
-EXPRESSION_STRESS_FLOOR = 20
-SETTLING_FLOOR = 30
 
 
 def _catalog(path: Path) -> dict[str, Any]:
@@ -55,12 +72,6 @@ def realm_psychology_catalog(supplied: dict[str, Any] | None = None) -> dict[str
     turn the layer off explicitly. None means load the framework file."""
     return _catalog(REALM_PSYCHOLOGY_PATH) if supplied is None else supplied
 
-
-def realm_expression_catalog(supplied: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Same contract for the expression catalog. Older hosts that still pass
-    realm_data keep working; hosts passing nothing get the framework file
-    instead of silence."""
-    return _catalog(REALM_DATA_PATH) if supplied is None else supplied
 
 
 def bias_state_for(threat, latent_hit_bonus, unease, stress, interest, reward,
@@ -123,7 +134,7 @@ def realm_profile(catalog: dict[str, Any], realm_key: str) -> dict[str, Any] | N
 
 
 def hit_realm_key(realm_hits: dict[str, Any], active_realm_key: str) -> str:
-    """Hardest hit wins for expression, as the old staging did. Ties break on
+    """Hardest hit wins for latent coloring. Ties break on
     the key so the result doesn't depend on dict order."""
     hits = {str(k): v for k, v in (realm_hits or {}).items()
             if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0}
@@ -264,64 +275,3 @@ def perceptual_warp(profile: dict[str, Any], mode: str, wound: str, gift: str) -
     return " ".join(part for part in parts if part)
 
 
-def expression_tier(stress: int, settling: float) -> str:
-    """Release is a real tier now. The old code only ever emitted micro,
-    moderate, or macro, so easing had no expression of its own."""
-    if settling >= SETTLING_FLOOR and stress < 35:
-        return "release"
-    return "macro" if stress >= 65 else ("moderate" if stress >= 35 else "micro")
-
-
-def select_expression_cues(catalog: dict[str, Any], realm_key: str, tier: str,
-                           recent_cues: list[str], seed_str: str,
-                           exclude_extra: set[str] | None = None) -> list[str]:
-    """Adapted from the pre-82ca005 selector, with one deliberate change.
-
-    The old code excluded staging and dialogue cues because it was claiming
-    sensation, and "echo other's speech" isn't a sensation. This layer is
-    expression, so those cues belong here. Card exclusions still win."""
-    realms = (catalog or {}).get("realms") or {}
-    profile = realms.get(realm_key) or realms.get("X")
-    if not profile:
-        return []
-    excluded = exclude_extra or set()
-    tier_pool = [c for c in profile.get(tier, []) if c not in excluded]
-    pool = list(tier_pool)
-    for other in ("micro", "moderate", "macro", "release"):
-        if other != tier:
-            pool.extend(c for c in profile.get(other, []) if c not in excluded and c not in pool)
-    if not pool:
-        return []
-    fresh = [c for c in tier_pool if c not in recent_cues]
-    if not fresh:
-        fresh = [c for c in pool if c not in recent_cues] or pool
-    idx = int(hashlib.sha256(seed_str.encode("utf-8")).hexdigest(), 16) % len(fresh)
-    chosen = [fresh[idx]]
-    if len(fresh) > 1:
-        chosen.append(fresh[(idx + 1) % len(fresh)])
-    return chosen
-
-
-def expression_block(catalog: dict[str, Any], realm_key: str, stress: int,
-                     settling: float, realm_hits: dict[str, Any],
-                     recent_cues: list[str], seed_str: str,
-                     excluded: set[str]) -> dict[str, Any]:
-    """How pressure shows, beside sensation and never inside it. Below the
-    salience floor the cues stay empty, because a quiet turn can be quiet."""
-    realms = (catalog or {}).get("realms") or {}
-    profile = realms.get(realm_key) or realms.get("X") or {}
-    tier = expression_tier(stress, settling)
-    salient = stress >= EXPRESSION_STRESS_FLOOR or bool(realm_hits) or settling >= SETTLING_FLOOR
-    cues = (select_expression_cues(catalog, realm_key, tier, recent_cues, seed_str, excluded)
-            if salient and profile else [])
-    return {
-        "realm": realm_key,
-        "realm_name": profile.get("name", ""),
-        "tier": tier,
-        "cues": cues,
-        "vocal_behavior": (profile.get("vocal_behavior") or {}).get(tier, "") if cues else "",
-        "zone": profile.get("zone", ""),
-        "note": ("Initial-state defaults for how pressure may show — not a sensation, and "
-                         "not necessarily habits this person ever adopted. Omit or replace them "
-                         "where card, history, or scene say otherwise; the body map is live sensation."),
-    }

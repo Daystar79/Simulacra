@@ -407,19 +407,6 @@
         "defense_posture": { "type": "string" },
         "latent_activated": { "type": "object" }
       }
-    },
-    "expression": {
-      "type": "object",
-      "description": "Initial-state defaults for how pressure may show: catalog tells and vocal behavior at the live tier. Not a sensation and not necessarily habits this person ever adopted; omit or replace where card, history, or scene say otherwise. The somatic map is live sensation and stays authoritative. Cues stay empty on quiet turns.",
-      "properties": {
-        "realm": { "type": "string" },
-        "realm_name": { "type": "string" },
-        "tier": { "type": "string", "enum": ["micro", "moderate", "macro", "release"] },
-        "cues": { "type": "array", "items": { "type": "string" } },
-        "vocal_behavior": { "type": "string" },
-        "zone": { "type": "string" },
-        "note": { "type": "string" }
-      }
     }
   }
 }

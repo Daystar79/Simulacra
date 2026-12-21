@@ -24,8 +24,8 @@ def stage_staging(t):
     t.tier = "macro" if t.stress >= 65 else ("moderate" if t.stress >= 35 else "micro")
     t.active_realm_key = parse_realm_num(t.state["active_focus"])
     # Psychology stays with the active focus, because that's who she is. A
-    # latent hit colors the turn and drives expression, but it doesn't get
-    # to hijack her identity for a tick.
+    # latent hit colors the turn, but it doesn't get to hijack her
+    # identity for a tick.
     t.hit_realm_key = hit_realm_key(t.realm_hits, t.active_realm_key)
     t.psychology_profile = realm_profile(t.realm_psychology, t.active_realm_key)
     if t.psychology_profile:

@@ -2,7 +2,7 @@
 
 These tests pin the restoration's contract: the same stimulus must not give
 everyone the same impulse and drives, a card must beat its Realm default, and
-nothing in the psychology or expression layer may move a body number or a
+nothing in the psychology layer may move a body number or a
 word of output_vector.feels.
 """
 import json
@@ -11,7 +11,6 @@ import unittest
 from scripts import golem
 from scripts.golem_loop_modules.cache import build_identity_anchor
 from scripts.golem_loop_modules.projection import decision_context
-from scripts.golem_psychology import select_expression_cues, realm_expression_catalog
 
 THREAT = {"elapsed_ms": 0, "threat_level": 45, "appraisal": {"unease": 50}}
 RELIEF = {"elapsed_ms": 0, "threat_level": 0, "social_pressure": 0, "appraisal": {"relief": 60}}
@@ -43,10 +42,9 @@ class TestRealmPsychology(unittest.TestCase):
         warps = {s["subconscious_bias"]["perceptual_warp"] for s in snaps.values()}
         self.assertEqual(len(warps), 3)
         self.assertFalse(any(w.startswith("Filters stimulus through") for w in warps))
-        cue_sets = [set(s["expression"]["cues"]) for s in snaps.values()]
-        self.assertTrue(all(cue_sets))
-        self.assertFalse(cue_sets[0] & cue_sets[1])
-        self.assertFalse(cue_sets[0] & cue_sets[2])
+        # No Realm somatic cues differentiate them, either (ruling 8).
+        for snap in snaps.values():
+            self.assertNotIn("expression", snap)
         # Same body, different people: sensation does not follow the Realm.
         self.assertEqual(len({s["output_vector"]["feels"] for s in snaps.values()}), 1)
 
@@ -85,7 +83,7 @@ class TestRealmPsychology(unittest.TestCase):
                          "deflect_and_protect_closed_file")
         self.assertEqual(snap["subconscious_bias"]["subconscious_visceral_truth"], "An entry is missing.")
         self.assertEqual(snap["subconscious_bias"]["conscious_rationalization"], "I want an accurate count.")
-        self.assertNotIn("scan eyes for approval", snap["expression"]["cues"])
+        self.assertNotIn("scan eyes for approval", json.dumps(snap))
         self.assertIn("Closed Account", snap["subconscious_bias"]["perceptual_warp"])
 
     def test_sensation_is_byte_identical_with_the_layer_on_or_off(self):
@@ -100,17 +98,35 @@ class TestRealmPsychology(unittest.TestCase):
                         json.dumps(off["psychosomatic_snapshot"][key], sort_keys=True))
                 self.assertEqual(on["next_history"], off["next_history"])
                 self.assertNotIn("psychology", off["psychosomatic_snapshot"])
+                # Removing the somatic cues didn't disturb this, and an old
+                # host still passing the catalog changes nothing at all.
+                legacy = golem.run_golem(state, dict(stimulus),
+                                         {"realms": {"IV": {"moderate": ["custom tell"]}}},
+                                         history={})
+                self.assertEqual(json.dumps(on, sort_keys=True),
+                                 json.dumps(legacy, sort_keys=True))
 
-    def test_quiet_turn_has_no_expression_cue_and_release_tier_emits(self):
-        state = synthetic("Realm III — Identity")
-        quiet = snapshot(state, QUIET)
-        self.assertEqual(quiet["expression"]["cues"], [])
-        self.assertEqual(quiet["expression"]["vocal_behavior"], "")
-        self.assertIn("psychology", quiet)  # she still has an inner life
-        relief = snapshot(state, RELIEF)
-        self.assertEqual(relief["expression"]["tier"], "release")
-        self.assertTrue(relief["expression"]["cues"])
-        self.assertIn("plain statements", relief["expression"]["vocal_behavior"])
+    def test_no_turn_carries_somatic_expression_defaults(self):
+        # Ruling 8. Quiet, threatened, relieved, reactive, latent-hit: the
+        # body map is the only body in the packet, every time.
+        state = synthetic("Realm III — Identity",
+                          transformation_weights={"latent_anchors": {"Realm_VI": 20}})
+        stimuli = (QUIET, THREAT, RELIEF, {"elapsed_ms": 0, "threat_level": 95},
+                   {"elapsed_ms": 0, "threat_level": 40, "realm_hits": {"VI": 80}})
+        for stimulus in stimuli:
+            with self.subTest(stimulus=stimulus):
+                snap = snapshot(state, stimulus)
+                self.assertNotIn("expression", snap)
+                self.assertIn("psychology", snap)  # she still has an inner life
+                packet = json.dumps(snap)
+                for tell in ("scan eyes for approval", "hollow chest",
+                             "plaster-cast smile", "vocal_behavior"):
+                    self.assertNotIn(tell, packet)
+                # A mask fracture shows measured body cues or nothing.
+                tell = snap["social_mask"]["fracture_tell"]
+                self.assertTrue(tell == "none" or tell in snap["output_vector"]["feels"]
+                                or all(part in snap["output_vector"]["feels"]
+                                       for part in tell.split("; ")))
 
     def test_latent_hit_colors_the_turn_without_hijacking_identity(self):
         state = synthetic("Realm III — Identity",
@@ -118,16 +134,7 @@ class TestRealmPsychology(unittest.TestCase):
         snap = snapshot(state, {"elapsed_ms": 0, "threat_level": 40, "realm_hits": {"VI": 80}})
         self.assertEqual(snap["psychology"]["realm"], "III")
         self.assertEqual(snap["psychology"]["latent_activated"]["realm"], "VI")
-        self.assertEqual(snap["expression"]["realm"], "VI")
-
-    def test_expression_selection_honors_exclusions_rotation_and_seed(self):
-        catalog = realm_expression_catalog()
-        first = select_expression_cues(catalog, "III", "moderate", [], "syn:1:0", set())
-        self.assertEqual(first, select_expression_cues(catalog, "III", "moderate", [], "syn:1:0", set()))
-        excluded = select_expression_cues(catalog, "III", "moderate", [], "syn:1:0", set(first))
-        self.assertFalse(set(first) & set(excluded))
-        rotated = select_expression_cues(catalog, "III", "moderate", first, "syn:1:2", set())
-        self.assertFalse(set(first) & set(rotated))
+        self.assertNotIn("expression", snap)
 
     def test_reactive_bypass_still_belongs_to_the_body(self):
         snap = snapshot(synthetic("Realm VI — Compassion"), {"elapsed_ms": 0, "threat_level": 80})
@@ -146,11 +153,15 @@ class TestRealmPsychology(unittest.TestCase):
                          [{"realm": "VI", "weight": 20}])
 
     def test_older_hosts_passing_realm_data_keep_working(self):
+        # The argument stays so old calls don't break, but a supplied
+        # somatic catalog can't smuggle its tells back into the packet.
         state = synthetic("Realm III — Identity")
         supplied = {"realms": {"III": {"name": "Identity", "zone": "Chest",
                                       "moderate": ["custom tell"], "vocal_behavior": {"moderate": "custom voice"}}}}
         snap = golem.run_golem(state, dict(THREAT), supplied, history={})["psychosomatic_snapshot"]
-        self.assertEqual(snap["expression"]["cues"], ["custom tell"])
+        self.assertNotIn("expression", snap)
+        self.assertNotIn("custom tell", json.dumps(snap))
+        self.assertNotIn("custom voice", json.dumps(snap))
         self.assertIn("psychology", snap)
 
     def test_compact_packet_carries_psychology_to_a_small_model(self):
@@ -160,7 +171,7 @@ class TestRealmPsychology(unittest.TestCase):
                                     "at": "2026-12-21T09:00:00-08:00", "character": {}})
         self.assertEqual(context["psychology"]["mode"], "looping")
         self.assertIn("pull", context["psychology"]["impulse_plain"])
-        self.assertTrue(context["expression"]["cues"])
+        self.assertNotIn("expression", context)
         self.assertTrue(all(d.get("plain") for d in context["competing_drives"]))
 
     def test_catalog_covers_all_ten_realms_in_plain_language(self):
@@ -191,7 +202,7 @@ class TestRealmPsychology(unittest.TestCase):
         self.assertEqual(psych["pressure"], "low")
         self.assertTrue(psych["quiet_state"])
         self.assertEqual(psych["available_transitions"], ["looping", "passage"])
-        self.assertEqual(snap["expression"]["cues"], [])
+        self.assertNotIn("expression", snap)
         # Both pulls stay available and low; quiet isn't a contest, and the
         # warp names neither wound nor gift as answering.
         drives = snap["priority_arbitration"]["competing_drives"]
@@ -319,8 +330,6 @@ class TestRealmPsychology(unittest.TestCase):
         snap = snapshot(synthetic("Realm VI — Compassion"), THREAT)
         self.assertNotEqual(snap["subconscious_bias"]["conscious_rationalization"],
                             snap["psychology"]["outward"])
-        self.assertIn("initial-state defaults", snap["expression"]["note"].lower())
-        self.assertIn("not necessarily habits this person ever adopted", snap["expression"]["note"])
 
     def test_catalog_language_offers_pulls_not_orders(self):
         from scripts.golem_psychology import realm_psychology_catalog

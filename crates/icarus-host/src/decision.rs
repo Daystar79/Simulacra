@@ -877,16 +877,44 @@ fn parse_decision_inner(
         }
     }
 
+    let is_behavior_timer = opts
+        .request_payload
+        .map(|p| {
+            [p.get("event").cloned(), p.pointer("/dynamic_turn/event").cloned()]
+                .into_iter()
+                .flatten()
+                .any(|e| {
+                    e.get("trigger").and_then(Value::as_str) == Some("behavior_timer")
+                        || e.get("kind").and_then(Value::as_str) == Some("behavior_timer")
+                })
+        })
+        .unwrap_or(false);
+
     // Convert legacy top-level `reply` to `presentation.says` in repair mode
-    // before turn-scoped unknown-key filtering can drop her speech.
-    if opts.repair && !obj_map.contains_key("presentation") {
+    // before turn-scoped unknown-key filtering can drop her speech. A reply
+    // alongside presentation beats is complementary speech and is preserved;
+    // a reply alongside presentation.says is a conflict and is dropped —
+    // recorded either way, never silently.
+    if opts.repair {
         if let Some(legacy_reply) = obj_map.get("reply").cloned() {
-            if legacy_reply.is_string() {
-                obj_map.remove("reply");
-                let mut pres = Map::new();
-                pres.insert("says".to_string(), legacy_reply);
-                obj_map.insert("presentation".to_string(), Value::Object(pres));
-                repairs.push("converted legacy reply to presentation.says".to_string());
+            if let Some(reply_text) = legacy_reply.as_str() {
+                if is_behavior_timer && !reply_text.trim().is_empty() {
+                    issues.push("behavior_timer turns must not speak: omit reply".to_string());
+                    obj_map.remove("reply");
+                    repairs.push("dropped reply on behavior_timer turn".to_string());
+                } else {
+                    let pres = obj_map.entry("presentation".to_string()).or_insert_with(|| Value::Object(Map::new()));
+                    if let Some(pmap) = pres.as_object_mut() {
+                        if pmap.get("says").and_then(Value::as_str).is_none() {
+                            pmap.insert("says".to_string(), legacy_reply);
+                            obj_map.remove("reply");
+                            repairs.push("converted legacy reply to presentation.says".to_string());
+                        } else {
+                            obj_map.remove("reply");
+                            repairs.push("dropped legacy reply conflicting with presentation.says".to_string());
+                        }
+                    }
+                }
             }
         }
     }
@@ -964,18 +992,6 @@ fn parse_decision_inner(
 
     // presentation: structured beats + speech; the loop renders it. Never
     // together with a legacy reply.
-    let is_behavior_timer = opts
-        .request_payload
-        .map(|p| {
-            [p.get("event").cloned(), p.pointer("/dynamic_turn/event").cloned()]
-                .into_iter()
-                .flatten()
-                .any(|e| {
-                    e.get("trigger").and_then(Value::as_str) == Some("behavior_timer")
-                        || e.get("kind").and_then(Value::as_str) == Some("behavior_timer")
-                })
-        })
-        .unwrap_or(false);
     if let Some(presentation) = obj_map.get_mut("presentation") {
         match presentation.as_object_mut() {
             None => issues.push("presentation must be an object".to_string()),
@@ -1042,11 +1058,6 @@ fn parse_decision_inner(
                     Some(_) => issues.push("presentation.says must be text".to_string()),
                 }
             }
-        }
-        if obj_map.contains_key("reply") {
-            // B6: unambiguous — presentation wins, the legacy reply is dropped.
-            obj_map.remove("reply");
-            repairs.push("dropped legacy reply alongside presentation".to_string());
         }
     }
 
@@ -1877,8 +1888,21 @@ fn parse_decision_inner(
     }
 
     if let Some(cid) = opts.character_id {
-        if !obj_map.contains_key("character_id") {
-            obj_map.insert("character_id".to_string(), Value::String(cid.to_string()));
+        match obj_map.get("character_id").and_then(Value::as_str) {
+            Some(s) if s == cid => {}
+            Some(supplied) => {
+                if opts.strict_ids {
+                    issues.push(format!(
+                        "Decision character_id {supplied:?} does not match expected {cid:?}"
+                    ));
+                } else {
+                    obj_map.insert("character_id".to_string(), Value::String(cid.to_string()));
+                    repairs.push("character_id".to_string());
+                }
+            }
+            None => {
+                obj_map.insert("character_id".to_string(), Value::String(cid.to_string()));
+            }
         }
     }
 
@@ -2485,6 +2509,80 @@ mod tests {
         );
         assert!(issues.is_empty(), "issues: {issues:?}");
         assert!(d.is_some());
+    }
+
+    #[test]
+    fn parse_decision_reply_presentation_interactions() {
+        let opts = ParseDecisionOptions {
+            require_response: true,
+            turn: Some(crate::contract::TurnType::Incoming),
+            ..ParseDecisionOptions::new()
+        };
+        // reply alone is preserved (converted to presentation.says in repair mode)
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(
+            r#"{"id": "e", "reply": "Just a moment."}"#,
+            "e",
+            &opts,
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert_eq!(d.as_ref().unwrap()["presentation"]["says"], json!("Just a moment."));
+        assert!(repairs.iter().any(|r| r.contains("converted legacy reply")));
+        // reply + presentation.does is complementary: speech is preserved as says
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(
+            r#"{"id": "e", "reply": "Not now.", "presentation": {"does": "shakes head"}}"#,
+            "e",
+            &opts,
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        let pres = &d.as_ref().unwrap()["presentation"];
+        assert_eq!(pres["says"], json!("Not now."), "complementary speech preserved: {pres}");
+        assert_eq!(pres["does"], json!("shakes head"));
+        assert!(d.as_ref().unwrap().get("reply").is_none());
+        assert!(repairs.iter().any(|r| r.contains("converted legacy reply")), "repairs: {repairs:?}");
+        // reply conflicting with presentation.says: says wins, drop is recorded
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(
+            r#"{"id": "e", "reply": "Different words.", "presentation": {"says": "Hi."}}"#,
+            "e",
+            &opts,
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert_eq!(d.as_ref().unwrap()["presentation"]["says"], json!("Hi."));
+        assert!(d.as_ref().unwrap().get("reply").is_none(), "conflicting reply not kept");
+        assert!(repairs.iter().any(|r| r.contains("conflicting with presentation.says")), "repairs: {repairs:?}");
+        // behavior_timer turns must not speak even via a moved reply
+        let (d, _t, issues, _repairs) = parse_decision_with_repairs(
+            r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"}, "reply": "hi", "presentation": {"does": "waves"}}"#,
+            "e",
+            &ParseDecisionOptions {
+                require_response: false,
+                turn: Some(crate::contract::TurnType::Behavior),
+                request_payload: Some(&json!({"event": {"id": "e", "trigger": "behavior_timer"}})),
+                ..ParseDecisionOptions::new()
+            },
+        );
+        assert!(issues.iter().any(|i| i.contains("must not speak")), "issues: {issues:?}");
+        assert!(d.is_none());
+    }
+
+    #[test]
+    fn parse_decision_wrong_character_id_repaired_or_strict() {
+        // wrong character id with repair enabled: host-filled, recorded
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(
+            r#"{"id": "e", "character_id": "someone_else", "body_check": {"ate": false, "slept": false, "sensation": "none"}}"#,
+            "e",
+            &ParseDecisionOptions { character_id: Some("ava"), ..ParseDecisionOptions::new() },
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert_eq!(d.as_ref().unwrap()["character_id"], json!("ava"));
+        assert!(repairs.iter().any(|r| r == "character_id"), "repairs: {repairs:?}");
+        // strict mode rejects the conflict instead
+        let (d, _t, issues) = parse_decision(
+            r#"{"id": "e", "character_id": "someone_else"}"#,
+            "e",
+            &ParseDecisionOptions { character_id: Some("ava"), strict_ids: true, ..ParseDecisionOptions::new() },
+        );
+        assert!(d.is_none());
+        assert!(issues.iter().any(|i| i.contains("character_id")), "issues: {issues:?}");
     }
 
     #[test]

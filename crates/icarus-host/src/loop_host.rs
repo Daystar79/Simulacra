@@ -504,13 +504,9 @@ impl DecideCallback {
             }
 
             last_issues = issues;
-            let retry_assistant = if full.finish_reason.as_deref() == Some("length") {
-                "[truncated output omitted]".to_string()
-            } else {
-                let (_stripped_think, body_only, _) = crate::decision::split_think_and_body(&raw);
-                if body_only.trim().is_empty() { raw.clone() } else { body_only }
-            };
-            messages.push(ChatMessage::assistant(retry_assistant));
+            // The correction carries the validation guidance only: the failed
+            // output itself (rejected prose, private blocks) is never echoed
+            // back into the conversation.
             messages.push(ChatMessage::user(format!(
                 "Your previous JSON failed validation: {}. Respond with ONLY one valid JSON object whose \"id\" is \"{event_id}\".",
                 last_issues.join("; ")

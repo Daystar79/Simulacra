@@ -408,11 +408,27 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         } else {
             vec![]
         };
-        for item in &deferrals {
-            let ok = matches!(s(item.get("need").unwrap_or(&Json::Null)), Some(n) if !n.trim().is_empty() && PRESSING_NEED_BANDS.iter().any(|band| band.0 == n.trim()))
-                && matches!(s(item.get("reason").unwrap_or(&Json::Null)), Some(r) if !r.trim().is_empty());
-            if !ok {
-                return Err(LoopError::invalid("A need deferral requires a pressing need and a nonempty reason"));
+        // Field-level, model-safe guidance: name the offending field and the
+        // available need names, but never echo the model-supplied value back.
+        let available_needs = PRESSING_NEED_BANDS.iter().map(|band| band.0).collect::<Vec<_>>().join(", ");
+        let pressing_now: Vec<String> = arr(&pressing).iter().filter_map(|item| get_s(item, "need").map(|n| n.to_string())).collect();
+        let pressing_note = if pressing_now.is_empty() {
+            String::new()
+        } else {
+            format!("; pressing on this turn: {}", pressing_now.join(", "))
+        };
+        for (idx, item) in deferrals.iter().enumerate() {
+            let need = s(item.get("need").unwrap_or(&Json::Null)).map(|n| n.trim());
+            if !matches!(need, Some(n) if PRESSING_NEED_BANDS.iter().any(|band| band.0 == n)) {
+                return Err(LoopError::invalid(format!(
+                    "need_deferral[{idx}].need must be one of the available needs ({available_needs}){pressing_note}"
+                )));
+            }
+            if !matches!(s(item.get("reason").unwrap_or(&Json::Null)), Some(r) if !r.trim().is_empty()) {
+                return Err(LoopError::invalid(format!(
+                    "need_deferral[{idx}].reason must be a non-empty string when deferring {}{pressing_note}",
+                    need.unwrap_or("")
+                )));
             }
         }
         let mut addressed: HashSet<String> = HashSet::new();
@@ -450,7 +466,7 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
             .collect();
         if !unmet.is_empty() {
             return Err(LoopError::invalid(format!(
-                "Pressing need(s) {} on an idle turn require an addressing activity or an explicit need_deferral with a reason; the choice stays hers",
+                "Pressing need(s) {} on an idle turn require an addressing activity or an explicit need_deferral (need must be one of {available_needs}) with a reason; the choice stays hers",
                 unmet.join(", ")
             )));
         }

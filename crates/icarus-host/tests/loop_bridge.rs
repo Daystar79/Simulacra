@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 struct MockSlm {
     port: u16,
     chat_calls: Arc<AtomicUsize>,
+    requests: Arc<Mutex<Vec<String>>>,
     shutdown: Arc<Mutex<bool>>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
@@ -26,8 +27,10 @@ impl MockSlm {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let chat_calls = Arc::new(AtomicUsize::new(0));
+        let requests: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let shutdown = Arc::new(Mutex::new(false));
         let calls = chat_calls.clone();
+        let bodies = requests.clone();
         let down = shutdown.clone();
         let script = Arc::new(script);
         let handle = std::thread::spawn(move || {
@@ -75,6 +78,7 @@ impl MockSlm {
                     ("200 OK", json!({"data": []}).to_string())
                 } else if path.ends_with("/chat/completions") {
                     let call = calls.fetch_add(1, Ordering::SeqCst);
+                    bodies.lock().unwrap().push(body.clone());
                     let event_id = extract_event_id(&body).unwrap_or_else(|| "evt-1".to_string());
                     let (decision, finish_reason) = script(call, &event_id);
                     (
@@ -98,7 +102,7 @@ impl MockSlm {
                 let _ = stream.flush();
             }
         });
-        MockSlm { port, chat_calls, shutdown, handle: Some(handle) }
+        MockSlm { port, chat_calls, requests, shutdown, handle: Some(handle) }
     }
 
     fn base_url(&self) -> String {
@@ -107,6 +111,11 @@ impl MockSlm {
 
     fn chat_calls(&self) -> usize {
         self.chat_calls.load(Ordering::SeqCst)
+    }
+
+    /// Full request bodies of every chat completion call, in order.
+    fn bodies(&self) -> Vec<String> {
+        self.requests.lock().unwrap().clone()
     }
 }
 
@@ -335,5 +344,399 @@ fn wrong_id_is_host_repaired_and_turn_resolves() {
         "misplaced stimulus repaired: {:?}",
         stats[0].repairs
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---------------------------------------------------------------------------
+// Resolve-stage correction end-to-end: an idle turn with pressing needs where
+// the model's first decision is rejected by resolve() and the second backend
+// request must carry field-level guidance (invalid field + available needs)
+// without ever echoing the private block or the rejected prose.
+// ---------------------------------------------------------------------------
+
+fn pressing_idle_db(tag: &str, hunger: f64, sleep_debt: Option<f64>) -> (PathBuf, PathBuf) {
+    let dir = tmpdir(tag);
+    let cid = "ava";
+    let card = dir.join("card.yaml");
+    std::fs::write(
+        &card,
+        "character_id: ava\nname: Ava\nage: 30\nvoice:\n  baseline: Plain and calm.\n  conversational_stance: easy\n",
+    )
+    .unwrap();
+    initialize_profile(&dir, cid, Some(&card), None, None, 300, None, None, None).unwrap();
+    let db = dir.join(cid).join("runtime.sqlite3");
+    {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let mut sets = vec![
+            format!("'$.history.hunger', {hunger}"),
+            "'$.idle_at', 0.0".to_string(),
+            "'$.behavior_due_at', 0.0".to_string(),
+        ];
+        if let Some(sd) = sleep_debt {
+            sets.push(format!("'$.history.sleep_debt', {sd}"));
+        }
+        conn.execute(
+            &format!("UPDATE runtime SET data=json_set(data, {}) WHERE id=1", sets.join(", ")),
+            [],
+        )
+        .unwrap();
+    }
+    (dir, db)
+}
+
+fn runtime_data(db: &std::path::Path) -> Value {
+    let conn = rusqlite::Connection::open(db).unwrap();
+    let data: String = conn.query_row("SELECT data FROM runtime WHERE id=1", [], |r| r.get(0)).unwrap();
+    serde_json::from_str(&data).unwrap()
+}
+
+fn event_row(db: &std::path::Path) -> (i64, String, Option<String>) {
+    let conn = rusqlite::Connection::open(db).unwrap();
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0)).unwrap();
+    let (status, decision): (String, Option<String>) =
+        conn.query_row("SELECT status, decision FROM events LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    (count, status, decision)
+}
+
+fn body_check_json() -> Value {
+    json!({"ate": false, "slept": false, "sensation": "none"})
+}
+
+#[test]
+fn idle_unknown_need_second_request_names_field_and_available_need() {
+    // Both production prompt modes: full context and compact request.
+    for compact in [false, true] {
+        let (dir, db) = pressing_idle_db(&format!("unkneed-{compact}"), 70.0, None);
+        let server = MockSlm::start(|call, event_id| {
+            match call {
+                // Unknown need with a reason, wrapped in a private think block.
+                0 => (
+                    format!(
+                        "<think>private-stomach-thought</think>{{\"id\":\"{event_id}\",\"character_id\":\"ava\",\"body_check\":{{\"ate\":false,\"slept\":false,\"sensation\":\"none\"}},\"need_deferral\":{{\"need\":\"food\",\"reason\":\"not hungry really\"}}}}"
+                    ),
+                    "stop",
+                ),
+                // Corrected to hunger with a model-chosen reason.
+                _ => (
+                    json!({
+                        "id": event_id,
+                        "character_id": "ava",
+                        "body_check": body_check_json(),
+                        "need_deferral": {"need": "hunger", "reason": "after this page"},
+                    })
+                    .to_string(),
+                    "stop",
+                ),
+            }
+        });
+        let mut config = test_config(server.base_url());
+        config.compact_request = compact;
+        let host = LoopHost::new(config, Some("ava".to_string()), None).unwrap();
+
+        let result = host.wake(&db, None).unwrap();
+        let events = result["events"].as_array().unwrap();
+        assert_eq!(events.len(), 1, "exactly one event handled (compact={compact}): {result}");
+        assert_eq!(events[0]["resolved"], true, "corrected turn resolves (compact={compact}): {events:?}");
+
+        // The actual second backend request identifies the invalid field and
+        // names the available need, and carries no private/rejected text.
+        let bodies = server.bodies();
+        assert_eq!(bodies.len(), 2, "one resolve-stage correction (compact={compact})");
+        assert!(bodies[0].contains("hunger"), "first request presents the pressing need");
+        let second = &bodies[1];
+        assert!(second.contains("need_deferral[0].need"), "second request pinpoints the invalid field: {}", &second[..second.len().min(400)]);
+        assert!(second.contains("sleep_debt") && second.contains("hunger") && second.contains("fatigue"),
+            "second request names the available needs (compact={compact})");
+        assert!(!second.contains("private-stomach-thought"), "private block never enters the correction");
+        assert!(!second.contains("not hungry really"), "rejected prose never enters the correction");
+        assert!(!second.contains("\"food\""), "the invalid value is not echoed back");
+
+        // One event, one accepted resolution, no failed-attempt writes, no
+        // duplicate delivery.
+        let (count, status, decision) = event_row(&db);
+        assert_eq!(count, 1, "exactly one event row (compact={compact})");
+        assert_eq!(status, "resolved");
+        assert!(decision.is_some(), "accepted decision is stored");
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let failed: i64 = conn.query_row("SELECT COUNT(*) FROM events WHERE status='failed'", [], |r| r.get(0)).unwrap();
+        assert_eq!(failed, 0, "no failed-attempt writes (compact={compact})");
+        let deliveries: i64 = conn.query_row("SELECT COUNT(*) FROM behavior_delivery", [], |r| r.get(0)).unwrap();
+        assert_eq!(deliveries, 0, "no delivery from an idle deferral turn (compact={compact})");
+        let cfg = runtime_data(&db);
+        let ledger = cfg["need_deferrals"].as_array().unwrap();
+        assert_eq!(ledger.len(), 1, "exactly one recorded deferral (compact={compact})");
+        assert_eq!(ledger[0]["need"], "hunger");
+        assert_eq!(ledger[0]["reason"], "after this page", "the model-chosen reason is kept verbatim");
+
+        // Stats never carry private or rejected text either.
+        let stats_json = host.stats_json().to_string();
+        assert!(!stats_json.contains("private-stomach-thought"));
+        assert!(!stats_json.contains("not hungry really"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn idle_missing_deferral_names_pressing_need_then_accepts() {
+    let (dir, db) = pressing_idle_db("missingdef", 70.0, None);
+    let server = MockSlm::start(|call, event_id| {
+        match call {
+            // No deferral at all: the pressing need is silently ignored.
+            0 => (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                    "presentation": {"does": "keeps typing"},
+                })
+                .to_string(),
+                "stop",
+            ),
+            _ => (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                    "need_deferral": {"need": "hunger", "reason": "will eat after the deadline"},
+                })
+                .to_string(),
+                "stop",
+            ),
+        }
+    });
+    let host = LoopHost::new(test_config(server.base_url()), Some("ava".to_string()), None).unwrap();
+    let result = host.wake(&db, None).unwrap();
+    assert_eq!(result["events"][0]["resolved"], true, "corrected turn resolves: {result}");
+
+    let bodies = server.bodies();
+    assert_eq!(bodies.len(), 2);
+    let second = &bodies[1];
+    assert!(second.contains("need_deferral"), "missing deferral is named: {}", &second[..second.len().min(400)]);
+    assert!(second.contains("hunger"), "the unmet pressing need is named");
+    assert!(second.contains("sleep_debt") && second.contains("fatigue"), "allowed need names are listed");
+    assert!(!second.contains("keeps typing"), "rejected prose never enters the correction");
+
+    let cfg = runtime_data(&db);
+    let ledger = cfg["need_deferrals"].as_array().unwrap();
+    assert_eq!(ledger.len(), 1);
+    assert_eq!(ledger[0]["need"], "hunger");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn idle_two_pressing_needs_require_two_deferrals() {
+    let (dir, db) = pressing_idle_db("twoneeds", 70.0, Some(30.0));
+    let server = MockSlm::start(|call, event_id| {
+        match call {
+            // Defers only hunger; sleep_debt stays unmet.
+            0 => (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                    "need_deferral": {"need": "hunger", "reason": "eating soon"},
+                })
+                .to_string(),
+                "stop",
+            ),
+            _ => (
+                json!({
+                    "id": event_id,
+                    "character_id": "ava",
+                    "body_check": body_check_json(),
+                    "need_deferral": [
+                        {"need": "hunger", "reason": "eating soon"},
+                        {"need": "sleep_debt", "reason": "ferry repairs first"},
+                    ],
+                })
+                .to_string(),
+                "stop",
+            ),
+        }
+    });
+    let host = LoopHost::new(test_config(server.base_url()), Some("ava".to_string()), None).unwrap();
+    let result = host.wake(&db, None).unwrap();
+    assert_eq!(result["events"][0]["resolved"], true, "both needs deferred, turn resolves: {result}");
+
+    let bodies = server.bodies();
+    assert_eq!(bodies.len(), 2);
+    assert!(bodies[1].contains("sleep_debt"), "the still-unmet need is named in the correction");
+    let cfg = runtime_data(&db);
+    let ledger = cfg["need_deferrals"].as_array().unwrap();
+    assert_eq!(ledger.len(), 2, "both deferrals recorded once: {ledger:?}");
+    let needs: Vec<&str> = ledger.iter().filter_map(|e| e["need"].as_str()).collect();
+    assert!(needs.contains(&"hunger") && needs.contains(&"sleep_debt"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn idle_activity_addressing_need_needs_no_deferral() {
+    // A valid activity that addresses the pressing need directly: starting a
+    // resting activity while fatigue is pressing needs no deferral.
+    let (dir, db) = pressing_idle_db("activity", 0.0, None);
+    {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute("UPDATE runtime SET data=json_set(data, '$.history.fatigue', 70.0) WHERE id=1", []).unwrap();
+    }
+    let server = MockSlm::start(|_call, event_id| {
+        (
+            json!({
+                "id": event_id,
+                "character_id": "ava",
+                "body_check": body_check_json(),
+                "activity": {"op": "start", "id": "rest1", "kind": "rest", "state": "resting", "duration_seconds": 600},
+            })
+            .to_string(),
+            "stop",
+        )
+    });
+    let host = LoopHost::new(test_config(server.base_url()), Some("ava".to_string()), None).unwrap();
+    let result = host.wake(&db, None).unwrap();
+    assert_eq!(result["events"][0]["resolved"], true, "addressing activity accepted without a deferral: {result}");
+    assert_eq!(server.chat_calls(), 1, "no correction needed");
+    let cfg = runtime_data(&db);
+    assert!(cfg.get("need_deferrals").is_none() || cfg["need_deferrals"].as_array().unwrap().is_empty(),
+        "no deferral recorded when the need is addressed: {cfg}");
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let active: i64 = conn.query_row("SELECT COUNT(*) FROM activities WHERE id='rest1' AND status='active'", [], |r| r.get(0)).unwrap();
+    assert_eq!(active, 1, "the addressing activity was committed exactly once");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn idle_correction_exhaustion_keeps_event_pending_and_recoverable() {
+    let (dir, db) = pressing_idle_db("exhaust", 70.0, None);
+    // Every attempt parses cleanly but omits the deferral, so resolve rejects
+    // each one; the resolve-stage budget (same max_retries) is exhausted and the
+    // wake fails without writing a failed attempt.
+    let server = MockSlm::start(|_call, event_id| {
+        (
+            json!({
+                "id": event_id,
+                "character_id": "ava",
+                "body_check": body_check_json(),
+                "presentation": {"does": "keeps working"},
+            })
+            .to_string(),
+            "stop",
+        )
+    });
+    let host = LoopHost::new(test_config(server.base_url()), Some("ava".to_string()), None).unwrap();
+    let err = host.wake(&db, None).unwrap_err();
+    assert!(err.to_string().contains("need_deferral") && err.to_string().contains("hunger"),
+        "failure names the field and the unmet need: {err}");
+    assert_eq!(server.chat_calls(), 3, "same attempt budget as parse retries (max_retries=2 -> initial + 2 resolve retries)");
+
+    let (count, status, decision) = event_row(&db);
+    assert_eq!(count, 1);
+    assert!(matches!(status.as_str(), "queued" | "pending"), "pending event stays recoverable: {status}");
+    assert!(decision.is_none(), "no failed-attempt decision is written");
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let failed: i64 = conn.query_row("SELECT COUNT(*) FROM events WHERE status='failed'", [], |r| r.get(0)).unwrap();
+    assert_eq!(failed, 0);
+    let cfg = runtime_data(&db);
+    assert!(cfg.get("need_deferrals").is_none() || cfg["need_deferrals"].as_array().unwrap().is_empty(),
+        "no deferral recorded from rejected attempts");
+
+    // Restart: a fresh host with a corrected decision resolves the same pending event.
+    let server2 = MockSlm::start(|_call, event_id| {
+        (
+            json!({
+                "id": event_id,
+                "character_id": "ava",
+                "body_check": body_check_json(),
+                "need_deferral": {"need": "hunger", "reason": "restart correction"},
+            })
+            .to_string(),
+            "stop",
+        )
+    });
+    let host2 = LoopHost::new(test_config(server2.base_url()), Some("ava".to_string()), None).unwrap();
+    let result = host2.wake(&db, None).unwrap();
+    assert_eq!(result["events"][0]["resolved"], true, "pending event recovered after restart: {result}");
+    let (_, status, _) = event_row(&db);
+    assert_eq!(status, "resolved");
+    let cfg = runtime_data(&db);
+    assert_eq!(cfg["need_deferrals"].as_array().unwrap().len(), 1, "exactly one accepted resolution in the ledger");
+
+    // Redelivery: waking again finds no pending work and makes no backend call.
+    let calls_before = server2.chat_calls();
+    let again = host2.wake(&db, None).unwrap();
+    assert!(again["events"].as_array().map(|e| e.is_empty()).unwrap_or(true), "nothing redelivered: {again}");
+    assert_eq!(server2.chat_calls(), calls_before, "no duplicate delivery after resolution");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn hand_pressure_stimulus_survives_a_correction_retry() {
+    // Synthetic stand-in for the PR #2 left-hand pressure 6 case (with a
+    // right-hand control): the recorded physical stimulus must reach the
+    // model on every attempt, including the correction request.
+    let dir = tmpdir("pressure");
+    let cid = "ava";
+    let card = dir.join("card.yaml");
+    std::fs::write(
+        &card,
+        "character_id: ava\nname: Ava\nage: 30\nvoice:\n  baseline: Plain and calm.\n  conversational_stance: easy\n",
+    )
+    .unwrap();
+    initialize_profile(&dir, cid, Some(&card), None, None, 300, None, None, None).unwrap();
+    let db = dir.join(cid).join("runtime.sqlite3");
+
+    let cid_owned = cid.to_string();
+    let server = MockSlm::start(move |call, event_id| {
+        let cid = cid_owned.as_str();
+        match call {
+            // first attempt omits the signed body_check -> parse-stage retry
+            0 => (
+                json!({"id": event_id, "character_id": cid, "presentation": {"says": "Ow."}}).to_string(),
+                "stop",
+            ),
+            _ => (
+                json!({
+                    "id": event_id,
+                    "character_id": cid,
+                    "body_check": {"ate": false, "slept": false, "sensation": "felt"},
+                    "experience": {"stimulus": {"senses": {"touch": {"intensity": 40, "region": "left_hand", "quality": "pressure", "contact": "person"}}}},
+                    "presentation": {"does": "flinches", "says": "Watch your hand."},
+                })
+                .to_string(),
+                "stop",
+            ),
+        }
+    });
+    let host = LoopHost::new(test_config(server.base_url()), Some(cid.to_string()), None).unwrap();
+
+    let touch = |region: &str| json!({"id": format!("evt-{region}"), "kind": "incoming", "character_id": cid,
+        "at": simulacra_loop::py_isoformat(chrono::Utc::now()),
+        "stimulus": {"senses": {"touch": {"intensity": 40, "region": region, "quality": "pressure", "contact": "person"}}}});
+
+    // left-hand pressure (the PR #2 case) with a correction retry
+    let result = host.wake(&db, Some(touch("left_hand"))).unwrap();
+    assert_eq!(result["events"][0]["resolved"], true, "pressure turn resolves after retry: {result}");
+    let bodies = server.bodies();
+    assert_eq!(bodies.len(), 2, "one correction retry");
+    for (i, b) in bodies.iter().enumerate() {
+        assert!(b.contains("left_hand") && b.contains("pressure"),
+            "attempt {i} must carry the recorded hand-pressure stimulus");
+    }
+
+    // right-hand control: resolves first try, stimulus present exactly once
+    let result2 = host.wake(&db, Some(touch("right_hand"))).unwrap();
+    assert_eq!(result2["events"][0]["resolved"], true);
+    let bodies = server.bodies();
+    assert_eq!(bodies.len(), 3, "control needed no retry");
+    assert!(bodies[2].contains("right_hand") && bodies[2].contains("pressure"),
+        "control request carries its own stimulus");
+
+    // the felt sensation is recorded against the left-hand event, not the control
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let felt: String = conn
+        .query_row("SELECT decision FROM events WHERE id='evt-left_hand'", [], |r| r.get(0))
+        .unwrap();
+    assert!(felt.contains("\"sensation\":\"felt\"") || felt.contains("\"sensation\": \"felt\""), "felt sensation stored: {felt}");
+
     let _ = std::fs::remove_dir_all(&dir);
 }

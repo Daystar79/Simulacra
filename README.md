@@ -6,6 +6,8 @@ Simulacra is a file-native cognitive architecture for creating and running virtu
 
 **“Virtual people” describes the design goal and functional architecture, not a claim of proven consciousness or legal/moral personhood.** Simulacra models aspects of human cognition and Golem simulates physiology; the distinguishing objective is to let persistent individuals make context-dependent decisions and carry their consequences forward.
 
+[Python plan for model independence and embodiment](MODEL_INDEPENDENCE.md)
+
 ## How the architecture works
 
 Simulacra separates the body, cognitive interpretation, decision-making, persistence, and presentation:

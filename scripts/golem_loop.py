@@ -68,6 +68,8 @@ from golem_loop_modules.db import (  # noqa: E402, F401
     merge_goal_updates_durable,
     mirror_memories_durable,
     pending_log_entries,
+    parse_decision_packet,
+    read_decision,
     read_object,
     save_durable,
 )
@@ -337,7 +339,7 @@ def execute(db, args):
                 return {"status": "pending", "request": payload}
             return result
         if args.command == "resolve":
-            decision = read_object(args.decision)
+            decision = read_decision(args.decision)
             result = resolve(connection, decision, config["history"], now)
             if getattr(args, "receipt", False):
                 receipt = {**tag, **completed_event(connection, decision["id"])}
@@ -610,7 +612,7 @@ def assess_contact(db, event, actor_id, screen):
 
 def wake_character(db, decide, *, event=None, max_events=64, screen_abuse=None, actor_id=None,
                    split_cache=False, character_id=None, context_file=None):
-    """Run a host heartbeat. decide(request) returns one JSON-compatible character decision.
+    """Run a host heartbeat. decide(request) returns a decision dict or raw JSON packet.
 
     The callback receives the compact decision context: the projection a
     host prompt needs, without the full tick internals that remain stored in
@@ -700,7 +702,7 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
             else:
                 payload = decision_context(request)
             started = time.monotonic()
-            decision = decide(payload)
+            decision = parse_decision_packet(decide(payload))
             elapsed_ms = round((time.monotonic() - started) * 1000)
             if not isinstance(decision, dict) or decision.get("id") != event_id:
                 raise ValueError("Host must return a decision matching the pending event ID")

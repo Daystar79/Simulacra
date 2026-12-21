@@ -76,7 +76,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
         self.assertEqual(sb_dormant["active_gift"], "The Ledger")
         self.assertNotIn("Account stays closed", sb_dormant["subconscious_visceral_truth"])
 
-        # 2. High interest / reward activates GENERATIVE_ACTIVE and shifts winning_drive to warm_presence_and_intake
+        # 2. High interest / reward activates GENERATIVE_ACTIVE and her own Realm VIII passage drive leads
         gen_tick = golem.run_golem(
             state,
             {"elapsed_ms": 1000, "appraisal": {"interest": 70, "delight": 50}},
@@ -86,7 +86,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
         self.assertIn("The Ledger", sb_gen["subconscious_visceral_truth"])
         self.assertEqual(
             gen_tick["psychosomatic_snapshot"]["priority_arbitration"]["winning_drive"],
-            "warm_presence_and_intake")
+            "be_one_person_everywhere")
 
         # 3. Threat activates DEFENSIVE_ACTIVE with character-specific defensive drive
         def_tick = golem.run_golem(

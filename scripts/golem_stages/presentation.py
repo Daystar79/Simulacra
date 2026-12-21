@@ -17,6 +17,7 @@ if _scripts_dir not in sys.path:
 from golem_physiology import THERMAL_BASELINE, clamp, somatic_telemetry
 
 from golem_time import sleep_stage
+from golem_psychology import perceptual_warp, psychology_block, realm_profile
 from golem_somatic import arousal_sensations, body_cues, somatic_map, tactile_sensations, thermal_sensations
 
 
@@ -125,6 +126,32 @@ def stage_presentation(t):
     else:
         t.visceral_truth = f"Baseline {t.state['active_focus']} awareness; {t.wound or 'the defensive response'} stays unactivated."
 
+    # Psychology, built after sensation is finished so it can't reach back
+    # into the body map or the feels text. No Realm somatic cues join it:
+    # the body map owns sensation (Rob's ruling 8).
+    t.psychology = {}
+    if t.psychology_profile:
+        latent = None
+        if t.hit_realm_key != t.active_realm_key:
+            hit = realm_profile(t.realm_psychology, t.hit_realm_key)
+            if hit:
+                latent = {"realm": t.hit_realm_key, "realm_name": hit.get("name", ""),
+                          "lens": hit.get("perceptual_lens", "")}
+                # A latent hit on a dormant turn colors attention; it doesn't
+                # manufacture a pull the turn itself didn't claim.
+                if t.psychology_mode in hit:
+                    latent["impulse_plain"] = hit[t.psychology_mode].get("impulse_plain", "")
+        t.psychology = psychology_block(
+            t.psychology_profile, t.active_realm_key, t.psychology_mode,
+            t.bias_state, t.wound, t.gift, t.defense_posture, latent,
+            wheel_note=t.realm_psychology.get("wheel_note", ""))
+        if not t.closed_account:
+            # Her own wound or gift stays named; the Realm adds what the
+            # pressure means, which the template never knew.
+            t.visceral_truth = f"{t.visceral_truth} {t.psychology['meaning']}".strip()
+            # outward stays in the psychology block as a possibility. Putting
+            # it in conscious_rationalization would dictate what she shows.
+
     safety = clamp(t.bond.get("emotional_safety", t.bond.get("trust", 0)))
     intimacy = 0
     if safety:
@@ -198,7 +225,9 @@ def stage_presentation(t):
             "active_wound": _label(t.state["cognitive_bias"]),
             "active_gift": _label(t.state["cognitive_gift"]),
             "bias_state": t.bias_state,
-            "perceptual_warp": f"Filters stimulus through {t.state['active_focus']} ({t.bias_state}).",
+            "perceptual_warp": (perceptual_warp(t.psychology_profile, t.psychology_mode, t.wound, t.gift)
+                                if t.psychology_profile else
+                                f"Filters stimulus through {t.state['active_focus']} ({t.bias_state})."),
             "subconscious_visceral_truth": t.state.get("subconscious_visceral_truth") or t.visceral_truth,
             "conscious_rationalization": t.state.get("conscious_rationalization") or t.rationalization,
             "defense_posture": t.defense_posture,
@@ -207,6 +236,8 @@ def stage_presentation(t):
             "facade_type": t.state["social_facade"],
             "mask_strain": t.mask_strain,
             "mask_fracture": t.mask_fracture,
+            # Body cues only. A catalog tell here would be a second,
+            # fictional body beside the measured one.
             "fracture_tell": t.cue_text if t.mask_strain >= (22 if t.pressure_band == "constrained" else 30) and t.cue_text else "none",
         },
         "relational_vectors": {
@@ -229,4 +260,5 @@ def stage_presentation(t):
             "competing_drives": t.drives,
         },
         "output_vector": {"feels": t.feels},
+        **({"psychology": t.psychology} if t.psychology else {}),
     }

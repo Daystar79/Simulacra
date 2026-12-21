@@ -90,7 +90,7 @@ class TestGolemLoop(unittest.TestCase):
             senses = {"touch": {"intensity": 6, "region": "left_hand", "quality": "pressure", "contact": "person"}}
 
             def decide(request):
-                self.assertEqual(request["body"]["somatic_map"]["left_hand"]["pressure"], 6)
+                self.assertEqual(request["body"]["where_you_feel_it"]["left hand"]["pressure"], 6)
                 return {"id": request["event"]["id"],
                         "body_check": {"ate": False, "slept": False, "sensation": "felt"},
                         "experience": {"stimulus": {"senses": senses}}}
@@ -323,8 +323,14 @@ class TestGolemLoop(unittest.TestCase):
                         with golem_loop.transaction(db) as conn:
                             full = golem_loop.pending_request(conn)
                         render = request["app_render"]
-                        self.assertEqual(render["depiction"], expected)
-                        self.assertEqual(request["event"]["depiction"], expected)
+                        # The ceiling arrives as an instruction, and the
+                        # stored request keeps the code a host can parse.
+                        self.assertEqual(full["app_render"]["depiction"], expected)
+                        self.assertIn({"sfw": "Keep everything non-sexual",
+                                       "fade_to_black": "Fade out",
+                                       "explicit": "sexual detail is permitted"}[expected],
+                                      render["how_far_depiction_may_go"])
+                        self.assertNotIn("depiction", request["event"])
                         self.assertEqual("guide" in render, expected != "sfw")
                         self.assertEqual(golem_loop.decision_context(full)["app_render"], render)
                         body = full["tick"]["psychosomatic_snapshot"]["autonomic_state"]
@@ -341,7 +347,8 @@ class TestGolemLoop(unittest.TestCase):
             card.write_text("name: Rowan\ncanon_adult: true\nage: null\n")
             golem_loop.initialize_character(db, card)
             def decide(request):
-                self.assertEqual(request["app_render"], {"depiction": "sfw"})
+                self.assertIn("Keep everything non-sexual", request["app_render"]["how_far_depiction_may_go"])
+                self.assertNotIn("guide", request["app_render"])
                 return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}
             golem_loop.wake_character(db, decide, event={
                 "id": "scene", "kind": "incoming", "scene_characters": ["rowan"], "depiction": "explicit"})
@@ -413,8 +420,13 @@ class TestGolemLoop(unittest.TestCase):
             full = run(["pending"])
             affect = full["tick"]["psychosomatic_snapshot"]["affective_state"]
             body = full["tick"]["psychosomatic_snapshot"]["autonomic_state"]
-            self.assertEqual(request["body"]["somatic_map"], body["somatic_map"])
-            self.assertEqual(request["body"]["somatic_telemetry"], body["somatic_telemetry"])
+            # Same measurements, said the way a person would say them.
+            self.assertEqual(request["body"]["where_you_feel_it"],
+                             {r.replace("_", " "): v for r, v in body["somatic_map"].items()})
+            self.assertEqual(sorted(request["body"]["body_readings"].values()),
+                             sorted(body["somatic_telemetry"].values()))
+            self.assertEqual(request["body"]["body_readings"]["pulse_variation"],
+                             body["somatic_telemetry"]["hrv"])
             self.assertEqual(request["expression_guidance"], full["expression_guidance"])
             self.assertNotIn("endocrine_state", request["body"])
             self.assertEqual(request["emotions"], affect["emotions"])
@@ -481,7 +493,11 @@ class TestGolemLoop(unittest.TestCase):
             self.assertEqual(len(seen), 1)
             request = seen[0]
             self.assertNotIn("tick", request)
-            self.assertIn("winning_drive", request)
+            # Machinery identifiers stay in the stored snapshot. A quiet
+            # turn claims no pull, so it presents no winner either.
+            self.assertNotIn("winning_drive", request)
+            self.assertNotIn("leading_pull", request)
+            self.assertIn("competing_drives", request)
             body = request["body"]
             # At rest, markers at their resting value are absent, not zero.
             self.assertNotIn("sexual_arousal", body)
@@ -532,7 +548,12 @@ class TestGolemLoop(unittest.TestCase):
                 golem_loop.wake_character(db, interrupted, event=event)
 
             def resume(request):
-                self.assertEqual(request["event"], event)
+                # Her scene survives the retry whole; only the turn's code
+                # became the sentence it meant.
+                self.assertEqual({k: v for k, v in request["event"].items()
+                                  if k != "what_this_turn_is"},
+                                 {k: v for k, v in event.items() if k != "kind"})
+                self.assertIn("Someone has spoken to you", request["event"]["what_this_turn_is"])
                 self.assertEqual(set(request["reply_guidance"]), {"stance", "disclosure", "relationship"})
                 return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "visitor", "reply": "Which street?"}
 
@@ -631,7 +652,7 @@ class TestGolemLoop(unittest.TestCase):
                 golem_loop.advance(connection, stored, next_at)
                 after_meal = golem_loop.decision_context(golem_loop.pending_request(connection))
                 self.assertEqual(after_meal["maintenance_needs"]["hunger"], 35)
-                self.assertFalse(after_meal["maintenance_needs"]["suggested_evaluation"])
+                self.assertNotIn("pressing_needs", after_meal)
                 self.assertNotIn("hunger (stomach)", after_meal["current_cues"])
                 self.assertIn("Treat low hunger as background state", after_meal["reply_guidance"]["stance"])
 
@@ -827,8 +848,8 @@ class TestGolemLoop(unittest.TestCase):
                  decision={"body_check": {"ate": False, "slept": False, "sensation": "none"}})
             def check_still_hers(request):
                 echo = golem_loop.decision_context(request)["body_echo"]
-                self.assertEqual([(e["field"], e["value"], e["band"]) for e in echo],
-                                 [("physical_pleasure", 20, "present")])
+                self.assertEqual([(e["what_you_felt"], e["value"], e["how_strong"]) for e in echo],
+                                 [("bodily pleasure", 20, "present")])
             turn("later", start + timedelta(minutes=4), {"physical_pleasure": 40},
                  check=check_still_hers)
 
@@ -850,7 +871,7 @@ class TestGolemLoop(unittest.TestCase):
         )]
         pattern = golem_loop.repeated_action_pattern(events)
         self.assertEqual(pattern, {"repeated": True, "consecutive_count": 3,
-                                   "action": "idle notebook activity"})
+                                   "action": "the notebook again in her own time"})
         events.append({"event": {"kind": "idle"}, "decision": {"action": "She walks to the ferry."}})
         self.assertFalse(golem_loop.repeated_action_pattern(events)["repeated"])
 
@@ -1384,7 +1405,7 @@ class TestGolemLoop(unittest.TestCase):
             self.assertEqual(seen[-1]["recent"], [])
             recalled = seen[-1].get("recalled_memories", [])
             repair, = (m for m in recalled if m["id"] == "episode:day1")
-            self.assertEqual(repair["kind"], "episode")
+            self.assertIn("approximate recollection", repair["how_it_comes_back"])
             self.assertIn("A test ride confirmed the repair.", repair["summary"])
             self.assertNotIn("cloudy", repair["summary"])
 

@@ -114,7 +114,7 @@ class TestEndogenousBehavior(unittest.TestCase):
 
         def decide(request):
             seen.append(request["event"])
-            self.assertEqual(request["event"]["trigger"], "behavior_timer")
+            self.assertEqual(request["event"]["what_this_turn_is"], "This is your own time, and a moment has come to decide whether you want to do anything with it. Doing nothing is a real choice.")
             self.assertIn("possibilities", request["behavior_context"])
             return {"behavior": {"choice": "inactive", "reason": "She wants a quiet moment."}}
 
@@ -164,18 +164,16 @@ class TestEndogenousBehavior(unittest.TestCase):
         })
 
         def continue_work(request):
-            self.assertEqual(request["behavior_context"]["previous_judgment"], {
-                "choice": "refuse", "event_id": "request",
-            })
+            self.assertIn("You refused", request["behavior_context"]["what_you_decided_about_this_before"])
             self.assertGreater(request["emotions"]["anger"], 0)
-            self.assertTrue(request["behavior_context"]["acquired"][0]["available"])
+            self.assertTrue(request["behavior_context"]["possibilities_you_discovered"][0]["available"])
             return {"behavior": {"choice": "select", "branch": "poetry"}, "action": "Writes a line."}
 
         result = self.turn(self.event("again", 1, text="Sit with me?", **incoming), continue_work)
         self.assertNotIn("reply", result)
 
         def revise(request):
-            self.assertEqual(request["behavior_context"]["previous_judgment"]["choice"], "refuse")
+            self.assertIn("You refused", request["behavior_context"]["what_you_decided_about_this_before"])
             return {"behavior": {"choice": "inactive", "request_choice": "accept"}, "reply": "I can sit now."}
 
         result = self.turn(self.event("changed", 2, text="There is room now.", **incoming), revise)
@@ -189,7 +187,7 @@ class TestEndogenousBehavior(unittest.TestCase):
         self.assertEqual(loop.check_character_wake(self.db, character_id="mira")["reason"], "behavior_timer")
 
         def decide(request):
-            self.assertEqual(request["event"]["trigger"], "behavior_timer")
+            self.assertEqual(request["event"]["what_this_turn_is"], "This is your own time, and a moment has come to decide whether you want to do anything with it. Doing nothing is a real choice.")
             return self.resolve(request, behavior={
                 "choice": "select", "branch": "contact", "recipient": "ari",
                 "message": "Want to sit with me?", "reason": "She misses him.",
@@ -224,7 +222,7 @@ class TestEndogenousBehavior(unittest.TestCase):
         def answer(request):
             self.assertEqual(request["event"]["related_delivery_id"], delivery["id"])
             self.assertEqual(request["event"]["text"], "Not now.")
-            self.assertEqual(request["event"]["interpersonal_response"], "deferred")
+            self.assertIn("put off what you reached out with", request["event"]["how_they_answered_you"])
             return {"behavior": {"choice": "defer", "reason": "Give him space."}}
 
         self.turn({"id": "response", "kind": "incoming", "relationship_target": "ari",

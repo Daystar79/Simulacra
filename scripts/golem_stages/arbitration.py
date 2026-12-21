@@ -18,30 +18,17 @@ import re
 from typing import Any
 
 from golem_physiology import clamp
+from golem_psychology import psychology_drives
 
 
 
 
 def stage_arbitration(t):
-    # 3. Subconscious Bias & Defense Posture
-    if t.threat >= 30 or t.latent_hit_bonus >= 12 or t.unease >= 45 or t.stress >= 45:
-        t.bias_state = "DEFENSIVE_ACTIVE"
-        t.defense_posture = t.state["defense_posture"]
-        t.rules.append("BIAS_DEFENSIVE_ACTIVE")
-    elif (
-        t.interest >= 35
-        or t.release["reward"] >= 30
-        or t.release["settling"] >= 30
-        or t.attraction >= 25
-        or t.active_realm_key in t.realm_hits
-    ):
-        t.bias_state = "GENERATIVE_ACTIVE"
-        t.defense_posture = "none"
-        t.rules.append("BIAS_GENERATIVE_ACTIVE")
-    else:
-        t.bias_state = "DORMANT"
-        t.defense_posture = "none"
-        t.rules.append("BIAS_DORMANT")
+    # 3. Subconscious Bias & Defense Posture. Affect already made this
+    # decision from the same inputs, so the impulse and the drives agree.
+    # The card's defense posture always wins over any Realm default.
+    t.defense_posture = t.state["defense_posture"] if t.bias_state == "DEFENSIVE_ACTIVE" else "none"
+    t.rules.append(f"BIAS_{t.bias_state}")
 
     # 4. Social Masking & Strain
     # Constrained deliberation strains the mask faster than open deliberation
@@ -60,20 +47,37 @@ def stage_arbitration(t):
     # 5. Priority Arbitration (with time-based body vs mind tiebreaker)
     t.drives: list[dict[str, Any]] = []
     if t.context == "broadcast" and t.state.get("broadcast_persona"):
-        t.drives.append({"drive_name": "broadcast_entertainment_control", "circuit": "mind", "salience": clamp(88 - int(0.45 * t.stress))})
-    t.drives.append({"drive_name": f"realm_{t.active_realm_key}_containment", "circuit": "body", "salience": clamp(45 + int(0.4 * t.state["bias_strength"]) + int(0.3 * t.latent_hit_bonus))})
+        t.drives.append({"drive_name": "broadcast_entertainment_control", "plain": "One pull is toward keeping the broadcast shaped and entertaining.", "circuit": "mind", "salience": clamp(88 - int(0.45 * t.stress))})
     t.intake_boost = int(0.2 * max(t.interest, t.release["reward"]))
-    t.drives.append({"drive_name": "warm_presence_and_intake", "circuit": "mind", "salience": min(74, clamp(62 - int(0.3 * t.threat) + t.intake_boost))})
+    if t.psychology_profile:
+        # The Realm's two pulls, in plain language, replace the old pair
+        # that gave everyone a relabeled containment drive and the same
+        # warm presence to compete with it.
+        t.drives.extend(psychology_drives(
+            t.psychology_profile, t.psychology_mode, t.state["bias_strength"],
+            t.latent_hit_bonus, t.threat, t.interest,
+            t.release["reward"], t.release["settling"], t.vasopressin))
+    else:
+        # No catalog, no invented psychology. The generic pair stays only
+        # as the explicit fallback for hosts that turn the layer off.
+        t.drives.append({"drive_name": f"realm_{t.active_realm_key}_containment", "plain": "One pull is toward containing what this pressure stirs up.", "circuit": "body", "salience": clamp(45 + int(0.4 * t.state["bias_strength"]) + int(0.3 * t.latent_hit_bonus))})
+        t.drives.append({"drive_name": "warm_presence_and_intake", "plain": "One pull is toward warmth, presence, and taking something in.", "circuit": "mind", "salience": min(74, clamp(62 - int(0.3 * t.threat) + t.intake_boost))})
     t.wound = str(t.state.get("cognitive_bias") or "").split("—", 1)[0].strip().rstrip(".")
     t.gift = str(t.state.get("cognitive_gift") or "").split("—", 1)[0].strip().rstrip(".")
     t.closed_account = t.wound.startswith("Closed Account")
-    if t.bias_state == "DEFENSIVE_ACTIVE":
+    # A named card wound gets its own drive. Without one, the Realm's
+    # looping pull leads instead of a generic self_protection nobody authored.
+    if t.bias_state == "DEFENSIVE_ACTIVE" and (t.wound or not t.psychology_profile):
         t.wound_slug = re.sub(r"[^a-z0-9]+", "_", t.wound.casefold()).strip("_")
         t.defensive_drive = f"defend_{t.wound_slug}" if t.wound_slug else "self_protection"
         if t.closed_account:
             t.defensive_drive = "deflect_and_protect_closed_file"
         # Vasopressin amplifies the defensive drive under threat and latent hits.
-        t.drives.append({"drive_name": t.defensive_drive, "circuit": "body",
+        # Her own wound, in her card's words, outranks the Realm's generic
+        # looping pull whenever the card names one.
+        t.drives.append({"drive_name": t.defensive_drive, "circuit": "body", "pull": "card",
+                         "plain": (f"You protect {t.wound}, because that is where this actually lands for you."
+                                   if t.wound else "One pull is toward protecting yourself from what is landing."),
                          "salience": clamp(55 + int(0.4 * t.threat) + 0.3 * max(0.0, t.vasopressin - 5))})
 
     t.drives.sort(key=lambda d: d["salience"], reverse=True)

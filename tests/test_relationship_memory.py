@@ -34,8 +34,8 @@ class TestRelationshipMemory(unittest.TestCase):
 
     def test_two_speakers_two_databases_and_delivery_retry(self):
         first, = self.turn("first", "a", {"delta": {"emotional_safety": -21}})
-        self.assertEqual(first["relationship_state"]["values"]["emotional_safety"], 70)
-        self.assertEqual(first["relationship_state"]["card_context"], {"dynamic": "old friends"})
+        self.assertEqual(first["relationship_state"]["where_it_is_now"]["emotional_safety"], 70)
+        self.assertEqual(first["relationship_state"]["what_you_know_about_this_bond"], {"dynamic": "old friends"})
         self.assertIn("trusted colleague", first["reply_guidance"]["relationship"])
         self.assertIn("experience.relationship_change.delta", first["reply_guidance"]["relationship_update"])
         self.assertEqual(self.turn("first", "a"), [])
@@ -43,13 +43,13 @@ class TestRelationshipMemory(unittest.TestCase):
             self.turn("first", "b")
 
         second, = self.turn("second", "b")
-        self.assertEqual(second["relationship_state"]["target"], "b")
-        self.assertEqual(second["relationship_state"]["values"], {})
-        self.assertEqual(second["relationship_state"]["card_context"], {"notes": "met at work"})
+        self.assertEqual(second["relationship_state"]["person"], "b")
+        self.assertEqual(second["relationship_state"]["where_it_is_now"], {})
+        self.assertEqual(second["relationship_state"]["what_you_know_about_this_bond"], {"notes": "met at work"})
         self.assertEqual(second["recent"][0]["relationship_target"], "a")
         self.turn("earn-trust", "b", {"delta": {"trust": 3}})
         earned, = self.turn("earned", "b")
-        self.assertEqual(earned["relationship_state"]["values"]["trust"], 3)
+        self.assertEqual(earned["relationship_state"]["where_it_is_now"]["trust"], 3)
         self.assertEqual(earned["relational_vectors"]["b"]["emotional_safety"], 3)
         third, = self.turn("third", "a")
         self.assertEqual(third["relational_vectors"]["a"]["emotional_safety"], 49)

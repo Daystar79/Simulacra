@@ -10,4 +10,5 @@ if _scripts_dir not in sys.path:
 
 ROOT = Path(__file__).resolve().parents[1]
 REALM_DATA_PATH = ROOT / "Framework" / "Psychology" / "realm_data.yaml"
+REALM_PSYCHOLOGY_PATH = ROOT / "Framework" / "Psychology" / "realm_psychology.yaml"
 SCHEMA_PATH = ROOT / "Framework" / "Schemas" / "psychosomatic_state.json"

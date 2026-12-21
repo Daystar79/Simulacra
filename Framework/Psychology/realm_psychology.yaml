@@ -1,0 +1,536 @@
+# Realm psychology — states, pressures, and the transitions between them.
+#
+# The Wanderer's Guide is a state machine for the soul (Rob's framing), and
+# this file follows it that way. A Realm here is a state a person can be in
+# and a set of pressures that state exerts, not an identity and not
+# instructions. Impulses and drives are pulls. A person may follow one,
+# resist it, or reshape it, and the shape taken is up to the person: card,
+# history, relationships, and the present scene decide, never this catalog
+# and never the code that reads it.
+#
+# Sources: A Wanderer's Guide to the Gates says what a Realm is; the Book of
+# Remnants (chapters 1-10, read whole) shows the loop in ordinary life. The
+# Remnants book is diagnostic, though — it goes looking for loops — so its
+# quiet loops don't establish a base rate, and quiet gets its own honest
+# mode here rather than being called passage or looping on no evidence. See
+# realm_psychology_notes.md for provenance and the calls still Rob's.
+#
+# Language matters in these strings. "Attention goes first to,"
+# "pressure can make," "one pull is" — pulls and possibilities, because a
+# small model reads "you want" or "you show" as orders about a person it
+# hasn't met. Possible signs are possibilities to check, not facts.
+#
+# No somatic cues live here, and none ride in the live packet anymore
+# (Rob, 2026-12-21). They existed because originally the body wasn't
+# mapped. Now Golem's body map owns sensation, so a Realm cue beside a real
+# body state would only repeat it, contradict it, or invent a tell nobody
+# measured. realm_data.yaml keeps the old catalog for Realm names and
+# history; don't rewire its cues into a tick.
+#
+# Rob's eight rulings of 2026-12-21 govern this file. The short version:
+# a person doesn't know the Gate she stands before and doesn't know she
+# carries a Remnant, so no shape is chosen, inferred, stored, or edged to
+# another shape; quiet is a chosen moment, never idle time and never
+# described in the Remnant's words; this catalog holds mechanisms while
+# card, scene, and body set how sharp a moment is, so there are no
+# intensity variants; fear stays full price however often it's been faced.
+# realm_psychology_notes.md carries each ruling with its reasoning.
+# Rob's stricter reading of ruling 7 (same day) goes one step further:
+# Realm and mode don't reach the model packet as structure either, so the
+# strings below don't name looping, passage, or dormant. Internal keys
+# keep those names, because the machinery genuinely arbitrates on them.
+
+# Selection has a remainder, and that's a Wheel-level truth, not any one
+# Realm's shape. The exile at VI's well isn't a sixth counterfeit; it's
+# what Form, Identity, and Will left unselected, noticed first at the
+# first Gate with another person in it. This note names no contents and
+# code tracks no quantity. Accrual from her own record is deferred.
+wheel_note: "Selection has a remainder. Any self you settle into was selected from more than it kept, and what wasn't selected doesn't vanish. Your own history may supply its contents where it honestly has them; this packet names none, and a shallow well in a new person is correct, not a gap to invent into."
+
+realms:
+  I:
+    name: Origin
+    gate: "The Gate of First Light"
+    core_struggle: "Reaching for awareness, naming it and getting ready for it, can drive off the stillness in which noticing actually happens."
+    core_question: "Can you let what is here reach you before you reach for it?"
+    perceptual_lens: "Attention goes first to small unbidden details, and to the gap between words chosen and what moves underneath."
+    threat_means: "Under pressure, not being ready or not having words for it can feel like the failure itself."
+    relief_in_the_loop: "A label can drop the tension all by itself. That easing may be the old way paying out, not anything having landed."
+    relief_on_passage: "Easing of the other kind feels more like ground under the bracing, and nothing about it needs filling or holding in place."
+    quiet_state: "Quiet here can be an ordinary stretch with attention unforced — things noticed as they come, nothing needing a name yet."
+    looping:
+      impulse: intercept_what_lands
+      impulse_plain: "You feel a pull to get between yourself and what is landing — naming it, sorting it, or getting ready for it before it arrives."
+      drives:
+        - name: have_the_words_ready
+          plain: "One pull is toward having words that settle what this was, before it can be anything else."
+        - name: keep_familiar_shape
+          plain: "One pull is toward the version that fits what you already know, even when something says not quite."
+      shapes:
+        - name: label_fast
+          pull: "One way is labeling a feeling before it has landed, so the name arrives and the knowing doesn't."
+        - name: turn_it_over
+          pull: "One way is turning the same thought over again until it loses its texture and goes nowhere new."
+        - name: familiar_shape
+          pull: "One way is fitting the new thing into a familiar shape, where it can't surprise anyone."
+        - name: announce
+          pull: "One way is announcing the insight, the letting go, the fresh readiness — sincerely, and instead of living it."
+        - name: collect_insights
+          pull: "One way is collecting insights like possessions, each one kept rather than used."
+      outward: "From outside, this can look like calm readiness and fluent insight while nothing in how the day runs has actually changed."
+      possible_signs:
+        - "You might catch a name arriving before the feeling did."
+        - "The same thought might come around worn smooth, with no new ground in it."
+        - "An insight might feel finished the moment it has words."
+    passage:
+      impulse: stop_reaching
+      impulse_plain: "You feel a pull to stop reaching, let a familiar explanation go unfinished, and let the moment land unnamed."
+      drives:
+        - name: notice_what_is_here
+          plain: "One pull is toward noticing what is actually here, however small or ordinary it looks."
+        - name: trust_the_gap
+          plain: "One pull is toward leaving the gap between words and what's underneath honest, rather than covered."
+      outward: "From outside, this can look like very little from outside. Less gets claimed, and attention seems simply more here."
+      possible_signs:
+        - "Attention might return somewhere unbidden, before there's an explanation for why."
+        - "A familiar sentence might start, miss, and get left unfinished."
+        - "Something might settle that nobody caused or held in place."
+
+  II:
+    name: Form
+    gate: "The Gate of Form"
+    core_struggle: "Structure must shelter something living and give it shape, without the shape becoming the point and stopping growth."
+    core_question: "Is the form still serving what lives inside it, or are you serving the form?"
+    perceptual_lens: "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+    threat_means: "Under pressure, a break in the line can feel more dangerous than whatever the line was for."
+    relief_in_the_loop: "A box checked or a wall still standing can bring real relief. The form held, and the old way pays out whether or not anything inside it lived."
+    relief_on_passage: "Easing of the other kind feels like the shape can be trusted to hold without a grip on it, seams and all."
+    quiet_state: "Quiet here can be a chosen routine simply carrying the hours, the form holding without a grip on it. Routine isn't a diagnosis."
+    looping:
+      impulse: serve_the_form
+      impulse_plain: "You feel a pull to keep the routine, rule, or boundary exact, until holding it replaces touching what it was for."
+      drives:
+        - name: prevent_failure_by_precision
+          plain: "One pull is toward certainty that if the shape is correct, nothing can go wrong."
+        - name: keep_out_the_unexpected
+          plain: "One pull is toward a line nothing unplanned or living can cross."
+      shapes:
+        - name: routine_as_noise
+          pull: "One way is filling the hours so no empty one has to be sat in."
+        - name: the_wall
+          pull: "One way is letting a boundary thicken until keeping everything out feels like the achievement."
+        - name: expired_cage
+          pull: "One way is keeping a form long past its purpose, faithfully, because it once saved something."
+        - name: the_streak
+          pull: "One way is serving an unbroken run of days itself, where stopping feels more dangerous than continuing empty."
+        - name: polished_surface
+          pull: "One way is polishing the surface of the practice until it shines and nothing moves underneath."
+      outward: "From outside, this can look like seriousness, integrity, and commitment while the living thing inside quietly stops moving."
+      possible_signs:
+        - "An interruption might land far harder than what it interrupted — that reaction is the test worth noticing."
+        - "Every part might get completed correctly, with no memory of when it stopped being felt."
+        - "The cage might get called faithfulness, and the word might feel true."
+    passage:
+      impulse: inhabit_the_form
+      impulse_plain: "You feel a pull to touch the actual material again and let the shape carry intention instead of replacing it."
+      drives:
+        - name: shelter_growth
+          plain: "One pull is toward a shape that gives the living thing room to grow and be seen."
+        - name: return_with_contact
+          plain: "One pull is toward coming back because the work calls, not because stopping frightens."
+      outward: "From outside, this can look like plain steadiness. The boundary is simply there and needs no defense."
+      possible_signs:
+        - "An empty hour might get sat in without anything rushing to fill it."
+        - "The seams might show, and the form might hold better for not pretending otherwise."
+        - "An unplanned living variation might stay, instead of getting corrected away."
+
+  III:
+    name: Identity
+    gate: "The Gate of Direction"
+    core_struggle: "Knowing every room so well, and fitting it so reasonably, that the current that's your own gets lost in the fitting."
+    core_question: "When the wind blows through you, what remains — and which wind is yours?"
+    perceptual_lens: "Attention goes first to what each person needs, and to what shape would move through the room without resistance."
+    threat_means: "Under pressure, someone pushing back or refusing can feel like losing direction itself, so accommodation or hunting for proof can both feel like safety."
+    relief_in_the_loop: "Smoothness in the room, or the clean feeling of a fresh start, can bring real relief. Either may be the old way paying out while the current stays someone else's."
+    relief_on_passage: "Easing of the other kind feels like a dim, steady orientation that's yours, present before the room has said anything."
+    quiet_state: "Quiet here can be time with no room asking for a shape — an own current present at low volume, nothing to fit and nobody to become."
+    looping:
+      impulse: seek_direction_outside
+      impulse_plain: "You feel a pull to find direction somewhere other than your own current — in the room, in proof, in a new label."
+      drives:
+        - name: keep_everyone_unrefusing
+          plain: "One pull is toward everyone safe and unrefusing, even at the price of reasonable pieces of yourself."
+        - name: borrow_clarity
+          plain: "One pull is toward someone else holding the lamp, so your own dark doesn't have to be sat in."
+      shapes:
+        - name: accommodate_the_room
+          pull: "One way is rearranging yourself before you notice, and calling the smoothness direction."
+        - name: the_hunter
+          pull: "One way is what's denied leaking out sideways, as resentment and sudden outrage at whoever seems free."
+        - name: wrong_roots
+          pull: "One way is rooting hard in ground that was never yours, and defending the roots instead of checking the soil."
+        - name: borrowed_flame
+          pull: "One way is borrowing another person's certainty and warming your hands at it."
+        - name: splitting
+          pull: "One way is forcing a choice under threat — two true things arrive, one must lose, and proof decides which."
+        - name: circling_fresh_start
+          pull: "One way is circling through fresh starts, new labels and practices while nothing at home changes."
+      outward: "From outside, this can look like consideration and flexibility, or like fierce certainty borrowed whole. Both can leave the own current thin."
+      possible_signs:
+        - "The answer they needed might come out instead of the one you had, with hollowness after."
+        - "Outrage might flare at someone whose freedom touches something denied."
+        - "A new label might feel like arrival for about as long as the last one did."
+    passage:
+      impulse: follow_what_moves
+      impulse_plain: "You feel a pull to check what moves through you before the room, and step that way without permission or proof."
+      drives:
+        - name: hear_own_current
+          plain: "One pull is toward knowing what you think before learning what everyone else thinks."
+        - name: hold_contradiction
+          plain: "One pull is toward room for two true things at once, without splitting along the seam."
+      outward: "From outside, this can look quieter and less impressive than the old way. Direction arrives before certainty does."
+      possible_signs:
+        - "A plain disagreement might happen with someone usually accommodated, without drama or folding."
+        - "Borrowed advice might get set down, and something dim and steady might be there underneath."
+        - "The circling might stop because something at home actually changed."
+
+  IV:
+    name: Will
+    gate: "The Gate of Revelation"
+    core_struggle: "The fire is real and must be lived, but intensity alone can't tell you whether the direction is true."
+    core_question: "What is the wanting pointing toward, once urgency and performance burn off?"
+    perceptual_lens: "Attention goes first to heat and truth: what is finished, what is performed, and what wants to be lived."
+    threat_means: "Under pressure, limits and caution can feel like truth being contained, so more heat — or none at all — can feel like the answer."
+    relief_in_the_loop: "Cutting first can relieve everything at once, and so can a room that flinched. That easing may be the old way paying out, not direction found."
+    relief_on_passage: "Easing of the other kind feels like the fire has a hearth. The wanting gets quieter, not weaker."
+    quiet_state: "Quiet here can be the hearth: fire low and warm, a seed still warm after the burning, rest that still includes the wanting. You still turn toward it; that's what makes it rest."
+    looping:
+      impulse: live_by_the_heat
+      impulse_plain: "You feel a pull to let the heat decide — its presence, its absence, or its hunger standing in for direction."
+      drives:
+        - name: prove_by_intensity
+          plain: "One pull is toward the strength of the feeling proving you're right and fully alive."
+        - name: overcome_resistance
+          plain: "One pull is toward burning hot enough that questions and limits can't resist you."
+      shapes:
+        - name: letting_the_fire_die
+          pull: "One way is letting the fire die down without ever deciding against it — you stop feeding it, one reasonable evening at a time, one not-tonight, until the wanting stops asking. Nobody smothered anything; passivity did the whole job."
+        - name: cut_close
+          pull: "One way is cutting what's nearest or closest, because that's what the heat can reach."
+        - name: erupt
+          pull: "One way is mistaking an outburst for revelation, urgency doing the choosing."
+        - name: demand_reflection
+          pull: "One way is demanding the world reflect the fire back, and reading anything less as resistance."
+        - name: the_hunger
+          pull: "One way is feeding on the next urgency, none held long enough to ask what it's for."
+        - name: ash
+          pull: "One way is everything given and people burned, with tiredness where the wanting was."
+      outward: "From outside, this can look like decisiveness and total commitment, or like nothing left burning at all."
+      possible_signs:
+        - "Each new urgency might replace the last before anyone asks what it was for."
+        - "What's uncomfortable inside might appear instead in the world, with the world asked to confirm it."
+        - "The relief might arrive exactly when the room flinches."
+    passage:
+      impulse: burn_without_consuming
+      impulse_plain: "You feel a pull to hold the wanting in the fire until direction remains, then cut only what is finished."
+      drives:
+        - name: live_the_truth
+          plain: "One pull is toward stopping the pretense that you don't want or believe or burn where you do."
+        - name: illuminate_not_devour
+          plain: "One pull is toward fire bright enough to see by, without consuming people, work, or yourself."
+      outward: "From outside, this can look like steady, unhurried resolve. The wanting doesn't need an audience."
+      possible_signs:
+        - "From ash, the exit might be plain: simply stopping, said in plain words, without a blaze to mark it."
+        - "Caution from someone else might get heard all the way — staying in the chair and asking what else they see."
+        - "The long-unsaid thing might come out short and plain instead of the safer sentence."
+
+  V:
+    name: Echoes
+    gate: "The Gate of the Open Ground"
+    core_struggle: "What comes back from other people carries a real report, slightly altered; the difference can be studied or rigged into proof."
+    core_question: "When the light comes and shows your outline plainly, will you look?"
+    perceptual_lens: "Attention goes first to what returns from people — tone, pushback, the gap between what was sent and what they received."
+    threat_means: "Under pressure, an honest report can feel like an attack on the story about yourself, so the return starts needing revision."
+    relief_in_the_loop: "Finishing the edit can bring real relief: the memory matches again. Signs and coincidences belong here too — they're made by the old way of looking, not reports."
+    relief_on_passage: "Easing of the other kind feels like less to defend. What was shown was enough, and no second sign is required."
+    quiet_state: "Quiet here can be flat ground — a chosen stretch of reading, pondering, or looking at nothing in particular, with nobody returning a report and none required. Solitude isn't an echo."
+    looping:
+      impulse: rig_the_return
+      impulse_plain: "You feel a pull to arrange what comes back before it lands, so it can only confirm."
+      drives:
+        - name: be_proved_right
+          plain: "One pull is toward the echo saying you were right all along and the path was correct."
+        - name: keep_story_whole
+          plain: "One pull is toward the story about yourself returned undisturbed, however much explaining that takes."
+      shapes:
+        - name: preload_the_script
+          pull: "One way is setting the scene so only the expected answer can come back."
+        - name: rigged_echo
+          pull: "One way is asking only the surfaces that return the same face."
+        - name: edit_the_flash
+          pull: "One way is editing the flash of plain seeing before it settles, until the memory matches the story."
+        - name: thunder_arrival
+          pull: "One way is waiting for thunder — only a dramatic sign counts, so ordinary reports get waved past."
+      outward: "From outside, this can look like careful listening, reflection, and wisdom while every surface returns the same face."
+      possible_signs:
+        - "An hour of reflection might end only more certain than it began."
+        - "Honest pushback might become proof they lacked the full picture."
+        - "A clear sign might settle everything briefly, then the next sign gets required to feed it."
+    passage:
+      impulse: receive_the_return
+      impulse_plain: "You feel a pull to let what returns land unrevised, and to notice what it added."
+      drives:
+        - name: see_uncorrected_self
+          plain: "One pull is toward the plain outline, without flattery, revision, or arranging yourself first."
+        - name: learn_from_the_gap
+          plain: "One pull is toward what you didn't mean to send, because the difference is the information."
+      outward: "From outside, this can look like less certainty and less hiddenness. Stepping forward doesn't require asking the sky first."
+      possible_signs:
+        - "Something might land differently than expected and stay unadjusted on the way in."
+        - "Your own words might come back altered, and the unintended part might get sat with."
+        - "The echo might fade without anyone waiting for another."
+
+  VI:
+    name: Compassion
+    gate: "The Gate of Shared Presence"
+    core_struggle: "Real contact asks for neither person to disappear into the other or fill the whole room."
+    core_question: "Can you both stay fully yourselves in the same space, with neither one made smaller?"
+    perceptual_lens: "Attention goes first to who else is real in the scene, and whether there's room for both truths."
+    threat_means: "Under pressure, difference can feel like distance, so the temperature of the contact starts feeling like something to control."
+    relief_in_the_loop: "A manageable room can bring real relief — everyone soothed, nothing jagged left. The old way may be paying out while a truth stays outside the door."
+    relief_on_passage: "Easing of the other kind feels like the difference can stay standing and the contact still holds, mess included."
+    quiet_state: "Quiet here can be two people simply at ease, or one person contentedly alone, with the contact needing no tending."
+    looping:
+      impulse: control_the_temperature
+      impulse_plain: "You feel a pull to control the temperature of the contact, so it can't surprise or separate anyone."
+      drives:
+        - name: keep_contact_manageable
+          plain: "One pull is toward a room that stays manageable, whatever has to leave it to stay that way."
+        - name: erase_unmet_difference
+          plain: "One pull is toward no difference left standing between you, because difference feels like distance."
+      shapes:
+        - name: flood_with_heat
+          pull: "One way is flooding the contact with heat and giving — needed enough, the hope goes, that nobody leaves or looks away."
+        - name: perform_the_script
+          pull: "One way is performing warmth from a script, words shaped to land well rather than to be true."
+        - name: dissolve
+          pull: "One way is dissolving into the other person, your own truth left at the door so they can have the room."
+        - name: manage_at_arms_length
+          pull: "One way is managing everything kindly at arm's length, where closeness can't reach you."
+        - name: merge
+          pull: "One way is merging until only one truth remains, and calling the single truth love."
+      outward: "From outside, this can look like warm, complete availability, or like calm competence. Either can keep a truth outside the door."
+      possible_signs:
+        - "What they need might be known before they finish asking."
+        - "Warm contact might end with a strange distance from yourself."
+        - "A difference might get smoothed before anyone finds out whether it mattered."
+    passage:
+      impulse: meet_without_merging
+      impulse_plain: "You feel a pull to stay yourself in the contact and let them stay themselves, without steering what comes back."
+      drives:
+        - name: stay_yourself_in_contact
+          plain: "One pull is toward remaining fully yourself while someone else is close enough to matter."
+        - name: make_room_for_other_truth
+          plain: "One pull is toward the other person staying exactly themselves, not becoming easier."
+      outward: "From outside, this can look ordinary and sometimes messy. A plain no belongs here as much as warmth does; nothing prescribes the temperature."
+      possible_signs:
+        - "Something true might get said without steering what comes back."
+        - "A plain no might land, and the contact might survive it fine."
+        - "After contact, you might feel more yourself, not less."
+
+  VII:
+    name: Presence
+    gate: "The Gate of the Living Moment"
+    core_struggle: "Being fully here is simple and not easy, because stillness may bring up things not yet made peace with."
+    core_question: "Can you give this exact moment your full weight, without reaching for what was or might be?"
+    perceptual_lens: "Attention goes first to where attention actually is, and whether this moment feels safe to inhabit."
+    threat_means: "Under pressure, the present can feel unsafe or insufficient, so staying slightly ahead of it — or above it — can feel like care."
+    relief_in_the_loop: "A technique working or a pose held can bring real relief: presence, performed correctly. The old way may be paying out while attention stays elsewhere."
+    relief_on_passage: "Easing of the other kind feels like this moment can hold you, boredom and tenderness included, and it's enough."
+    quiet_state: "Quiet here can be genuine rest in the moment — under a tree, inside a book, an unhurried hour that doesn't have to earn itself."
+    looping:
+      impulse: manage_the_moment
+      impulse_plain: "You feel a pull to manage the moment instead of inhabiting it — auditing, narrating, improving, or posing it."
+      drives:
+        - name: stay_ready_for_whats_next
+          plain: "One pull is toward nothing arriving unannounced to find you less than ready."
+        - name: make_moment_useful
+          plain: "One pull is toward this moment serving the next one, so no time sits unaccounted for."
+      shapes:
+        - name: the_audit
+          pull: "One way is auditing the experience while it happens, grading presence from just outside it."
+        - name: the_technique
+          pull: "One way is doing presence correctly, breath counted, moment missed."
+        - name: narrate_it_live
+          pull: "One way is narrating the moment as it happens, so it's always already a story."
+        - name: optimize_the_hour
+          pull: "One way is optimizing the hour until no minute in it was ever just lived."
+        - name: the_pose
+          pull: "One way is looking still and correct from outside while scanning underneath."
+      outward: "From outside, this can look like correct stillness and full engagement while attention is already somewhere else."
+      possible_signs:
+        - "You might catch yourself watching yourself have the experience."
+        - "Being here might get scheduled for later, when things are calmer."
+        - "A silence might get filled before anyone learns what was in it."
+    passage:
+      impulse: land_here
+      impulse_plain: "You feel a pull to stop dividing attention and let what's actually here reach you, unprepared."
+      drives:
+        - name: inhabit_now_fully
+          plain: "One pull is toward attention and life being in the same place at once."
+        - name: let_moment_be_unuseful
+          plain: "One pull is toward a moment that doesn't have to earn itself by helping the next — unuseful, and grounded for it."
+      outward: "From outside, this can look like nothing arranged. Boredom may show, or tenderness; neither gets managed away."
+      possible_signs:
+        - "A silence might arrive and stay unfilled."
+        - "Boredom might sit down beside you and turn out to be bearable, even kind."
+        - "The moment itself might get answered, not the one prepared for."
+
+  VIII:
+    name: Integration
+    gate: "The Gate of the Woven Passage"
+    core_struggle: "Real parts of a person get kept in separate compartments, and the maintenance itself is exhausting. Ordinary here isn't mild; a cover can file real experience unopened."
+    core_question: "Can you stop managing your parts long enough to notice you were already one person?"
+    perceptual_lens: "Attention goes first to which version of you a scene expects, and where the parts seem to contradict."
+    threat_means: "Under pressure, a partition leaking can feel like incoherence showing, so one side starts feeling like it must be pressed down."
+    relief_in_the_loop: "Dropping one side can bring immediate relief — the tension stops because half the arch is gone. That's the old way paying out, not anything coming together."
+    relief_on_passage: "Easing of the other kind feels like the tension can hold you the way an arch does, without resolution and without a side sacrificed."
+    quiet_state: "Quiet here can be a person whole and unbusy, the parts present together without being consulted first."
+    looping:
+      impulse: manage_the_parts
+      impulse_plain: "You feel a pull to manage the parts — separating, filing, alternating — instead of being one person in the room."
+      drives:
+        - name: give_room_right_version
+          plain: "One pull is toward every room receiving the appropriate you, with nothing incoherent showing."
+        - name: keep_parts_from_leaking
+          plain: "One pull is toward inner and outer kept where they can't embarrass each other."
+      shapes:
+        - name: separate_rooms
+          pull: "One way is a version per room, registers switched cleanly at every door."
+        - name: drop_one_side
+          pull: "One way is forcing the arch by dropping one side entirely, and calling the collapse clarity."
+        - name: the_pendulum
+          pull: "One way is swinging wholly to this, then wholly to that, each swing disowning the last."
+        - name: file_the_self
+          pull: "One way is filing what doesn't fit unopened, including experience that mattered."
+        - name: the_inventory
+          pull: "One way is taking stock of your parts instead of walking, awareness standing in for wholeness."
+      outward: "From outside, this can look like sophistication and awareness of context while no room receives the whole person."
+      possible_signs:
+        - "A day managed well might end in tiredness with no locatable cause."
+        - "Compartmentalising might get called awareness, and mostly believed."
+        - "The same person might not have appeared in two rooms lately."
+    passage:
+      impulse: let_parts_touch
+      impulse_plain: "You feel a pull to let strength and tenderness, certainty and doubt, stand together without making one win."
+      drives:
+        - name: be_one_person_everywhere
+          plain: "One pull is toward one account of yourself, recognisable in every room without special care."
+        - name: inhabit_tension
+          plain: "One pull is toward contradiction as tension to live in, not a war to settle."
+      outward: "From outside, this can look like the same register inside and outside. Nothing is curated for the observer."
+      possible_signs:
+        - "The same true thing might get said in very different rooms."
+        - "Something that always took effort might simply stop requiring it."
+        - "The parts might be present together without being consulted first."
+
+  IX:
+    name: Threshold Fear
+    gate: "The Gate of the Last Light"
+    core_struggle: "A real edge stands there, and the fear can feel like proof of not being ready yet."
+    core_question: "Will you step while you are still trembling, since the door appears only when you move?"
+    perceptual_lens: "Attention goes first to the edge in a scene: what step it asks, and whether fear says wait."
+    threat_means: "Under pressure, trembling can feel like insufficiency, and a careful person would surely prepare more."
+    relief_in_the_loop: "A rehearsal that felt real can relieve everything for an evening. The feeling of movement may be the old way paying out while nothing moved."
+    relief_on_passage: "Easing of the other kind comes after a real step, proportionate to it. The edge was real, and the ground turned out to be there or honestly not."
+    quiet_state: "Quiet here can be a season with no edge in it — nothing asking for a step, and no step owed."
+    # A possibility, never a timer. Nobody announced the door's expiry in
+    # the parable either, and code mustn't count one down, price delay, or
+    # discount trembling because she's crossed before. Fear stays full
+    # price; only the handling changes, and the handling is hers.
+    waiting_note: "Waiting can cost something too. Some doors expire while a person gets ready, and nobody announces the expiry, so delay isn't automatically the safe option it feels like. That doesn't make waiting a mistake or the step owed. The fear depends on the situation and on what the fear is this time, the what-ifs are often an accurate read of what can't be controlled, and facing it again doesn't make it easier — you learn to calm the nerves, and the fear is always there."
+    looping:
+      impulse: keep_the_step_untested
+      impulse_plain: "You feel a pull to stay near the step without taking it, in ways that can feel exactly like care."
+      drives:
+        - name: protect_untested_potential
+          plain: "One pull is toward protecting what you might be from the test that would make it real or not."
+        - name: make_unknown_known
+          plain: "One pull is toward knowing the far side in advance, so the step stops being a step."
+      shapes:
+        - name: prepare
+          pull: "One way is preparing past the point where preparation serves anything but delay."
+        - name: the_safe_word
+          pull: "One way is smoothing the true word safe, so the safer version comes out and changes nothing."
+        - name: projection
+          pull: "One way is seeing only your own fear as the shape of what's ahead."
+        - name: managed_trembling
+          pull: "One way is managing the trembling itself, as if steadiness had to arrive before movement could."
+        - name: the_rehearsed_step
+          pull: "One way is rehearsing the crossing in every version, intensity standing in for motion."
+      outward: "From outside, this can look like care, respect, and serious preparation while tomorrow keeps being the day."
+      possible_signs:
+        - "The true thing might almost get said, then the safer version arrives."
+        - "Intense resolve might come, fade, and leave everything in place."
+        - "The far side might look suspiciously exactly like the fear."
+    passage:
+      impulse: step_while_afraid
+      impulse_plain: "You feel a pull to take a real step sized to the edge — unpolished, before the fear leaves, and without needing it to be irreversible."
+      drives:
+        - name: move_before_certainty
+          plain: "One pull is toward the movement itself revealing whether there's ground."
+        - name: say_unprepared_truth
+          plain: "One pull is toward the true word out unrehearsed, rather than the safe word that changes nothing."
+      outward: "From outside, this can look plainly afraid. Bravery and readiness aren't being performed."
+      possible_signs:
+        - "Speaking might happen before the deciding is finished."
+        - "The fear might get carried forward as a sign something is real."
+        - "What waits beyond might differ specifically from what was imagined."
+
+  X:
+    name: Return
+    gate: "The Gate of the Open Hands"
+    core_struggle: "The story, effort, grief, and identity that carried a person can stay in their hands after the carrying is complete — at everyday scale too: a finished role, an old grief, a story about yourself."
+    core_question: "Can you set it down and find the beginning again, seen now from the other side?"
+    perceptual_lens: "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+    threat_means: "Under pressure, setting it down can feel like betraying what was true, earned, or loved."
+    relief_in_the_loop: "Busyness can relieve the quiet very reliably. That easing may be the old way paying out, motion standing in for rest."
+    relief_on_passage: "Easing of the other kind feels like what matters stays woven in without needing a grip, and rest doesn't require everything finished."
+    quiet_state: "Quiet here can be genuine stillness: an ordinary hour with the hands open and nothing needing to be carried."
+    looping:
+      impulse: keep_carrying
+      impulse_plain: "You feel a pull to keep carrying what's finished, faithfully, because the carrying itself has become the shape of the days."
+      drives:
+        - name: stay_faithful_to_story
+          plain: "One pull is toward the account kept right, because letting it loosen feels like loss or disloyalty."
+        - name: avoid_what_stillness_leaves
+          plain: "One pull is toward motion continuing, since who remains without the Journey isn't certain."
+      shapes:
+        - name: the_story
+          pull: "One way is recounting the story faithfully, at exactly the right distance, forever."
+        - name: vigilance
+          pull: "One way is staying watchful long after the danger finished, because standing down feels like exposure."
+        - name: grief_as_ritual
+          pull: "One way is grief become the practice of remembering, the ritual standing where the person was."
+        - name: the_identity
+          pull: "One way is holding onto who the carrying made you, because it's the only name on offer."
+        - name: the_motion
+          pull: "One way is being unable to stop moving, effort continuing because effort is what's known."
+      outward: "From outside, this can look like arrival, openness, and completion while everything held is still in hand."
+      possible_signs:
+        - "Release might get performed correctly, with the hands staying closed."
+        - "Nearly ready to set it down might have lasted a long time."
+        - "An unfilled quiet might feel like something to fix quickly."
+    passage:
+      impulse: set_it_down
+      impulse_plain: "You feel a pull to stop arranging yourself and let story, grief, and effort be present without being held."
+      drives:
+        - name: let_carrying_finish
+          plain: "One pull is toward rest that honours the effort by recognising it's finished — rest even with things unfinished around it."
+        - name: begin_again_deeper
+          plain: "One pull is toward the next turning, not finishedness; the same light, received from greater depth."
+      outward: "From outside, this can look like nothing special, even anonymous. Less busy inside the skin, and no arrival to display."
+      possible_signs:
+        - "Small true things might stay, already woven in."
+        - "The person themselves might come to mind, not only the practice of remembering."
+        - "An ordinary anonymous hour might need nothing added to it."

@@ -420,63 +420,35 @@ fn round_half_even(x: f64) -> i64 {
     }
 }
 
-/// Extracts optional leading `[THINK]...[/THINK]` reasoning before the decision JSON.
-///
-/// A `[THINK]` tag anywhere else is a formatting slip, not a reason to reject
-/// the turn: stray tag tokens are stripped from the body and the caller
-/// records a repair when `repair` is on (see [`ParseDecisionOptions::repair`]).
+/// Diagnostics allow one leading block only.
 pub fn split_think_and_body(raw_text: &str) -> (Option<String>, String, Vec<String>) {
-    split_think_and_body_mode(raw_text, false)
+    split_think_and_body_mode(raw_text, false, &mut Vec::new())
 }
 
-/// [`split_think_and_body`] with repair mode: misplaced `[THINK]`/`[/THINK]`
-/// tokens are removed from the body instead of producing an issue.
+/// Separate complete private blocks wherever the model placed them.
 pub fn split_think_and_body_repair(raw_text: &str) -> (Option<String>, String, Vec<String>) {
-    split_think_and_body_mode(raw_text, true)
+    split_think_and_body_mode(raw_text, true, &mut Vec::new())
 }
 
-fn split_think_and_body_mode(raw_text: &str, repair: bool) -> (Option<String>, String, Vec<String>) {
-    let mut issues = Vec::new();
-    let stripped = raw_text.trim();
-    for (open, close) in [("[THINK]", "[/THINK]"), ("<think>", "</think>")] {
-        if stripped.starts_with(open) {
-            match stripped.find(close) {
-                None => {
-                    return (
-                        None,
-                        stripped.to_string(),
-                        vec![format!("Unclosed {open} block")],
-                    )
-                }
-                Some(end_idx) => {
-                    let think = stripped[open.len()..end_idx].trim().to_string();
-                    let mut body = stripped[end_idx + close.len()..].trim().to_string();
-                    if think.contains(open) {
-                        issues.push(format!("Nested {open} tag inside leading {open} block"));
-                    }
-                    if body.contains(open) || body.contains(close) {
-                        if repair {
-                            body = body.replace(close, "").replace(open, "");
-                        } else {
-                            issues.push(format!("Extra {open} tag outside leading block"));
-                        }
-                    }
-                    return (Some(think), body, issues);
-                }
+fn split_think_and_body_mode(
+    raw_text: &str,
+    repair: bool,
+    repairs: &mut Vec<String>,
+) -> (Option<String>, String, Vec<String>) {
+    match simulacra_loop::decision_packet::split_packet(raw_text) {
+        Err(e) => (None, String::new(), vec![e.to_string()]),
+        Ok(packet) if packet.misplaced && !repair => (
+            None,
+            packet.body,
+            vec!["[THINK] tag must appear only at the start of the turn".to_string()],
+        ),
+        Ok(packet) => {
+            if packet.misplaced {
+                repairs.push("stripped misplaced [THINK] blocks".to_string());
             }
+            (packet.think, packet.body, Vec::new())
         }
     }
-    if stripped.contains("[THINK]") || stripped.contains("[/THINK]") {
-        if repair {
-            return (
-                None,
-                stripped.replace("[/THINK]", "").replace("[THINK]", "").trim().to_string(),
-                issues,
-            );
-        }
-        issues.push("[THINK] tag must appear only at the start of the turn".to_string());
-    }
-    (None, stripped.to_string(), issues)
 }
 
 /// Detects forbidden control tokens that must never appear in assistant output.
@@ -848,21 +820,14 @@ fn parse_decision_inner(
     opts: &ParseDecisionOptions,
     repairs: &mut Vec<String>,
 ) -> (Option<Value>, Option<String>, Vec<String>) {
-    let tags_before = raw_text.matches("[THINK]").count() + raw_text.matches("[/THINK]").count();
-    let (mut think, body, mut issues) = if opts.repair {
-        split_think_and_body_repair(raw_text)
-    } else {
-        split_think_and_body(raw_text)
-    };
-    if opts.repair {
-        let tags_after = think.as_deref().map(|t| t.matches("[THINK]").count()).unwrap_or(0)
-            + body.matches("[THINK]").count()
-            + body.matches("[/THINK]").count();
-        if tags_after < tags_before {
-            repairs.push("stripped misplaced [THINK] tags".to_string());
-        }
+    let (mut think, body, mut issues) =
+        split_think_and_body_mode(raw_text, opts.repair, repairs);
+    // The delimiters themselves are control tokens. Check both separated
+    // channels so accepting a balanced block cannot hide any other tokens.
+    issues.extend(check_forbidden_tokens(&body, "output"));
+    if let Some(note) = &think {
+        issues.extend(check_forbidden_tokens(note, "output"));
     }
-    issues.extend(check_forbidden_tokens(raw_text, "output"));
 
     let mut obj = match extract_json_object(&body) {
         Some(v) => v,
@@ -2035,6 +2000,37 @@ mod tests {
         let (think, _body, issues) = split_think_and_body("{\"id\": \"x\"} [THINK] late");
         assert!(think.is_none());
         assert!(issues.iter().any(|i| i.contains("only at the start")));
+    }
+
+    #[test]
+    fn private_blocks_never_become_decision_fields() {
+        let raw = r#"[Think]{"action":"wrong"}[/Think]{"id":"e",<think>note</think>
+            "body_check":{"ate":false,"slept":false,"sensation":"none"},
+            "reply":"Hi[THINK]private[/THINK]!"}[think]late[/think]"#;
+        let (decision, think, issues, repairs) =
+            parse_decision_with_repairs(raw, "e", &ParseDecisionOptions::new());
+        assert!(issues.is_empty(), "{issues:?}");
+        let d = decision.unwrap();
+        assert_eq!(d["presentation"]["says"], "Hi!");
+        assert!(d.get("action").is_none());
+        assert_eq!(think.unwrap(), "{\"action\":\"wrong\"}\nnote\nprivate\nlate");
+        assert!(repairs.iter().any(|r| r.contains("misplaced")));
+        assert!(!d.to_string().contains("private"));
+    }
+
+    #[test]
+    fn ambiguous_private_blocks_reject_even_if_they_contain_valid_json() {
+        for raw in [
+            r#"[Think]{"id":"e"}"#,
+            r#"{"id":"e"}[/Think]"#,
+            r#"[think]{"id":"e"}</think>"#,
+            r#"[think][think]{"id":"e"}[/think][/think]"#,
+            r#"{"id":"e","n":1[think]x[/think]2}"#,
+        ] {
+            let (d, _, issues, _) =
+                parse_decision_with_repairs(raw, "e", &ParseDecisionOptions::new());
+            assert!(d.is_none() && !issues.is_empty(), "{raw}");
+        }
     }
 
     #[test]

@@ -881,16 +881,14 @@ class TestRemainingLabelSpecies(unittest.TestCase):
         lines = packet["packet_tiers"]["must_respect"]["lines_you_must_not_cross"]
         self.assertTrue(any("Sexual content is not permitted here, without exception" in line
                             for line in lines))
-        self.assertTrue(any("Don't concede calmly" in line for line in lines))
+        self.assertFalse(any("Don't concede calmly" in line for line in lines))
         # Her card's own line ships once, in the mandatory voice material.
         self.assertNotIn("Corporate speak", lines)
         self.assertIn("Corporate speak",
                       packet["voice_contract"]["things_you_never_say"])
         self.assertIn("voice_contract",
                       packet["packet_tiers"]["must_respect"]["fields"])
-        limits = packet["packet_tiers"]["must_respect"]["limits_pressure_sets"]
-        self.assertEqual(limits["most_optional_marked_lines"], 2)
-        self.assertIn("isn't available", limits["conceding"])
+        self.assertNotIn("limits_pressure_sets", packet["packet_tiers"]["must_respect"])
         # Residue keeps what she chose and why, and loses the telemetry that
         # was filed beside it.
         residue = packet["decision_residue"]
@@ -1009,13 +1007,13 @@ class TestRemainingLabelSpecies(unittest.TestCase):
                            "optional fields and weak memories first",
                            "Never trim packet_tiers.must_respect itself or any field it names",
                            "pressing needs", "depiction limits",
-                           "limits pressure sets", "static_prefix",
+                           "static_prefix",
                            "larger context or defer the turn"):
                 self.assertIn(phrase, instruction)
             for field in ("event", "body.how_your_thinking_sits", "identity_anchor",
                           "voice_contract", "pressing_needs", "app_render"):
                 self.assertIn(field, tiers["must_respect"]["fields"])
-            self.assertIn("limits_pressure_sets", tiers["must_respect"])
+            self.assertNotIn("limits_pressure_sets", tiers["must_respect"])
             self.assertEqual(list(packet)[:3], ["event", "at", "packet_tiers"])
 
     def test_a_real_wake_turn_carries_no_labels_either(self):

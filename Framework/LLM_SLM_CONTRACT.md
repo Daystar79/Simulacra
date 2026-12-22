@@ -188,7 +188,7 @@ The compact packet stays flat so existing hosts keep reading `body`, `event`, an
 
 | Tier | Drop under pressure? | What it carries |
 |---|---|---|
-| **Must-respect** (`must_respect`) | Never | The unique obligations: a short identity lock, `lines_you_must_not_cross` as whole instructions (never let machinery into speech, the age line in full when the person portrayed isn't an established adult, no calm concession under pressure, brief raw speech only when her body has taken the lead), and `limits_pressure_sets` when resolve will enforce a word cap. `must_respect.fields` then names the flat material that is equally mandatory: the event, `body.how_your_thinking_sits`, character ID, identity and voice material including the card's own lines, any `pressing_needs`, and `app_render`. Nothing named there is copied into the tier. |
+| **Must-respect** (`must_respect`) | Never | The unique obligations: a short identity lock, `lines_you_must_not_cross` as whole instructions (never let machinery into speech, the age line in full when the person portrayed isn't an established adult, no calm concession and brief raw speech when her body has taken the lead). `must_respect.fields` then names the flat material that is equally mandatory: the event, `body.how_your_thinking_sits`, character ID, identity and voice material including the card's own lines, any `pressing_needs`, and `app_render`. Nothing named there is copied into the tier. |
 | **This turn** (`this_turn`) | Only after the optional fields are already gone | References only, apart from down-weighted secondary-goal IDs when pressure has narrowed thinking. `this_turn.fields` names how the pulls sit, the mask, current cues, the leading pull on active turns, psychology, and competing drives. `most_relevant` points by field and, where needed, index to a surfaced `decision_residue`, the first recalled memory, or the previous turn. `how_things_stand_with_them` points to one person in `relational_vectors`. |
 | **Optional** (`optional`) | Yes, first | The flat fields named in `optional.fields`: the full `emotions` set, `body.body_readings`, and guidance prose (`reply_guidance`, `goal_guidance`, `expression_guidance`, `voice_guidance`). `weak_memories` names only the recalled-memory indexes that aren't the most relevant one; when residue wins, every recalled index is weak. |
 
@@ -232,9 +232,9 @@ In `body`, **`activity` is always present**, and every other field is **omitted 
 | Key / Subkey | Scale / Enum | How to Interpret |
 |---|---|---|
 | `body.activity` | `awake` \| `resting` \| `sleeping` | Current physical activity state. Plain English, so it stays as it is. If `sleeping`, deliberate speech/gaze requires waking, and `where_you_are_in_sleep` says whether she is in the dreaming part of sleep or the quieter part. |
-| `body.how_your_thinking_sits` | one sentence | The circuit and the pressure band together, said the way they feel from inside. Thinking has its usual room; or pressure has narrowed it without taking the choice away (less fits at once, a calm concession and a long even-handed speech aren't available, she is still the one choosing); or her body has taken the lead and deliberation isn't available right now. They were two labels for one lived fact, and the second only repeated the first in coarser words. |
+| `body.how_your_thinking_sits` | one sentence | The circuit and the pressure band together, said the way they feel from inside. Thinking has its usual room; or pressure has narrowed it without taking the choice away (less fits at once, stronger pressures weigh more, and she still chooses how to respond); or her body has taken the lead and deliberation isn't available right now. They were two labels for one lived fact, and the second only repeated the first in coarser words. |
 | `body.what_your_body_did_on_its_own` | present only when it happened | A reflex already happening this tick: it froze, so words may come late or not at all; or it braced, and her shoulders took the impact before she decided anything. |
-| `body.stress`, `body.arousal` | `0–100` | General autonomic activation and stress. At `>= 40` pressure narrows thinking and a calm concession stops being available, while she is still choosing. At `stress >= 70`, `arousal >= 75`, or an autonomic surge, her body takes the lead. |
+| `body.stress`, `body.arousal` | `0–100` | General autonomic activation and stress. At `>= 40` pressure narrows thinking while she continues to choose how to respond. At `stress >= 70`, `arousal >= 75`, or an autonomic surge, her body takes the lead. |
 | `body.body_readings` | `0–100` each | The same measurements, named plainly: `pulse_variation`, `circulation_in_hands_and_feet`, `muscle_tension`, `bracing_in_your_posture`, `where_your_voice_sits`, **`how_far_your_voice_has_moved` (`50` = resting; `<42` flat/dropped; `>=58` tight/clipped)**, `effort_your_body_is_spending`. Numbers her body measured aren't labels, so no value changed. |
 | `body.where_you_feel_it` | `{site: {sensation: 0–100}}` | Localized felt sensations, with sites in the words a person uses for her own body (`head`, `back`, `left hand`, `neck`, `skin`, `whole body`). |
 | `body.body_temperature` | `0–100` (**`50` = neutral**) | `<= 30` chilled; `>= 70` flushed/overheated. Omitted at `50`. |
@@ -340,7 +340,7 @@ Note: `psychosomatic_snapshot.autonomic_state.primary_somatic_zones` always cont
 | `body_check` | `object` | Exact keys `ate` (bool), `slept` (bool), `sensation` (`"none"` \| `"felt"`). Required except when Golem derives it from a completed scheduled meal or sleep with no new bodily report. Explicit assertions still need to match the recorded event. |
 | `focus` | `string` \| `null` | One ID from `attention.available`, or `activity:<id>` for the activity started or resumed in this decision. Omit to keep focus. Use `null` to release it. This choice is private. |
 | `reply` | `string` | Use separate marked opening lines for observable action, visible emotion, and a bodily tell. Include only what the listener could perceive. Put any spoken words on their own lines afterward. See [live reply formatting](formatting_rules.md#live-reply-formatting). |
-| `presentation` | `object` | Preferred model output for character presentation: `{"does": "observable action", "feels": "visible emotion or bodily tell", "says": "spoken words"}`. Each field is optional text. The deterministic runtime renders `does` and `feels` as separate marked opening lines and `says` as speech, preserving line breaks. Keep private feelings in other structured decision fields; omit `says` for silence. Do not also return legacy `reply`. |
+| `presentation` | `object` | Preferred model output for character presentation: `{"does": "observable action", "feels": "visible emotion", "tell": "observable bodily detail", "says": "spoken words"}`. Each field is optional text. The deterministic runtime renders any supplied opening fields on separate marked lines and `says` as speech, preserving line breaks. Keep private feelings in other structured decision fields; omit `says` for silence. Do not also return legacy `reply`. |
 | `action` / `outcome` | `string` | Private/bookkeeping action taken and observed result (especially in her own time and on `plan` turns or unobserved background work). |
 | `experience.stimulus.senses` | `object` | Physical observations by modality. Each observation has an integer `intensity` from 0 to 100, an optional `quality`, an optional `sustained` boolean, and optional specific `cues` for recall. A taste observation can include `aroma` with its own intensity, smell quality, and cues for the same food or drink. Incoming events can supply observations under `stimulus.senses`. Sensations and associated memories surface through the existing `current_cues` and `recalled_memories` fields. [Sensory inputs](../scripts/README.md#five-sense-perception) |
 | `experience.stimulus.memory_cues` | `array` | Deliberate private recall. Supply short phrases for a tune, image, event, or other detail the character is trying to remember. The next prepared turn searches once. Golem reserves current bodily cues for physical observations. |
@@ -356,7 +356,7 @@ Note: `psychosomatic_snapshot.autonomic_state.primary_somatic_zones` always cont
 
 Golem adds sensory `provenance` to private diagnostics and carried history. The model supplies an observation and the runtime stamps its source, event ID, and scene timestamp when available. [Provenance schema](Schemas/sensory_provenance.json)
 
-The host should request `presentation` instead of asking a model to format a reply. This keeps the model's choices for action, visible feeling, and speech distinct, while deterministic code applies the common reply layout. The legacy `reply` field remains accepted for existing integrations.
+The host should request `presentation` instead of asking a model to format a reply. This keeps the model's choices for action, visible feeling, bodily detail, and speech distinct, while deterministic code applies the common reply layout. The legacy `reply` field remains accepted for existing integrations.
 
 Use `senses.touch.region` for the site and `senses.touch.contact` for `person`, `object`, or `unspecified`. Golem maps contact only to that site. It can derive a modest calming response for gentle contact from a trusted person under low threat using the existing relationship context. The character can still report separately felt pleasure or social comfort. The legacy `tactile_contact` scalar describes unlocalized contact.
 
@@ -374,9 +374,8 @@ If a decision violates any hard check, `resolve` raises `ValueError` (CLI exits 
 | `stage_placement` | More than three marked lines, multiple marked beats on one line, or a marked beat after speech begins | Put each optional marked beat on its own opening line, followed by dialogue on a separate line. |
 | `unmarked_narration` | A recognizable unquoted third-person action or sensation line appears among spoken lines | Move visible narration to a marked opening line. Keep private actions in the ledger. |
 | `dialogue_banned_marker` | `"Are you okay?"`, `"I understand how you feel"`, `"I feel like"`, `"said gently"`, `"whispered"`, or AI/therapy phrasing (`"as an AI"`, `"that's completely valid"`) | Answer directly in the character's voice or concrete physical action. |
-| `reactive_anti_concession` | Calm concession (`"you're right"`, `"fair enough"`, `"I concede"`) while `reactive` or `stress/arousal >= 40` | Output raw reflex, refusal, pushback, or silence. |
+| `reactive_anti_concession` | Calm concession (`"you're right"`, `"fair enough"`, `"I concede"`) during the acute reactive response | Output raw reflex, refusal, pushback, or silence. |
 | `reactive_speech_overflow` | Long/multi-paragraph speech while `cognitive_regime == "reactive"` or `involuntary_response == "freeze"` | Cut to a sharp, clipped line under `max_words_reactive` (default 120 words). |
-| `constrained_speech_overflow` | In the constrained band, spoken words above the constrained cap (looser than the reactive cap, default ceiling 180) or more than two optional marked lines | Shorten the reply. Concession is still blocked. Secondary goals stay available at lower weight. |
 | Incomplete `experience.stimulus` | Stimulus object omitted while body channels are active, or a channel value is present but unusable (`null`, a string, an out-of-range number) | Non-fatal. `resolve` holds the prior level (no change) and returns `body_feedback_warnings`. A well-typed partial stimulus is an intentional observation and still uses the normal half-life for channels it omits. |
 | `emotion_contradiction` | Asserting joy when sadness/fear/alarm dominates at ≥ 70 (or reverse) | Match what the character actually feels or stay quiet. |
 | `voice_forbidden_opener` / `voice_forbidden_phrase` / `voice_contractions` | Violating the card's `forbidden_openers`, `forbidden_phrases`, or its contractions rule | Rewrite without the banned opener/phrase/contraction. |
@@ -394,14 +393,14 @@ Small Language Models struggle most with (1) large JSON context dilution, (2) ec
 2. Read `dynamic_turn.packet_tiers` before the flat fields. **`must_respect` is obligatory even under context pressure.** If the window is small (≤ 4K–8K tokens), follow `how_to_trim_if_room_runs_short`:
    1. Leave out the `optional` fields and the exact weak-memory indexes first. Don't drop all of `recalled_memories` when `this_turn.most_relevant` points into it.
    2. Trim the fields and field parts named in `this_turn` only when the window still does not fit. Keep them whenever you can: how the pulls sit, mask, cues, leading pull and psychology, competing drives, the one relevant memory or residue, and the current interlocutor.
-   3. Never drop `must_respect` or any field it names, including the event, how her thinking sits, static identity and voice, pressing needs, depiction limits, and pressure limits. Never slice serialized JSON by position; if the mandatory material won't fit, use a larger context or defer the turn.
-3. `body.how_your_thinking_sits` may say pressure has narrowed thinking. Her body hasn't taken the lead: keep choosing, do not concede, and stay inside the word cap in `must_respect.limits_pressure_sets`.
+   3. Never drop `must_respect` or any field it names, including the event, how her thinking sits, static identity and voice, pressing needs and depiction limits. Never slice serialized JSON by position; if the mandatory material won't fit, use a larger context or defer the turn.
+3. `body.how_your_thinking_sits` may say pressure has narrowed thinking. Let the stronger pressures carry more weight as you decide how to respond.
 
 ### 5.2 Number-to-Plain-Speech Cheat Sheet (Give This to Your SLM)
 - **0 / omitted** → nothing unusual; do not mention it.
 - **1–19 (faint)** → quiet background; leave unspoken unless relevant.
 - **20–39 (present)** → subtle tint on posture, tone, or patience.
-- **40–69 (strong)** → noticeable physical load or feeling; shapes pacing and choices. If this is stress or arousal, pressure has narrowed thinking: a calm concession stops being available, speech shortens, and secondary goals weigh less. The character is still choosing.
+- **40–69 (strong)** → noticeable physical load or feeling; shapes pacing and choices. If this is stress or arousal, pressure can narrow thinking and make secondary goals weigh less. The character still chooses what to say and show.
 - **70–100 (acute)** → dominates attention. When `body.how_your_thinking_sits` says her body has taken the lead, keep speech short, blunt, and non-conceding. That happens at `stress >= 70`, `arousal >= 75`, or an autonomic surge.
 - **`body_temperature`** → `50` is neutral; `<= 30` feels cold/shivering; `>= 70` feels hot/flushed.
 - **`body.body_readings.how_far_your_voice_has_moved`** → `50` is normal voice; `< 42` is flat/low; `>= 58` is tight/clipped.
@@ -421,12 +420,11 @@ Rules:
    experience.stimulus. Never place body fields at the top level.
 3. Read dynamic_turn.voice_guidance first. It says how your voice sits right now, how it
    changes for this person, what your body does to it, and any habits to watch.
-4. Put visible action, emotion, and any bodily tell on separate marked opening lines in "reply". Use only the lines the scene calls for. Put spoken words on their own line afterward.
+4. Use optional presentation fields does, feels, tell, and says for action, visible emotion, bodily detail, and dialogue. Include only what the listener would notice. Let cadence come through in the spoken words.
 5. Translate numbers in body/emotions into lived plain speech. NEVER print JSON field names,
    clinical/therapy terms, systems/corporate jargon, bullet lists, or [bracketed tells].
 6. If body.how_your_thinking_sits says your body has taken the lead, keep the reply brief
-   and never calmly concede. If pressure has only narrowed thinking, still never calmly
-   concede, and stay under the word cap in packet_tiers.must_respect.limits_pressure_sets.
+   and never calmly concede. During deliberation, speak and act in the character's own way.
 7. Obey packet_tiers.must_respect even if you leave out optional fields to fit the window.
 8. In your own time, when pressing_needs is present, either address the need or include need_deferral.
 ```

@@ -15,6 +15,7 @@ if _scripts_dir not in sys.path:
     sys.path.insert(0, _scripts_dir)
 
 import golem  # noqa: E402
+import golem_voice  # noqa: E402
 from golem_loop_modules.db import character_database  # noqa: E402
 from golem_psychology import realm_psychology_catalog  # noqa: E402
 
@@ -43,13 +44,13 @@ BODY_FEEDBACK_GUIDANCE = (
     "Resolve rejects a decision without it."
 )
 VOICE_DISCIPLINE_GUIDANCE = (
-    "Return character presentation as separate choices in presentation: does (observable action, optional), "
-    "feels (visible emotion or bodily tell, optional), and says (spoken words, optional). Do not format or "
-    "combine these into reply text; the runtime renders them. Keep private feelings in the "
+    "In presentation, use does for observable action, feels for visible emotion, tell for a bodily detail, "
+    "and says for spoken words. Every field is optional. Include what the listener would notice and leave the rest out. "
+    "Let vocal changes show in how the words come out. The runtime lays out the reply. Keep private feelings in the "
     "structured decision rather than presentation. Turn body readings into lived plain "
     "speech; never echo field names, clinical psychology labels, or systems/corporate jargon in spoken dialogue. "
     "Obey voice_contract and voice_guidance "
-    "(how her voice sits right now, how it changes for this person, forbidden openers/phrases, contractions, and how brief pressure makes her). "
+    "(how her voice sits right now, how it changes for this person, forbidden openers/phrases, and contractions). "
     "A rendered reply gets rejected if machinery terms leak into it, along with banned dialogue markers, markdown/bracketed tells, "
     "card-banned openers/phrases, or technical/clinical dialect bleed."
 )
@@ -212,6 +213,11 @@ def repeated_reply_pattern(events, window=5):
             count += 1
 
     latest_reply, latest_event = replies[-1]
+    voice_label = re.compile(r"^(?:her|his|their|my|your) voice (?:is|sounds|stays|comes out)\b", re.IGNORECASE)
+    repeated_voice_label = len(replies) >= 2 and all(
+        any(voice_label.match(beat) for _, beat in golem_voice.stage_spans(reply))
+        for reply, _ in replies[-2:]
+    )
     user_text = message_text(latest_event)
     user_words = {w for w in re.findall(r"[a-z0-9']+", user_text.casefold()) if len(w) >= 4}
     reply_head_words = re.findall(r"[a-z0-9']+", latest_reply.casefold())[:16]
@@ -225,6 +231,7 @@ def repeated_reply_pattern(events, window=5):
         "consecutive_count": count if count >= 2 else 0,
         **({"opener": openers[-1]} if count >= 2 else {}),
         "echoing_user": echoing,
+        **({"repeated_voice_label": True} if repeated_voice_label else {}),
     }
 
 
@@ -375,16 +382,6 @@ def expression_guidance(snapshot, medium=None):
         cue += " Let the recovery affect pacing only as far as the character and scene warrant."
     if body.get("lingering_arousal"):
         cue += " Carryover can outlast its original cue or listener. Let the current relationship and purpose guide the reply."
-    if body.get("pressure_band") == "constrained" or (
-        body.get("cognitive_regime") != "reactive"
-        and not body.get("autonomic_surge")
-        and ((body.get("stress") or 0) >= 40 or (body.get("arousal") or 0) >= 40)
-        and body.get("pressure_band") != "open"
-    ):
-        cue += (
-            " Pressure has narrowed thinking, though she is still choosing: do not concede, keep the spoken reply short, and use at most "
-            "two optional marked lines. Secondary goals stay visible but weigh less than the strongest pressure."
-        )
     return (cue + " Choose at most one salient bodily tell, or leave it private. Use only cues the listener "
             "could perceive. Decide what the character would say or leave "
             "unsaid. For welcome flirting or affection, let a particular action carry the subtext. "
@@ -470,6 +467,12 @@ def pending_request(connection):
         directory = Path(connection.execute("PRAGMA database_list").fetchone()["file"]).parent
         request["character"] = {"card": str(directory / "character.yaml"),
                                 "log": str(directory / "character_log.yaml"), "slug": None}
+    if (request.get("voice_guidance") or {}).get("active_mode") == "constrained":
+        request["voice_guidance"] = golem_voice.build_voice_guidance(
+            request.get("identity_anchor"), request["tick"]["psychosomatic_snapshot"],
+            relationship_target=resolve_relationship_target(request["event"]),
+            drift=request.get("behavior_guidance", {}).get("voice_drift"),
+        )
     if request["event"]["kind"] == "incoming":
         request["reply_guidance"] = {
             "stance": (
@@ -643,16 +646,12 @@ def host_cognitive_regime(body):
     body = body or {}
     regime = body.get("cognitive_regime") or "deliberative"
     band = body.get("pressure_band")
-    if regime == "reactive" or band == "reactive":
+    if golem_voice.pressure_is_acute(body):
         return "reactive"
-    if band == "constrained":
+    if golem_voice.pressure_is_constrained(body):
         return "constrained_deliberative"
     if band == "open":
         return "deliberative" if regime != "reactive" else regime
-    if regime == "deliberative" and not body.get("autonomic_surge") and (
-        (body.get("stress") or 0) >= 40 or (body.get("arousal") or 0) >= 40
-    ):
-        return "constrained_deliberative"
     return regime
 
 
@@ -682,8 +681,7 @@ def _active_hard_bans(request, context):
     one has to stay unambiguous, not merely present.
     """
     bans = ["Never let machinery, field names, clinical labels, or system jargon "
-            "into what you say or think on the page. Turn every reading into lived, "
-            "plain speech first."]
+            "into what you say or think on the page. Use ordinary language for what you choose to express."]
     # The card's own lines aren't copied here. They already ship once in
     # the identity/voice material, and must_respect.fields names that
     # material as mandatory, so a second copy would only make the packet
@@ -699,13 +697,10 @@ def _active_hard_bans(request, context):
     if "tick" in request:
         body = request["tick"]["psychosomatic_snapshot"].get("autonomic_state") or {}
     regime = host_cognitive_regime(body) if body else None
-    stress = body.get("stress") or 0
-    arousal = body.get("arousal") or 0
-    if regime in ("reactive", "constrained_deliberative") or stress >= 40 or arousal >= 40:
+    if regime == "reactive":
         bans.append("Don't concede calmly or perform even-handed debate. Your body is "
                     "too wound up for either, and pure logic won't talk it down in "
                     "this moment.")
-    if regime == "reactive":
         bans.append("Keep spoken words brief and raw, or say nothing. A composed, "
                     "multi-paragraph speech isn't something your body could produce "
                     "right now.")
@@ -1071,10 +1066,8 @@ _THINKING_PLAIN = {
     "deliberative": ("Thinking has its usual room. You can weigh things, hold more than "
                      "one pull at once, and choose at your own pace."),
     "constrained_deliberative": (
-        "Pressure has narrowed your thinking without taking the choice away. Less fits "
-        "at once than usual, the strongest pressure carries more weight, and a calm "
-        "concession or a long, even-handed speech isn't available while your body is "
-        "this wound up. You are still the one choosing."),
+        "Pressure has narrowed your thinking. The strongest pull carries more weight, "
+        "and you are still the one choosing."),
     "reactive": (
         "Your body has taken the lead. Deliberation, calm debate, and concession aren't "
         "available right now; what comes out comes as reflex, bluntness, or silence, and "
@@ -1774,10 +1767,15 @@ def _plain_pattern(key, pattern):
         if pattern.get("action"):
             plain["what_kept_happening"] = pattern["action"]
     else:
-        plain = {"what_to_watch": (
-            "Your recent replies have started the same way"
-            + (" and echoed the other person's words back at them" if pattern.get("echoing_user") else "")
-            + ". Answer from your own stance, in a shape this moment chooses.")}
+        cues = []
+        if pattern.get("repeated_opener"):
+            cues.append("Your recent replies have started the same way.")
+        if pattern.get("echoing_user"):
+            cues.append("You've echoed the other person's words back at them.")
+        if pattern.get("repeated_voice_label"):
+            cues.append("You've often described your voice outright. Let the words carry their own delivery, "
+                        "and show another observable detail if it matters now.")
+        plain = {"what_to_watch": " ".join(cues)}
         if pattern.get("opener"):
             plain["opening_that_kept_recurring"] = pattern["opener"]
     if pattern.get("consecutive_count"):
@@ -1905,21 +1903,6 @@ def build_packet_tiers(request, context):
             "person": target,
         }
     if regime == "constrained_deliberative":
-        voice = anchor.get("voice") if isinstance(anchor.get("voice"), dict) else {}
-        cap = voice.get("most_words_when_your_body_has_taken_the_lead")
-        if type(cap) is not int or cap < 1:
-            contract_cap = (context.get("voice_contract") or {}).get("most_words_when_your_body_has_taken_the_lead")
-            cap = contract_cap if type(contract_cap) is int and contract_cap >= 1 else 120
-        # A word cap that resolve enforces isn't turn detail a host may
-        # shed. It exists nowhere else in the packet, so it belongs with
-        # the obligations rather than beside the mask.
-        must_respect["limits_pressure_sets"] = {
-            "conceding": ("A calm concession isn't available while your body is this "
-                          "wound up, however reasonable the other side sounds."),
-            "most_spoken_words": max(cap + 20, min(180, int(cap * 1.5))),
-            "most_optional_marked_lines": 2,
-            "how_much_other_goals_weigh_now": 0.35,
-        }
         secondary = _secondary_goals(request.get("current_goals")
                                      or context.get("current_goals"))
         if secondary:
@@ -1954,7 +1937,7 @@ def build_packet_tiers(request, context):
             "this_turn detail only if room is still short. Never trim "
             "packet_tiers.must_respect itself or any field it names, including "
             "the event, identity and voice material, how her thinking sits, "
-            "pressing needs, depiction limits, and limits pressure sets; split "
+            "pressing needs and depiction limits; split "
             "fields may live in static_prefix. If mandatory material still "
             "won't fit, use a larger context or defer the turn."
         ),
@@ -2136,7 +2119,7 @@ def decision_context(request):
     guidance = request.get("behavior_guidance", {})
     for key in ("recent_action_pattern", "recent_reply_pattern"):
         pattern = guidance.get(key, {})
-        if any(pattern.get(flag) for flag in ("repeated", "repeated_opener", "echoing_user")):
+        if any(pattern.get(flag) for flag in ("repeated", "repeated_opener", "echoing_user", "repeated_voice_label")):
             context[key] = _plain_pattern(key, pattern)
     voice_drift = guidance.get("voice_drift")
     if isinstance(voice_drift, dict) and voice_drift:

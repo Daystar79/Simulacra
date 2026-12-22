@@ -11,7 +11,7 @@ from scripts import golem, golem_loop
 from scripts.golem_loop_modules import residue
 from scripts.golem_loop_modules.db import ensure_activity_schema
 from scripts.golem_loop_modules.lifecycle import stabilize_incomplete_stimulus
-from scripts.golem_voice import constrained_word_cap, voice_consistency_violation
+from scripts.golem_voice import voice_consistency_violation
 
 
 def _snapshot_body(stress, arousal, regime="deliberative", band="open"):
@@ -114,7 +114,7 @@ class TestPacketTiers(unittest.TestCase):
                                 "first", tiers["how_to_trim_if_room_runs_short"])
             self.assertIn("Never trim packet_tiers.must_respect", tiers["how_to_trim_if_room_runs_short"])
 
-    def test_pressure_narrows_thinking_in_plain_words_and_limits_speech(self):
+    def test_pressure_narrows_thinking_without_prescribing_expression(self):
         with TemporaryDirectory() as directory:
             db = Path(directory) / "runtime.sqlite3"
             start = datetime(2026, 12, 15, 18, tzinfo=timezone.utc)
@@ -130,7 +130,16 @@ class TestPacketTiers(unittest.TestCase):
                 }
                 golem_loop.enqueue(connection, event, config["history"], start + timedelta(minutes=1))
                 golem_loop.advance(connection, config, start + timedelta(minutes=1))
-                packet = golem_loop.decision_context(golem_loop.pending_request(connection))
+                pending = golem_loop.pending_request(connection)
+                pending["voice_guidance"].update(active_mode="constrained", stance_cue="Use at most two optional marked lines.")
+                connection.execute("UPDATE events SET request=? WHERE id=?", (json.dumps(pending), event["id"]))
+                request = golem_loop.pending_request(connection)
+                packet = golem_loop.decision_context(request)
+                result = golem_loop.resolve(connection, {
+                    "id": event["id"], "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                    "presentation": {"does": "She sets down her cup.", "feels": "She smiles despite herself.",
+                                     "tell": "Her fingers loosen around the handle.", "says": "You're right about the door."},
+                }, request["tick"]["next_history"], start)
             # The stored tick still knows the band; the packet says what
             # the band does to her thinking and her speech.
             self.assertNotIn("pressure_band", packet["body"])
@@ -141,14 +150,13 @@ class TestPacketTiers(unittest.TestCase):
                           packet["packet_tiers"]["must_respect"]["fields"])
             self.assertNotIn("how_your_thinking_sits",
                              packet["packet_tiers"]["must_respect"])
-            self.assertTrue(any("Don't concede calmly" in line for line in
-                                packet["packet_tiers"]["must_respect"]["lines_you_must_not_cross"]))
-            limits = packet["packet_tiers"]["must_respect"]["limits_pressure_sets"]
-            self.assertIn("isn't available", limits["conceding"])
-            self.assertEqual(limits["most_optional_marked_lines"], 2)
-            self.assertEqual(limits["how_much_other_goals_weigh_now"], 0.35)
+            self.assertFalse(any("Don't concede calmly" in line for line in
+                                 packet["packet_tiers"]["must_respect"]["lines_you_must_not_cross"]))
+            self.assertNotIn("limits_pressure_sets", packet["packet_tiers"]["must_respect"])
             self.assertNotIn("active_mode", packet["voice_guidance"])
-            self.assertIn("narrowed", packet["voice_guidance"]["how_your_voice_sits_right_now"])
+            self.assertNotIn("at most two", json.dumps(packet))
+            self.assertEqual(sum(line.startswith("*") for line in result["reply"].splitlines()), 3)
+            self.assertTrue(result["reply"].endswith("You're right about the door."))
 
 
 class TestDecisionResidue(unittest.TestCase):
@@ -352,17 +360,16 @@ class TestBodyFeedbackDefaults(unittest.TestCase):
                         "body_check": {"ate": False, "slept": False, "sensation": "warm"},
                     }, history, start)
 
-    def test_constrained_speech_cap_is_tighter_than_open_deliberation(self):
-        self.assertGreater(constrained_word_cap(120), 120)
-        self.assertLessEqual(constrained_word_cap(120), 180)
+    def test_only_acute_pressure_enforces_the_reactive_speech_cap(self):
         request = {"tick": {"psychosomatic_snapshot": {
             "autonomic_state": _snapshot_body(55, 20, band="constrained"),
             "affective_state": {"emotions": {}, "primary_emotion": "unease", "emotional_intensity": 20},
         }}}
         long_reply = "word " * 200
-        issue = voice_consistency_violation(request, long_reply.strip())
-        self.assertIsNotNone(issue)
-        self.assertEqual(issue["code"], "constrained_speech_overflow")
+        self.assertIsNone(voice_consistency_violation(request, long_reply.strip()))
+        request["tick"]["psychosomatic_snapshot"]["autonomic_state"] = _snapshot_body(
+            78, 20, regime="reactive", band="reactive")
+        self.assertEqual(voice_consistency_violation(request, long_reply.strip())["code"], "reactive_speech_overflow")
 
 
 class TestResiduePrune(unittest.TestCase):

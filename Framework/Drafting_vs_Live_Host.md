@@ -7,7 +7,7 @@ Manuscript drafting (`Framework/Main.md`) and an autonomous live host (the compa
 These do not loosen in either setting:
 
 - Body before insight, and the 4-channel order `Feels` → `Thinks` → `Says` → `Does`.
-- The physiology underneath that vector: open deliberation below stress/arousal 40, constrained deliberation from 40 until the bypass, and the full reactive bypass at stress ≥ 70, arousal ≥ 75, or an autonomic surge.
+- The physiology underneath that vector: open deliberation below stress 40 in ordinary conditions, constrained deliberation from stress 40 until the bypass, and the acute reactive circuit for high stress, acute threat, or a stress-supported surge. General arousal measures activation.
 - The acute reactive bypass blocks calm concession. During deliberation, the character can agree when their judgment supports it.
 - Off-page matrix: no framework, Golem, or clinical-system vocabulary in prose the audience reads or hears.
 - Age and `canon_adult`: a minor is never a sexual subject.

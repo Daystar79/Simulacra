@@ -74,11 +74,11 @@ def realm_psychology_catalog(supplied: dict[str, Any] | None = None) -> dict[str
 
 
 
-def bias_state_for(threat, latent_hit_bonus, unease, stress, interest, reward,
+def bias_state_for(threat, latent_hit_bonus, unease, interest, reward,
                    settling, attraction, active_realm_key, realm_hits) -> str:
     """The one defensive/generative decision, shared by affect and arbitration
     so the impulse and the drives can never disagree about which way the turn went."""
-    if threat >= 30 or latent_hit_bonus >= 12 or unease >= 45 or stress >= 45:
+    if threat >= 30 or latent_hit_bonus >= 12 or unease >= 45:
         return "DEFENSIVE_ACTIVE"
     if (interest >= 35 or reward >= 30 or settling >= 30 or attraction >= 25
             or active_realm_key in realm_hits):
@@ -86,7 +86,7 @@ def bias_state_for(threat, latent_hit_bonus, unease, stress, interest, reward,
     return "DORMANT"
 
 
-def psychology_mode(bias_state: str, cognitive_regime: str) -> str:
+def psychology_mode(bias_state: str) -> str:
     """Looping under defensive pressure, passage when something generative
     is actually moving, and dormant for quiet.
 
@@ -99,8 +99,8 @@ def psychology_mode(bias_state: str, cognitive_regime: str) -> str:
     the mind always runs and the body always feels. Quiet is a chosen
     moment — lying under a tree, pondering, reading — and dormant only
     means low pressure within one. Don't add an idle or solitude state.
-    A reactive turn is looping pressure, though the impulse itself stays the body's — see affect."""
-    if cognitive_regime == "reactive" or bias_state == "DEFENSIVE_ACTIVE":
+    A bodily reflex can occur while the character's defenses are quiet."""
+    if bias_state == "DEFENSIVE_ACTIVE":
         return "looping"
     if bias_state == "GENERATIVE_ACTIVE":
         return "passage"

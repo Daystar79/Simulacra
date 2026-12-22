@@ -33,7 +33,7 @@ def stage_intake(t):
     t.physical_pain_tolerance = t.state.get("physical_pain_tolerance", 50)
     t.emotional_distress_tolerance = t.state.get("emotional_distress_tolerance", 50)
     t.realm_hits = t.stimulus.get("realm_hits", {}) or {}
-    t.context = t.stimulus.get("context", "broadcast")
+    t.context = t.stimulus.get("context")
     t.target = t.stimulus.get("caller_or_target", "caller")
     bond = t.state.get("relational_baselines", {}).get(t.target)
     t.bond = bond if isinstance(bond, dict) else {}

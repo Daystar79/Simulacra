@@ -150,37 +150,6 @@ AI_ASSISTANT_SPOKEN_BANS: tuple[str, ...] = (
 # Narration-only dialogue tags from rules_index.yaml (checked on stage/narration beats).
 NARRATION_ONLY_MARKERS = {"said gently", "whispered", "said quietly"}
 
-# Comforting / therapy-style phrasing that reads as host-assistant voice. Not
-# banned outright: a warm character may say these. They are rejected only when
-# they contradict a dominant hostile emotion (see AFFECT_CONGRUENCE_FLOOR).
-COMFORT_SUPPORT_LEXICON: tuple[str, ...] = (
-    "i'm sorry you", "im sorry you", "sorry to hear", "i'm sorry that happened",
-    "that sounds really hard", "that sounds so hard", "that sounds hard",
-    "that sounds tough", "that sounds difficult", "that sounds rough",
-    "must have been hard", "must have been tough", "must have been difficult",
-    "must have been rough", "that must have been hard",
-    "have you talked to anyone", "have you tried", "have you considered",
-    "it makes sense that", "makes sense that you",
-    "how does that make you feel", "be kind to yourself", "take care of yourself",
-    "you deserve better", "i'm here for you", "here for you", "sending you",
-    "thinking of you", "want to talk about it", "thank you for sharing",
-    "glad you told me", "poor you", "poor thing",
-)
-
-# Warm, soothing stage actions. Contradict a dominant hostile emotion.
-WARM_STAGE_ACTION_RE = re.compile(
-    r"\b(?:smiles? warmly|warm smile|soft(?:ly)? smil(?:e|es)|hugs?|hugging|embraces?|"
-    r"caress(?:es|ing)?|gentle(?:ly)? (?:touch|pat)|pats? (?:your|his|her|their) (?:hand|shoulder|arm|cheek)|"
-    r"reaches? for (?:your|his|her|their) hand|wipes? (?:your|his|her|their) tear|opens? (?:his|her|their) arms|"
-    r"nods? sympathetically|strokes? (?:your|his|her|their) (?:hair|arm|cheek))\b",
-    re.IGNORECASE,
-)
-
-# Dominant emotions that make comfort speech / warm actions out of character.
-HOSTILE_EMOTIONS = frozenset({"anger", "disgust", "contempt", "jealousy", "possessiveness", "resentment"})
-AFFECT_CONGRUENCE_FLOOR = 70
-
-
 def co_resident_ids(card) -> list[tuple[str, str | None]]:
     """Other character instances this host runs, from the card's co_residents list.
 
@@ -463,7 +432,7 @@ def _rules_banned_lists() -> dict[str, list[str]]:
     return {
         "psychological_labels": psych_labels,
         "banned_document_bleed": doc_bleed,
-        "banned_markers": markers,
+        "banned_markers": [marker for marker in markers if marker.casefold() not in {"are you okay?", "i feel like"}],
     }
 
 
@@ -554,7 +523,7 @@ def pressure_is_constrained(body: dict[str, Any] | None) -> bool:
         return True
     if body.get("pressure_band") in ("open", "reactive"):
         return False
-    return (body.get("stress") or 0) >= 40 or (body.get("arousal") or 0) >= 40
+    return (body.get("stress") or 0) >= 40
 
 
 def spoken_word_list(spoken: str) -> list[str]:
@@ -601,15 +570,8 @@ def voice_consistency_violation(
 
     snapshot = (request.get("tick") or {}).get("psychosomatic_snapshot") or {}
     body = snapshot.get("autonomic_state") or {}
-    stress = body.get("stress", 0) or 0
-    arousal = body.get("arousal", 0) or 0
-    reactive = (
-        body.get("cognitive_regime") == "reactive"
-        or body.get("autonomic_surge")
-        or stress >= 40
-        or arousal >= 40
-    )
     acute_reactive = pressure_is_acute(body)
+    reactive = acute_reactive or pressure_is_constrained(body)
 
     # 1. Golem telemetry bleed & rules_index psychological labels / document bleed
     for term in GOLEM_TELEMETRY_BLEED:
@@ -834,41 +796,7 @@ def voice_consistency_violation(
                 "matches": hits["borderline"],
             }
 
-    # 7. Affect congruence: comfort speech or warm actions contradict a dominant
-    # hostile emotion. In character for a warm character, out of character for
-    # an angry or disgusted one, so the check keys off the live affective state.
-    affect = snapshot.get("affective_state") or {}
-    emotions = affect.get("emotions") or {}
-    if not emotions and affect.get("primary_emotion"):
-        emotions = {affect["primary_emotion"]: affect.get("emotional_intensity", 0)}
-    if emotions:
-        dominant, intensity = max(emotions.items(), key=lambda item: item[1])
-        if intensity >= AFFECT_CONGRUENCE_FLOOR and dominant in HOSTILE_EMOTIONS:
-            if spoken:
-                for phrase in COMFORT_SUPPORT_LEXICON:
-                    if phrase in profile["allowed_terms"]:
-                        continue
-                    if _term_pattern(phrase).search(spoken):
-                        return {
-                            "code": "affect_incongruent_support",
-                            "message": (
-                                f"Draft reply offers comfort ('{phrase}') while the character's dominant "
-                                f"emotion is {dominant} ({intensity}). Render what the character actually feels "
-                                "and would say in that state."
-                            ),
-                            "matches": [phrase],
-                        }
-            if stage and WARM_STAGE_ACTION_RE.search(stage):
-                return {
-                    "code": "action_affect_contradiction",
-                    "message": (
-                        f"Stage action '{WARM_STAGE_ACTION_RE.search(stage).group(0)}' contradicts the "
-                        f"character's dominant emotion ({dominant}, {intensity}). Show the body as it is."
-                    ),
-                    "matches": [WARM_STAGE_ACTION_RE.search(stage).group(0)],
-                }
-
-    # 8. Cross-character leak: another running instance's machine ID in the
+    # 7. Cross-character leak: another running instance's machine ID in the
     # rendered text is always context drift when several profiles share one AI.
     for rid, _name in co_resident_ids(card):
         if _term_pattern(rid).search(text):
@@ -1123,21 +1051,18 @@ def build_voice_guidance(
     profile = resolve_voice_profile(card)
     body = snapshot.get("autonomic_state") or {}
     bias = snapshot.get("subconscious_bias") or {}
-    mask = snapshot.get("social_mask") or {}
     telemetry = body.get("somatic_telemetry") or {}
 
     bias_state = bias.get("bias_state") or bias.get("bias_activation_state") or "DORMANT"
-    mask_strain = mask.get("mask_strain", 0) or 0
-    mask_fracture = bool(mask.get("mask_fracture"))
 
     if pressure_is_acute(body):
         active_mode = "reactive"
         stance_cue = (
             "Her body has taken the lead, so polished framing isn't available. Words, if they come, come clipped and raw, or she goes quiet."
         )
-        if profile["verbal_defense"]:
+        if bias_state == "DEFENSIVE_ACTIVE" and profile["verbal_defense"]:
             stance_cue += f" Under strain this character defaults to: {profile['verbal_defense']}."
-    elif bias_state == "DEFENSIVE_ACTIVE" or mask_fracture or mask_strain >= 55:
+    elif bias_state == "DEFENSIVE_ACTIVE":
         active_mode = "defensive"
         stance_cue = profile["verbal_defense"] or "Something in her is guarding itself; the voice can deflect or go shorter."
     elif bias_state == "GENERATIVE_ACTIVE":

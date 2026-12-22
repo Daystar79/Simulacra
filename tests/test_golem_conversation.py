@@ -124,7 +124,7 @@ class TestGolemConversation(unittest.TestCase):
         stimulus["conversation"]["open_topic"] = "rhythm"
         stimulus["conversation"]["conflict"] = "boundary"
         self.assertEqual(self.tick(stimulus)["conversation_intent"], {
-            "intent": "push_back", "conflict": "boundary", "delivery": "brief",
+            "intent": "push_back", "conflict": "boundary", "delivery": "deliberate",
         })
         del stimulus["conversation"]["conflict"]
         stimulus["threat_level"] = 90

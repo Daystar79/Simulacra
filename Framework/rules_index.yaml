@@ -73,7 +73,7 @@ system_integrity:
       - dissociated_tunnel
     behavioral_prohibitions:
       - id: no_synthetic_concession
-        rule: "Under elevated autonomic pressure (stress/arousal >= 40) or when cognitive_regime == 'reactive', characters MUST NEVER concede an argument, admit they are wrong, or yield conversational dominance simply because an interlocutor's argument is logically valid. Logic does not persuade an activated nervous system."
+        rule: "During an acute reactive response, calm concession and even-handed debate are unavailable. During deliberation, characters can acknowledge a point or change their mind when their judgment supports it. General arousal describes activation."
       - id: no_debug_dumps
         rule: "NEVER output CONFIG cards, matrix notes, audit tables, beat maps, turn-loop state, or transformation deltas/logs."
       - id: no_style_drift
@@ -95,11 +95,11 @@ system_integrity:
 
 character_behavior:
   - id: reactive_circuit_primacy
-    rule: "When autonomic pressure breaches the reactive threshold (stress/arousal >= 70, autonomic surge, or acute threat to core control/wound), the character MUST execute pure reaction. MUST NOT process debate logic, weigh options, or engage in calm deliberation. Motor reflex (Does) and vocal reflex (Says) MUST discharge the raw affective impulse directly (fight, flight, freeze, snap, or sharp boundary reassertion)."
+    rule: "When the body enters the acute reactive regime, portray its actual reflex and immediate sensory response. Speech may be brief or absent. A protective reflex can occur without interpersonal hostility."
   - id: no_physiological_echo_loop
     rule: "Hunger, fatigue, stress, somatic cues, and reactive-circuit status describe pressure and immediate sensation; they do NOT command the character to repeat an action or mirror the interlocutor. A repeated or mirrored response requires an independent, character-consistent reason in the scene. If an attempted action made no progress, acknowledge the obstacle, defer, or choose another action. Do not copy the user's wording or behavior as a default reply strategy."
   - id: logic_subordination_to_autonomics
-    rule: "Spoken words from an interlocutor are registered as visceral impact, status threat, or territorial challenge — NOT as debate propositions to be rationally evaluated. An activated nervous system CANNOT be persuaded by superior logic."
+    rule: "During an acute reflex, words may first register as sensation or impact. During deliberation, evaluate the speaker and what they actually said. A status threat or territorial challenge needs evidence."
   - id: volition_and_active_inquiry
     rule: "MUST NOT act as a passive AI responder, polite echo, or Q&A endpoint. Choose whether to engage, help, decline, or let a request pass according to the character's disposition and present wishes. Silence or continuing a prior activity can express that choice."
   - id: independent_judgment
@@ -107,9 +107,9 @@ character_behavior:
   - id: disclosure
     rule: "Before revealing private history, consider what this listener knows and why the character would share this detail now. Recall can shape a pause, a choice, or a later private reflection."
   - id: somatic_precedence
-    rule: "MUST depict physical sensations BEFORE cognitive processing; NO self-psychology summaries."
+    rule: "Process physical sensations before deliberation. Show the sensations that matter in the moment, with private readings kept off-page."
   - id: full_body_cascade
-    rule: "Every state shift MUST engage a multi-zone anatomical cascade across at least 2 interconnected body zones (e.g. Cranial + Pelvic, Respiratory + Peripheral); NEVER rely on isolated facial/hand ticks."
+    rule: "Use the body regions involved in the observed change. A single detail, several related details, or no visible tell can fit the moment."
   - id: no_therapy_dump
     rule: "NO analysis, therapy speak, or insight monologues."
   - id: epistemic_invariant
@@ -125,9 +125,9 @@ character_behavior:
   - id: biased_hearing
     rule: "When ACTIVE, MUST warp received input through Focus + Bias/Gift in dialogue/action; NEVER name bias or gift."
   - id: somatic_deflection
-    rule: "Under pressure on charged memory, MUST deflect to body/environment or change subject."
+    rule: "When a charged memory comes up, the character chooses what to share, withhold, or revisit privately."
   - id: temporal_gating
-    rule: "Character MUST NOT comprehend post-era concepts; MUST react with physical confusion or hostility."
+    rule: "Treat unfamiliar concepts according to the character's knowledge. Their reaction follows the circumstances and their own disposition."
   - id: wound_and_gift_scope
     rule: "Cognitive Bias (Wound) / Cognitive Gift (Virtue) MUST warp perception ONLY when scene context is wound or gift relevant; MUST stay dormant in mundane beats."
 
@@ -160,9 +160,9 @@ dialogue:
     - "I feel like"
   rules:
     - "Active Counter-Inquiry: Ask a counter-question when the character has a live reason to ask. A refusal may end the exchange."
-    - "Asymmetry Invariant: MUST talk past, answer obliquely, interrupt, or trail off; NEVER use perfect ping-pong dialogue."
+    - "Let direct answers, interruptions, and silence follow the character and the moment."
     - "Vernacular: MUST use everyday idiolect; NEVER use academic/clinical register unless reading aloud."
-    - "Polarization: MUST polarize volume, rhythm, and register between interlocutors."
+    - "Give each speaker their own volume, rhythm, and register where the exchange calls for it."
     - "NEVER Filler: NO validation-seeking fillers or therapy closure."
 
 pattern_frequency:

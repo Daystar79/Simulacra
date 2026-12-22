@@ -109,7 +109,7 @@ def finalize_tick(t):
     t.recent_inquiries = t.history.get("recent_inquiries", [])
     t.guarded = t.cognitive_regime == "reactive" or t.stress >= 40
     t.intent = conversation_intent(
-        t.stimulus.get("conversation", {}), t.interest, t.guarded, t.guarded or t.arousal >= 40,
+        t.stimulus.get("conversation", {}), t.interest, t.guarded, t.cognitive_regime == "reactive",
         t.target, t.recent_inquiries,
     )
     if t.intent and t.intent["intent"] == "ask":

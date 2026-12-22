@@ -640,7 +640,7 @@ class TestGolemLoop(unittest.TestCase):
                             golem_loop.resolve(connection, {**decision, **misplaced_effect},
                                                request["tick"]["next_history"], start)
                 self.assertEqual(golem_loop.pending_request(connection)["event"]["id"], result["id"])
-                decision["experience"] = {"stimulus": {"food_intake": 30}}
+                decision["experience"] = {"food_intake": 30}
                 golem_loop.resolve(connection, decision, request["tick"]["next_history"], start)
                 retry = golem_loop.resolve(connection, decision, request["tick"]["next_history"], start)
                 self.assertFalse(retry["resolved"])
@@ -1162,26 +1162,24 @@ class TestGolemLoop(unittest.TestCase):
                 }, event=threat)
             with golem_loop.transaction(db) as connection:
                 self.assertIsNotNone(golem_loop.pending_request(connection))
-            outcome = golem_loop.wake_character(db, lambda req: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "menace", "reply": "No. Leave me alone."})
-            self.assertEqual(outcome["events"][0]["reply"], "No. Leave me alone.")
+            outcome = golem_loop.wake_character(db, lambda req: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "menace", "reply": "I never said you're right. Leave me alone."})
+            self.assertEqual(outcome["events"][0]["reply"], "I never said you're right. Leave me alone.")
 
-    def test_consistency_guard_rejects_emotion_contradiction_and_system_jargon(self):
+    def test_consistency_guard_allows_privacy_and_rejects_system_jargon(self):
         with TemporaryDirectory() as directory:
             db = Path(directory) / "character.sqlite3"
             card_path = Path(directory) / "card.yaml"
             card_path.write_text("name: Rowan\nage: 30\n")
             golem_loop.initialize_character(db, card_path)
             loss = {"id": "bereavement", "kind": "incoming", "stimulus": {"appraisal": {"loss": 90}}}
-            with self.assertRaisesRegex(ValueError, "emotion_contradiction"):
-                golem_loop.wake_character(db, lambda req: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "bereavement", "reply": "I'm overjoyed!"},
-                                         event=loss)
             with self.assertRaisesRegex(ValueError, "off_page_matrix"):
                 golem_loop.wake_character(db, lambda req: {
                     "body_check": {"ate": False, "slept": False, "sensation": "none"},
                     "id": "bereavement", "reply": "My polyvagal mode is sympathetic_mobilized.",
-                })
-            outcome = golem_loop.wake_character(db, lambda req: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "bereavement", "reply": "I can't talk about it."})
-            self.assertEqual(outcome["events"][0]["reply"], "I can't talk about it.")
+                }, event=loss)
+            reply = "I'm overjoyed for you. Tell me how it happened."
+            outcome = golem_loop.wake_character(db, lambda req: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "bereavement", "reply": reply})
+            self.assertEqual(outcome["events"][0]["reply"], reply)
 
     def test_consistency_guard_accepts_in_character_reply(self):
         with TemporaryDirectory() as directory:
@@ -1421,20 +1419,20 @@ class TestGolemLoop(unittest.TestCase):
             event = {"stimulus": {"memory_cues": ["RAIN"]}}
             self.assertEqual(golem_loop.recall_stored_memories(connection, event)[0]["id"], "m")
 
-    def test_reply_checks_committed_feeling_and_rolls_back_rejected_decision(self):
+    def test_invalid_rendering_rolls_back_feeling_but_valid_speech_keeps_it_private(self):
         with TemporaryDirectory() as directory:
             card, db = (Path(directory) / name for name in ("card.yaml", "db.sqlite3"))
             card.write_text("name: Rowan\n")
             golem_loop.initialize_character(db, card)
             event = {"id": "news", "kind": "incoming"}
-            decision = {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "news", "reply": "I'm overjoyed.",
+            decision = {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "news", "reply": "My polyvagal mode changed.",
                         "experience": {"stimulus": {"emotions": {"sadness": 90}}}}
-            with self.assertRaisesRegex(ValueError, "emotion_contradiction"):
+            with self.assertRaisesRegex(ValueError, "off_page_matrix"):
                 golem_loop.wake_character(db, lambda _: decision, event=event)
             with golem_loop.transaction(db) as connection:
                 self.assertEqual(golem_loop.pending_request(connection)["event"]["id"], "news")
                 self.assertNotIn("sadness", golem_loop.runtime_config(connection)["history"]["felt_emotions"])
-            decision["reply"] = "I'm heartbroken."
+            decision["reply"] = "I'm overjoyed for you."
             result = golem_loop.wake_character(db, lambda _: decision, event=event)["events"][0]
             self.assertEqual(result["body_response"]["after"]["emotions"]["sadness"], 90)
 

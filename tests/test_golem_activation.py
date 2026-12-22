@@ -448,7 +448,7 @@ class TestGolemActivation(unittest.TestCase):
                 self.assertEqual(tick["next_history"]["sexual_arousal"], expected)
                 self.assertEqual(tick["psychosomatic_snapshot"]["autonomic_state"]["sexual_arousal"], expected)
 
-    def test_high_arousal_triggers_reactive_regime(self):
+    def test_high_arousal_from_exertion_and_interest_stays_open(self):
         realms = yaml.safe_load(golem.REALM_DATA_PATH.read_text())
         state, _ = golem.overlay_log({"age": 30, "canon_adult": True}, None)
         tick = golem.run_golem(
@@ -458,8 +458,23 @@ class TestGolemActivation(unittest.TestCase):
             {})
         auto = tick["psychosomatic_snapshot"]["autonomic_state"]
         self.assertGreaterEqual(auto["arousal"], 75)
-        self.assertLess(auto["stress"], 70)
-        self.assertEqual(auto["cognitive_regime"], "reactive")
+        self.assertLess(auto["stress"], 40)
+        self.assertEqual(auto["cognitive_regime"], "deliberative")
+        self.assertEqual(auto["pressure_band"], "open")
+        self.assertEqual(auto["involuntary_response"], "none")
+        self.assertEqual(tick["psychosomatic_snapshot"]["subconscious_bias"]["bias_state"], "GENERATIVE_ACTIVE")
+
+    def test_reactive_threat_does_not_supply_a_bond_or_start_broadcast_mode(self):
+        state, _ = golem.overlay_log({"broadcast_persona": "Presenter"}, None)
+        world = golem.run_golem(state, {"threat_level": 90})["psychosomatic_snapshot"]
+        self.assertEqual(world["autonomic_state"]["cognitive_regime"], "reactive")
+        self.assertEqual(world["relational_vectors"]["caller"]["resentment_friction"], 0)
+        self.assertEqual(world["social_mask"]["facade_type"], "none")
+        self.assertNotIn("broadcast_entertainment_control", {
+            drive["drive_name"] for drive in world["priority_arbitration"]["competing_drives"]})
+        broadcast = golem.run_golem(state, {"context": "broadcast"})["psychosomatic_snapshot"]
+        self.assertIn("broadcast_entertainment_control", {
+            drive["drive_name"] for drive in broadcast["priority_arbitration"]["competing_drives"]})
 
     def test_relational_baselines_and_empty_log_overlay(self):
         realms = yaml.safe_load(golem.REALM_DATA_PATH.read_text())

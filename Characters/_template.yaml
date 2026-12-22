@@ -49,7 +49,7 @@ latent_anchors: ["Realm [a] — [Name]", "Realm [b] — [Name]", "Realm [c] — 
 cognitive_bias: "[Bias Name] — [one-line rewrite rule]"
 cognitive_gift: "[Gift Name] — [one-line resonance rule]"
 defense_posture_default: none
-social_facade_default: cool_politeness
+social_facade_default: none
 default_somatic_alignment: "[throat, breath, jaw, posture, hands…]"
 
 # Build defaults only. Runtime evolution → Characters/[slug]_log.yaml (not this file).

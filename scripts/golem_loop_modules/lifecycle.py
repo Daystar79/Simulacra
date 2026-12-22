@@ -77,13 +77,6 @@ CONCESSION_PATTERNS = (
     r"\bi'?ll change my mind\b",
 )
 
-# First-person assertions checked against the dominant felt emotion.
-EMOTION_ASSERTIONS = {
-    "joy": (r"\bi(?:'m| am) (?:overjoyed|ecstatic|delighted|thrilled|over the moon)\b",
-            r"\bwhat a (?:joy|great day|wonderful surprise)\b"),
-    "sadness": (r"\bi(?:'m| am) (?:devastated|heartbroken|crushed|gutted)\b",),
-}
-OPPOSING_EMOTIONS = {("joy", "sadness"), ("joy", "alarm"), ("joy", "fear")}
 SLEEP_ONSET = re.compile(
     r"(?:I |she |he |they )?(?:falls? asleep|drifts? off(?: to sleep)?|go(?:es)? to sleep)[.!]?",
     re.IGNORECASE,
@@ -359,8 +352,7 @@ def character_consistency_violation(request, text, card=None):
     """Return a rule id when rendered text contradicts what the character would think, feel, or say.
 
     Checks the pending tick's live psychosomatic snapshot and card voice contract:
-    no calm concession or essay overflow while reactive/frozen, no asserted emotion
-    opposing the dominant feeling, no framework or Golem telemetry terminology on the
+    no calm concession or essay overflow while reactive/frozen, no framework or Golem telemetry terminology on the
     page, no banned dialogue markers or formatting leaks, and no technical/clinical
     dialect bleed against the card's register. Returns None when consistent.
     """
@@ -368,25 +360,15 @@ def character_consistency_violation(request, text, card=None):
         raise ValueError("Rendered text must be a string")
     snapshot = request["tick"]["psychosomatic_snapshot"]
     body = snapshot.get("autonomic_state", {})
-    affect = snapshot.get("affective_state", {})
     lowered = text.casefold()
     for term in SYSTEM_TERMS:
         if term in lowered:
             return "off_page_matrix"
     if golem_voice.pressure_is_acute(body):
+        spoken = golem_voice.split_reply_segments(text)["spoken"].casefold()
         for pattern in CONCESSION_PATTERNS:
-            if re.search(pattern, lowered):
+            if re.search(r'(?:^|[.!?]\s+|\n)\s*["“]?' + pattern, spoken):
                 return "reactive_anti_concession"
-    emotions = affect.get("emotions")
-    if not emotions:
-        emotions = {affect["primary_emotion"]: affect.get("emotional_intensity", 0)}
-    dominant, intensity = max(emotions.items(), key=lambda item: item[1])
-    if intensity >= 70 and dominant in EMOTION_ASSERTIONS:
-        for other, patterns in EMOTION_ASSERTIONS.items():
-            if (dominant, other) in OPPOSING_EMOTIONS or (other, dominant) in OPPOSING_EMOTIONS:
-                for pattern in patterns:
-                    if re.search(pattern, lowered):
-                        return "emotion_contradiction"
     effective_card = card if isinstance(card, dict) else request.get("identity_anchor")
     voice_issue = golem_voice.voice_consistency_violation(request, text, card=effective_card)
     if voice_issue:
@@ -402,9 +384,6 @@ def require_consistent_reply(tick, reply, *, request=None, card=None):
     if violation == "reactive_anti_concession":
         raise ValueError("Draft reply concedes under acute pressure (reactive_anti_concession). "
                          "Render the character's raw reflex, refusal, or silence instead.")
-    if violation == "emotion_contradiction":
-        raise ValueError("Draft reply asserts a feeling that contradicts the character's dominant "
-                         "emotion (emotion_contradiction). Render what the body actually feels.")
     effective_card = card if isinstance(card, dict) else ctx.get("identity_anchor")
     voice_issue = golem_voice.voice_consistency_violation(ctx, reply, card=effective_card)
     if voice_issue and voice_issue["code"] == violation:
@@ -695,13 +674,17 @@ def resolve(connection, decision, history, now):
         rendered = render_presentation(decision["presentation"])
         if "reply" in decision:
             raise PacketError("Return presentation or legacy reply, not both")
-        decision = {**decision, "reply": rendered}
+        if rendered:
+            decision = {**decision, "reply": rendered}
     if any(not isinstance(decision.get(key, ""), str) for key in ("action", "outcome")):
         raise PacketError("Decision action and outcome must be text")
     if decision.get("focus") is not None and not isinstance(decision["focus"], str):
         raise PacketError("Supply one focus ID or null")
-    if "reply" in decision and not isinstance(decision["reply"], str):
-        raise PacketError("Character reply must be text")
+    if "reply" in decision:
+        if not isinstance(decision["reply"], str):
+            raise PacketError("Character reply must be text")
+        if not decision["reply"].strip():
+            decision = {key: value for key, value in decision.items() if key != "reply"}
     plans = decision.get("plans", [])
     if not isinstance(plans, list) or any(not isinstance(plan, dict) for plan in plans):
         raise PacketError("Decision plans must be an array of event objects")
@@ -764,6 +747,8 @@ def resolve(connection, decision, history, now):
     row = connection.execute("SELECT status, decision, request FROM events WHERE id = ?", (event_id,)).fetchone()
     if row and row["status"] == "resolved":
         accepted = json.loads(row["decision"])
+        if isinstance(accepted.get("reply"), str) and not accepted["reply"].strip():
+            accepted.pop("reply")
         if owner:
             accepted.setdefault("character_id", owner)  # Pre-profile delivery retry.
         if accepted == decision:
@@ -917,12 +902,13 @@ def resolve(connection, decision, history, now):
                 addressed.update(("sleep_debt", "fatigue"))
             elif state == "resting":
                 addressed.add("fatigue")
-            if "food_intake" in (activity_transition.get("effects") or {}):
+        intake = experience_fields.get("food_intake", observed_fields.get("food_intake"))
+        if any(item["need"] == "hunger" for item in pressing):
+            ongoing = (active_activity(connection) if activity_transition else request.get("activity")) or {}
+            planned_intake = (ongoing.get("data", {}).get("effects") or {}).get("food_intake", 0)
+            completed_intake = ((activity_transition or {}).get("effects") or {}).get("food_intake", 0)
+            if any(type(value) is int and value > 0 for value in (intake, planned_intake, completed_intake)):
                 addressed.add("hunger")
-        if isinstance(decision.get("experience"), dict) and "food_intake" in (
-            decision["experience"].get("stimulus", {}) if isinstance(decision["experience"].get("stimulus"), dict) else {}
-        ):
-            addressed.add("hunger")
         deferred = {item["need"].strip() for item in deferrals}
         unmet = [item["need"] for item in pressing
                  if item["need"] not in addressed and item["need"] not in deferred]

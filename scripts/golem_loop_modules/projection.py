@@ -485,7 +485,8 @@ def pending_request(connection):
                 "What has this listener actually heard or witnessed? Treat host_notes and recalled "
                 "memories as private. Check remembered details against the card and established events. "
                 "Choose what this character has reason to reveal to this listener now. A memory may "
-                "affect the reply while every identifying detail stays private."
+                "affect the reply while every identifying detail stays private. Private feelings can coexist "
+                "with a different outward response chosen for this person and moment."
             ),
         }
         request["reply_guidance"]["relationship"] = (
@@ -1003,7 +1004,7 @@ def _plain_defense(value):
 
 
 def _plain_facade(value):
-    if not isinstance(value, str) or not value.strip():
+    if not isinstance(value, str) or not value.strip() or value == "none":
         return None
     return _FACADE_PLAIN.get(value) or (
         f"People usually meet {_words(value)} from you, whatever is happening underneath.")
@@ -1719,7 +1720,7 @@ def _plain_conversation_intent(intent):
                 "goal": "this runs against something you're working toward",
                 "claim": "a claim here doesn't match what you believe"}.get(
                     intent.get("conflict"), "something here doesn't sit right")
-        return (f"You have reason to push back, because {what}. "
+        return (f"This matters because {what}. You can decide how to respond. "
                 + ("Keep it brief; pressure doesn't leave room for a speech."
                    if brief else "Say it as fully as the moment warrants."))
     if intent.get("intent") == "ask":

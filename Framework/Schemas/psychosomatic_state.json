@@ -43,7 +43,7 @@
             "estradiol": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Estrogen index, represented by the character's estradiol baseline." },
             "testosterone": { "type": "integer", "minimum": 0, "maximum": 100 },
             "cortisol": { "type": "integer", "minimum": 0, "maximum": 100 },
-            "adrenaline": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Phasic surge hormone; high levels push the reactive bypass and autonomic surge." },
+            "adrenaline": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Phasic activation hormone. Elevated levels can amplify existing stress and help trigger an autonomic surge." },
             "dopamine": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Reward/motivation signal; lifts pursuit willingness above its resting level." },
             "serotonin": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Tonic impulse-control signal; high levels raise the reactive-bypass and mask-fracture thresholds, low levels lower the impulse-override bar." },
             "oxytocin": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Affiliative signal from social comfort; above its resting level it calms stress and favors ventral grounding." },
@@ -84,12 +84,12 @@
             "deliberative",
             "reactive"
           ],
-          "description": "Operational cognitive circuit. 'deliberative' is the cortical loop (arbitration, masking, reasoned speech), including the constrained pressure band. 'reactive' is the limbic short-circuit, where acute pressure or adrenaline bypasses arbitration. The compact host packet relabels the constrained band as cognitive_regime 'constrained_deliberative'; this snapshot field stays 'deliberative' and records the band in pressure_band."
+          "description": "Operational cognitive circuit. 'deliberative' is the cortical loop (arbitration, masking, reasoned speech), including the constrained pressure band. 'reactive' is the limbic short-circuit, where acute stress or threat bypasses arbitration. The compact host packet relabels the constrained band as cognitive_regime 'constrained_deliberative'; this snapshot field stays 'deliberative' and records the band in pressure_band."
         },
         "pressure_band": {
           "type": "string",
           "enum": ["open", "constrained", "reactive"],
-          "description": "Graded pressure. 'open' is ordinary deliberation. 'constrained' is the intermediate band (stress or arousal at least 40, while the reactive bypass at stress >= 70, arousal >= 75, or an autonomic surge has not fired): concession stays blocked, the mask strains faster, secondary drives stay visible at reduced weight, and speech is shorter. 'reactive' is the full bypass."
+          "description": "Graded pressure. 'open' is ordinary deliberation. 'constrained' begins at stress 40 before the acute bypass: the mask strains faster and secondary drives weigh less. 'reactive' is the acute bypass due to stress, threat, or a stress-supported surge. General arousal is tracked separately."
         },
         "arousal": { "type": "integer", "minimum": 0, "maximum": 100, "description": "General autonomic activation." },
         "sexual_drive": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Background sexual drive for an eligible adult character." },

@@ -1183,6 +1183,16 @@ _DELIVERY_PLAIN = {
     "accept": "You accepted.",
 }
 
+_WORLD_OUTCOMES = {
+    "tool_pending": "The action is waiting for the host.",
+    "tool_in_flight": "An attempt is underway. Its result is unconfirmed.",
+    "completed": "The host confirmed the action completed.",
+    "unavailable": "The tool was unavailable. The action did not happen.",
+    "blocked": "The action was blocked.",
+    "failed": "The attempt failed.",
+    "unknown": "The attempt's outcome is unknown.",
+}
+
 
 def _plain_recent(recent):
     """Past turns keep her words and lose their bookkeeping.
@@ -1222,7 +1232,11 @@ def _plain_recent(recent):
                 plain["why_you_chose_it"] = behavior["reason"]
         resolution = entry.get("behavior_resolution") or {}
         outcome = resolution.get("delivery_status") or resolution.get("status")
-        if outcome:
+        if resolution.get("action_id"):
+            plain["how_it_came_out"] = _WORLD_OUTCOMES.get(outcome, _words(outcome))
+            if resolution.get("result"):
+                plain["observed_world_result"] = resolution["result"]
+        elif outcome:
             plain["how_it_came_out"] = _DELIVERY_PLAIN.get(outcome, _words(outcome))
         for key in ("delivery_id", "acquired_branch"):
             if resolution.get(key):
@@ -1288,6 +1302,16 @@ def _plain_behavior(context):
     if not isinstance(context, dict):
         return context
     plain = dict(context)
+    drives = plain.get("drives")
+    if drives:
+        boredom = drives["boredom"]
+        plain["drives"] = {
+            "boredom": {("how_strong" if key == "band" else key): value for key, value in boredom.items()},
+            "curiosity": [
+                {("how_strong" if key == "band" else key): value for key, value in target.items() if key != "source"}
+                for target in drives["curiosity"]
+            ],
+        }
     if isinstance(plain.get("possibilities"), list):
         plain["possibilities"] = [
             {key: item[key] for key in ("id", "available") if key in item}
@@ -1314,6 +1338,17 @@ def _plain_behavior(context):
         plain["what_you_decided_about_this_before"] = (
             _DELIVERY_PLAIN.get(previous["choice"], _words(previous["choice"]))
             + " That decision stands until circumstances change or you actually revise it.")
+    return plain
+
+
+def _plain_world(world):
+    plain = dict(world)
+    if "results" in plain:
+        plain["results"] = [
+            {"how_it_came_out": _WORLD_OUTCOMES[entry["status"]],
+             **({"observed_world_result": entry["result"]} if entry.get("result") else {})}
+            for entry in plain["results"]
+        ]
     return plain
 
 
@@ -1794,7 +1829,7 @@ def build_packet_tiers(request, context):
         "character", "pressing_needs", "app_render",
     ) if context.get(field)]
     if (request.get("event") or {}).get("trigger") == "behavior_timer":
-        must_fields.extend(field for field in ("behavior_context", "goal_guidance") if context.get(field))
+        must_fields.extend(field for field in ("behavior_context", "goal_guidance", "world") if context.get(field))
     if body.get("how_your_thinking_sits"):
         # Keep the sentence with the body it describes, and make its
         # priority explicit here instead of shipping it twice.
@@ -2037,7 +2072,7 @@ def decision_context(request):
             and impulse != (snapshot.get("psychology") or {}).get("impulse")
             and (snapshot.get("autonomic_state") or {}).get("cognitive_regime") != "reactive"):
         context["urge_plain"] = impulse
-    for key in ("character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives",
+    for key in ("character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives", "world",
                 "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "decision_residue", "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "pressing_needs", "body_echo", "expectations",
                 "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations", "relationship_state", "reply_guidance", "expression_guidance", "voice_guidance", "app_render"):
         if request.get(key):
@@ -2052,6 +2087,7 @@ def decision_context(request):
                 "current_goals": _plain_goals,
                 "motivations": _plain_motivations,
                 "behavior_context": _plain_behavior,
+                "world": _plain_world,
                 "scene_time": _plain_scene_time,
                 "recalled_memories": lambda items: [_plain_memory(item) for item in items],
                 "reading": _plain_reading,
@@ -2120,6 +2156,11 @@ def decision_context(request):
             )
         if context.get("dream_opportunity"):
             guidance.append("Use dream for any private dream and preserve sleep until an eligible wake.")
+        if (context.get("behavior_context") or {}).get("drives"):
+            guidance.append("Boredom and curiosity can inform your choice. You may leave a target open or choose to rest.")
+        if (context.get("world") or {}).get("tools"):
+            guidance.append("For a world tool, select its branch and give behavior.tool_call with id and arguments. "
+                            "Use the listed tool for the endeavor you chose. Wait for the host result before reporting progress.")
         if any(contact["available"] for contact in (context.get("behavior_context") or {}).get("contacts", [])):
             guidance.append(
                 "For authorized contact use behavior select with branch=contact, recipient and message. "

@@ -104,7 +104,8 @@ APPRAISAL_HALF_LIVES = {
 }
 FELT_EMOTION_HALF_LIVES = {
     **APPRAISAL_HALF_LIVES,
-    "curiosity": APPRAISAL_HALF_LIVES["interest"],
+    # Felt curiosity is a report. Golem's object-bound drive is tracked separately.
+    "curiosity": SCENE_DAY_SECONDS,
     "grief": APPRAISAL_HALF_LIVES["loss"],
     # Named complex emotions, authored on the same scene-time scale. Short
     # flashes first, then feelings that outlast a scene, then enduring states.

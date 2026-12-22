@@ -215,7 +215,7 @@ def validate_choice(decision, request):
     if "behavior_context" not in request:
         raise ValueError("Configure behavioral evaluation before sending a behavior decision")
     if not isinstance(choice, dict) or set(choice) - {
-        "choice", "branch", "reason", "discovery", "recipient", "message", "delivery_id", "request_choice",
+        "choice", "branch", "reason", "discovery", "recipient", "message", "delivery_id", "request_choice", "tool_call",
     }:
         raise ValueError("Invalid behavior decision fields")
     if not isinstance(choice.get("choice"), str) or choice["choice"] not in CHOICES:

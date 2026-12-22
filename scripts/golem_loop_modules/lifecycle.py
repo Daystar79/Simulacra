@@ -18,7 +18,7 @@ import golem_time  # noqa: E402
 import golem_voice  # noqa: E402
 import goal_evolution  # noqa: E402
 import relationship_memory  # noqa: E402
-from golem_loop_modules import behavior, db as db_mod, dreams, reading, recall, residue
+from golem_loop_modules import behavior, db as db_mod, dreams, drives, reading, recall, residue, world
 from golem_loop_modules.decision_packet import BODY_STIMULUS_FIELDS, PacketError
 from golem_loop_modules.activities import (  # noqa: E402
     active_activity, apply_activity_decision, missed_activity_completion, recover_missed_activity_completion,
@@ -795,8 +795,8 @@ def resolve(connection, decision, history, now):
                               "Use behavior.choice=inactive if the character chose to do nothing.")
     resolution = None
     if choice is not None:
-        resolution = behavior.record_choice(connection, config, request, choice,
-                                            resolve_relationship_target(request["event"]), now)
+        resolution = world.select(config, request, decision) or behavior.record_choice(
+            connection, config, request, choice, resolve_relationship_target(request["event"]), now)
         request["behavior_resolution"] = resolution
     original_decision = decision
     if resolution and resolution["status"] in ("blocked", "unavailable"):
@@ -1074,6 +1074,8 @@ def resolve(connection, decision, history, now):
             due = min(timer, queued) if queued is not None else timer
             resolution["next_wake_at"] = datetime.fromtimestamp(due, timezone.utc).isoformat()
             result["next_wake_at"] = resolution["next_wake_at"]
+        if resolution["status"] == "tool_pending":
+            world.queue(connection, runtime_config(connection), event_id)
         connection.execute("UPDATE events SET request=? WHERE id=?", (json.dumps(request), event_id))
     if request["event"]["kind"] != "idle" or request.get("sensory_memory_cues"):
         ensure_episode_index(connection)
@@ -1115,14 +1117,17 @@ def wake_status(connection, config, now):
     delivery_due = "behavior_delivery" in tables and connection.execute(
         "SELECT 1 FROM behavior_delivery WHERE status='pending' LIMIT 1"
     ).fetchone() is not None
+    dispatch = {"delivery_due": delivery_due}
+    if world.pending(connection, config):
+        dispatch["world_action_due"] = True
     if connection.execute("SELECT 1 FROM events WHERE status='pending' LIMIT 1").fetchone():
-        return {"status": "ready", "wake": True, "reason": "pending_decision", "delivery_due": delivery_due}
+        return {"status": "ready", "wake": True, "reason": "pending_decision", **dispatch}
     if (config.get("character_id") and "behavior_settings" not in config
             and not config.get("behavior_opt_out")):
         # The regular runtime seeds new timers. A read-only preflight cannot.
-        return {"status": "ready", "wake": True, "reason": "schedule_setup", "delivery_due": delivery_due}
+        return {"status": "ready", "wake": True, "reason": "schedule_setup", **dispatch}
     if "activities" in tables and missed_activity_completion(connection):
-        return {"status": "ready", "wake": True, "reason": "activity_recovery", "delivery_due": delivery_due}
+        return {"status": "ready", "wake": True, "reason": "activity_recovery", **dispatch}
 
     deadline = behavior_deadline(config)
     if deadline is None:
@@ -1134,13 +1139,13 @@ def wake_status(connection, config, now):
     if queued is not None and (queued < deadline or (queued == deadline and reason == "idle_timer")):
         deadline, reason = queued, "scheduled_event"
     if deadline <= now.timestamp():
-        result = {"status": "ready", "wake": True, "reason": reason, "delivery_due": delivery_due}
+        result = {"status": "ready", "wake": True, "reason": reason, **dispatch}
         if reason == "scheduled_event" and "activities" in tables:
             status, _, _ = scheduled_sleep_maintenance(connection, config, now)
             if status == "ready":
                 result["maintenance_due"] = True
         return result
-    return {"status": "idle", "wake": False, "delivery_due": delivery_due,
+    return {"status": "idle", "wake": False, **dispatch,
             "next_wake_at": datetime.fromtimestamp(deadline, timezone.utc).isoformat()}
 
 
@@ -1195,7 +1200,7 @@ def maintain_scheduled_sleep(connection, config, now):
     return {"status": "woke"}
 
 
-def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True):
+def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True, world_snapshot=None):
 
     if connection.execute("SELECT 1 FROM events WHERE status = 'pending'").fetchone():
         return {"status": "waiting_for_host"}
@@ -1486,6 +1491,23 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True):
         sleeping=tick["next_history"]["activity"] == "sleeping")
     if passage:
         request["reading"] = passage
+    if "behavior_context" in request:
+        observations = None
+        if world_snapshot is not None or config.get("world_results"):
+            available = world.inventory(world_snapshot if world_snapshot is not None else {})
+            if world_snapshot is not None:
+                observations = available["observations"]
+            branches = set()
+            if config.get("character_id") and tick["next_history"]["activity"] == "awake":
+                branches = {item["id"] for item in request["behavior_context"]["possibilities"]
+                            if item["available"] and item["id"] in config["behavior_settings"]["capabilities"]}
+            available["tools"] = [tool for tool in available["tools"] if tool["branch"] in branches]
+            recent_action_ids = {item.get("behavior_resolution", {}).get("action_id") for item in recent}
+            results = [entry for entry in config.get("world_results", []) if entry["action_id"] not in recent_action_ids]
+            if results:
+                available["results"] = results
+            request["world"] = available
+        drives.advance(config, request, tick["psychosomatic_snapshot"], observations=observations)
     surfaced = residue.relevant_for_event(
         connection, event, request.get("current_goals") or {}, request["at"],
     )

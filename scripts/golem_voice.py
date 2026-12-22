@@ -540,18 +540,15 @@ def _scan_register_hits(
     return {"high": high_hits, "borderline": borderline_hits}
 
 
-def constrained_word_cap(max_words_reactive: int | None) -> int:
-    """Spoken-word ceiling for the constrained band: tighter than open deliberation, looser than the reactive cliff."""
-    reactive_cap = max_words_reactive if isinstance(max_words_reactive, int) and max_words_reactive >= 1 else 120
-    return max(reactive_cap + 20, min(180, int(reactive_cap * 1.5)))
+def pressure_is_acute(body: dict[str, Any]) -> bool:
+    return (body.get("cognitive_regime") == "reactive" or body.get("pressure_band") == "reactive"
+            or body.get("involuntary_response") == "freeze" or bool(body.get("autonomic_surge")))
 
 
 def pressure_is_constrained(body: dict[str, Any] | None) -> bool:
     """True in the intermediate band, including ticks that predate pressure_band."""
     body = body or {}
-    if body.get("cognitive_regime") == "reactive" or body.get("involuntary_response") == "freeze":
-        return False
-    if body.get("autonomic_surge"):
+    if pressure_is_acute(body):
         return False
     if body.get("pressure_band") == "constrained" or body.get("cognitive_regime") == "constrained_deliberative":
         return True
@@ -612,10 +609,7 @@ def voice_consistency_violation(
         or stress >= 40
         or arousal >= 40
     )
-    acute_reactive = (
-        body.get("cognitive_regime") == "reactive"
-        or body.get("involuntary_response") == "freeze"
-    )
+    acute_reactive = pressure_is_acute(body)
 
     # 1. Golem telemetry bleed & rules_index psychological labels / document bleed
     for term in GOLEM_TELEMETRY_BLEED:
@@ -722,23 +716,6 @@ def voice_consistency_violation(
                 "message": (
                     f"Draft reply is too long/composed for a reactive or freeze state "
                     f"({len(words)} words, cap {word_cap}). Keep the vocal reflex sharp, clipped, or brief."
-                ),
-                "matches": [f"{len(words)}_words"],
-            }
-
-    # Constrained deliberation: concession is already blocked at stress/arousal >= 40.
-    # Speech may be longer than a reactive snap, but not an open essay, and optional
-    # marked lines are tighter than the open three-line ceiling.
-    if pressure_is_constrained(body):
-        words = spoken_word_list(spoken) if spoken else []
-        word_cap = constrained_word_cap(profile["max_words_reactive"])
-        if len(words) > word_cap or len(beats) > 2:
-            return {
-                "code": "constrained_speech_overflow",
-                "message": (
-                    f"Draft reply is too long or too optional for constrained deliberation "
-                    f"({len(words)} words, cap {word_cap}; {len(beats)} marked lines, max 2). "
-                    "Keep the reply shorter and use at most two optional marked lines."
                 ),
                 "matches": [f"{len(words)}_words"],
             }
@@ -1092,9 +1069,8 @@ def build_voice_contract(card: dict[str, Any] | None) -> dict[str, Any]:
             "Turn body readings into lived plain speech; never echo field names or clinical jargon."
         ),
         "action_before_words": (
-            "Open reply with separate optional *marked lines* for an observable action, visible emotion, "
-            "and a bodily tell, in that order. Give each its own line and use only the lines the scene needs. "
-            "Put dialogue on its own line after them. Keep private thoughts and bodily readings off-page."
+            "Dialogue can stand on its own. For any observable action, visible emotion, or bodily tell you include, "
+            "give each its own marked opening line in that order. Keep private thoughts and bodily readings off-page."
         ),
         "rules_enforced_at_resolve": (
             "A reply gets rejected if machinery or psychological labels leak into it, along with banned dialogue markers, "
@@ -1150,24 +1126,14 @@ def build_voice_guidance(
     mask = snapshot.get("social_mask") or {}
     telemetry = body.get("somatic_telemetry") or {}
 
-    regime = body.get("cognitive_regime", "deliberative")
     bias_state = bias.get("bias_state") or bias.get("bias_activation_state") or "DORMANT"
     mask_strain = mask.get("mask_strain", 0) or 0
     mask_fracture = bool(mask.get("mask_fracture"))
 
-    if regime == "reactive" or body.get("involuntary_response") == "freeze":
+    if pressure_is_acute(body):
         active_mode = "reactive"
         stance_cue = (
             "Her body has taken the lead, so polished framing isn't available. Words, if they come, come clipped and raw, or she goes quiet."
-        )
-        if profile["verbal_defense"]:
-            stance_cue += f" Under strain this character defaults to: {profile['verbal_defense']}."
-    elif pressure_is_constrained(body) or regime == "constrained_deliberative":
-        active_mode = "constrained"
-        stance_cue = (
-            "Pressure has narrowed things without taking the choice away. Stay herself and keep choosing, but do not concede, "
-            "keep the spoken reply short, and use at most two optional marked lines. "
-            "Secondary goals remain visible and weigh less than the strongest pressure."
         )
         if profile["verbal_defense"]:
             stance_cue += f" Under strain this character defaults to: {profile['verbal_defense']}."
@@ -1221,12 +1187,6 @@ def build_voice_guidance(
     if active_mode == "reactive":
         cap = profile["max_words_reactive"] if profile["max_words_reactive"] is not None else 120
         register_notes.append(f"Keep spoken words brief (under {cap} words; no multi-paragraph speeches or calm concession).")
-    elif active_mode == "constrained":
-        cap = constrained_word_cap(profile["max_words_reactive"])
-        register_notes.append(
-            f"While pressure has her this wound up, a calm concession isn't available, spoken words stay under {cap}, "
-            "and at most two optional marked lines."
-        )
     guidance["register_rule"] = " ".join(register_notes)
 
     # Somatic-to-speech delivery cues (including expanded Golem strain & thermal state)
@@ -1252,7 +1212,7 @@ def build_voice_guidance(
         elif temp <= 30:
             somatic_speech.append("Chill tightens delivery into shorter bursts.")
     if somatic_speech:
-        guidance["somatic_speech_cue"] = " ".join(somatic_speech)
+        guidance["somatic_speech_cue"] = " ".join(somatic_speech) + " Let the effect show in the phrasing when it matters."
 
     if drift:
         guidance["drift_correction"] = drift

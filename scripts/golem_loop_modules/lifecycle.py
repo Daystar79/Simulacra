@@ -84,7 +84,6 @@ EMOTION_ASSERTIONS = {
     "sadness": (r"\bi(?:'m| am) (?:devastated|heartbroken|crushed|gutted)\b",),
 }
 OPPOSING_EMOTIONS = {("joy", "sadness"), ("joy", "alarm"), ("joy", "fear")}
-REACTIVE_STRESS = 40  # CognitivePipeline.md §9 anti-sycophancy floor.
 SLEEP_ONSET = re.compile(
     r"(?:I |she |he |they )?(?:falls? asleep|drifts? off(?: to sleep)?|go(?:es)? to sleep)[.!]?",
     re.IGNORECASE,
@@ -120,12 +119,13 @@ OPERATOR_FLAG_AFTER_HOURS = 6.0
 
 def render_presentation(presentation):
     """Render structured character choices into the canonical live reply layout."""
+    opening_fields = ("does", "feels", "tell")
     if not isinstance(presentation, dict):
-        raise PacketError("presentation must be an object with optional does, feels, and says text")
-    if set(presentation) - {"does", "feels", "says"}:
-        raise PacketError("presentation accepts only does, feels, and says")
+        raise PacketError("presentation must be an object with optional does, feels, tell, and says text")
+    if set(presentation) - {*opening_fields, "says"}:
+        raise PacketError("presentation accepts only does, feels, tell, and says")
     lines = []
-    for key in ("does", "feels"):
+    for key in opening_fields:
         value = presentation.get(key, "")
         if not isinstance(value, str):
             raise PacketError(f"presentation.{key} must be text")
@@ -373,11 +373,7 @@ def character_consistency_violation(request, text, card=None):
     for term in SYSTEM_TERMS:
         if term in lowered:
             return "off_page_matrix"
-    stress = body.get("stress", 0) or 0
-    arousal = body.get("arousal", 0) or 0
-    reactive = (body.get("cognitive_regime") == "reactive" or body.get("autonomic_surge")
-                or stress >= REACTIVE_STRESS or arousal >= REACTIVE_STRESS)
-    if reactive:
+    if golem_voice.pressure_is_acute(body):
         for pattern in CONCESSION_PATTERNS:
             if re.search(pattern, lowered):
                 return "reactive_anti_concession"

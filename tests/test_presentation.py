@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from golem_loop_modules.lifecycle import render_presentation  # noqa: E402
+from golem_loop_modules.projection import _plain_pattern, repeated_reply_pattern  # noqa: E402
 
 
 class TestRenderPresentation(unittest.TestCase):
@@ -38,6 +39,16 @@ class TestRenderPresentation(unittest.TestCase):
             render_presentation({"does": "She shakes her head."}),
             "*She shakes her head.*",
         )
+
+    def test_repeated_voice_label_is_detected_even_with_different_actions(self):
+        replies = ["*She sets the mug down.*\n*Her voice is soft.*\n\nCome sit.",
+                   "*She stretches out her hand.*\n*Her voice sounds tired.*\n\nI missed you."]
+        pattern = repeated_reply_pattern([{"decision": {"reply": reply}} for reply in replies])
+        self.assertFalse(pattern["repeated_opener"])
+        self.assertTrue(pattern["repeated_voice_label"])
+        guidance = _plain_pattern("recent_reply_pattern", pattern)["what_to_watch"]
+        self.assertIn("words carry their own delivery", guidance)
+        self.assertNotIn("Her voice sounds tired", guidance)
 
 
 if __name__ == "__main__":

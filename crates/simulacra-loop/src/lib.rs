@@ -16,6 +16,8 @@ pub mod cache;
 pub mod db;
 pub mod decision_packet;
 pub mod dreams;
+pub mod drives;
+pub mod focus;
 pub mod golem;
 pub mod host_notes;
 pub mod lifecycle;
@@ -24,6 +26,7 @@ pub mod projection;
 pub mod reading;
 pub mod stages;
 pub mod wake;
+pub mod world;
 
 use serde_json::{Map, Value};
 use std::fmt;

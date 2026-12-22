@@ -582,7 +582,7 @@ pub fn maybe_compact_database(conn: &Connection, config: &mut Json, now: DateTim
 pub fn completed_event(conn: &Connection, event_id: &str) -> Result<Option<Json>> {
     let row = conn
         .query_row(
-            "SELECT status, decision, json_extract(request, '$.behavior_resolution.status') AS behavior_status, json_extract(request, '$.behavior_resolution.next_wake_at') AS next_wake_at FROM events WHERE id=?",
+            "SELECT status, decision, json_extract(request, '$.behavior_resolution.status') AS behavior_status, json_extract(request, '$.behavior_resolution.action_id') AS world_action_id, json_extract(request, '$.behavior_resolution.next_wake_at') AS next_wake_at FROM events WHERE id=?",
             params![event_id],
             |r| {
                 Ok((
@@ -590,11 +590,12 @@ pub fn completed_event(conn: &Connection, event_id: &str) -> Result<Option<Json>
                     r.get::<_, Option<String>>(1)?,
                     r.get::<_, Option<String>>(2)?,
                     r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
                 ))
             },
         )
         .optional()?;
-    let Some((status, decision, behavior_status, next_wake_at)) = row else {
+    let Some((status, decision, behavior_status, world_action_id, next_wake_at)) = row else {
         return Ok(None);
     };
     if !["resolved", "failed", "cancelled"].contains(&status.as_str()) {
@@ -611,7 +612,7 @@ pub fn completed_event(conn: &Connection, event_id: &str) -> Result<Option<Json>
         receipt.insert("error".to_string(), error.clone());
     }
     if let Some(reply) = decision.get("reply") {
-        if !matches!(behavior_status.as_deref(), Some("blocked") | Some("unavailable")) {
+        if world_action_id.is_some() || !matches!(behavior_status.as_deref(), Some("blocked") | Some("unavailable")) {
             receipt.insert("reply".to_string(), reply.clone());
         }
     }

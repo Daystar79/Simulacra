@@ -127,6 +127,9 @@ pub fn finalize_tick(t: &mut TickContext) -> Result<Json> {
         next_history.insert("senses".to_string(), Json::Object(t.sensory_history.clone()));
     }
     next_history.insert("physical_pain".to_string(), json!(t.physical_pain_level));
+    if t.activity != "sleeping" && t.involuntary_response != "none" {
+        next_history.insert("attention_reflex".to_string(), json!(t.involuntary_response));
+    }
     next_history.insert("emotional_distress".to_string(), json!(t.emotional_distress_level));
     let mut recent_cues = t.recent_cues.clone();
     recent_cues.extend(t.somatic_cues.iter().cloned());
@@ -165,6 +168,9 @@ pub fn finalize_tick(t: &mut TickContext) -> Result<Json> {
     let mut emitted = t.somatic_cues.clone();
     emitted.extend(t.sensory_cues.iter().cloned());
     meta.insert("emitted_cues".to_string(), json!(emitted));
+    if let Some(capture) = crate::focus::attention_capture(t) {
+        meta.insert("attention_capture".to_string(), capture);
+    }
     if !t.sensory_perception.is_empty() {
         meta.insert("senses".to_string(), Json::Object(t.sensory_perception.clone()));
     }

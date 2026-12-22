@@ -33,6 +33,7 @@ pub struct CliArgs {
     pub history_at: Option<String>,
     pub idle_seconds: u64,
     pub event: Option<PathBuf>,
+    pub world: Option<PathBuf>,
     pub decision: Option<PathBuf>,
     pub settings: Option<PathBuf>,
     pub result: Option<PathBuf>,
@@ -65,6 +66,7 @@ impl Default for CliArgs {
             history_at: None,
             idle_seconds: 300,
             event: None,
+            world: None,
             decision: None,
             settings: None,
             result: None,
@@ -118,7 +120,7 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
     }
     let no_mirror = matches!(
         args.command.as_str(),
-        "context-notes" | "configure-behavior" | "configure-reading" | "behavior-claim" | "behavior-result" | "behavior-deliveries" | "behavior-metrics"
+        "context-notes" | "configure-behavior" | "configure-reading" | "behavior-claim" | "behavior-result" | "behavior-deliveries" | "behavior-metrics" | "world-claim" | "world-result" | "world-actions"
     );
     with_transaction(db, !no_mirror, |conn| {
         let now = Utc::now();
@@ -183,6 +185,15 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
                 return Ok(json!({"deliveries": rows}));
             }
             "behavior-metrics" => return Ok(merge_tag_json(&tag_json, behavior::metrics(conn)?)),
+            "world-claim" => {
+                let inventory = read_object_arg(args.world.as_ref().or(args.settings.as_ref()).ok_or_else(|| LoopError::invalid("inventory file required"))?)?;
+                return Ok(merge_tag_json(&tag_json, json!({"action": crate::world::claim(conn, &mut config, &inventory, now)?})));
+            }
+            "world-result" => {
+                let result = read_object_arg(args.result.as_ref().ok_or_else(|| LoopError::invalid("result file required"))?)?;
+                return Ok(merge_tag_json(&tag_json, crate::world::acknowledge(conn, &mut config, &result, now)?));
+            }
+            "world-actions" => return Ok(merge_tag_json(&tag_json, json!({"actions": crate::world::outstanding(conn, &config)?}))),
             "context-notes" => {
                 if !(config.get("profile").and_then(|p| p.as_bool()).unwrap_or(false) && config.get("host_context_guid").is_some()) {
                     return Err(LoopError::invalid("Scoped notes require a private profile bound to a host context"));
@@ -194,7 +205,7 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
                 let notes = host_notes::list_notes(conn, &args.notes_kind, args.limit)?;
                 return Ok(merge_tag_json(&tag_json, json!({"notes": notes})));
             }
-            "run" => return advance(conn, &mut config, now, true, true),
+            "run" => return advance(conn, &mut config, now, true, true, None),
             "recalculate-expectations" => return Ok(recalculate_expectations(conn, &mut config)?),
             "compact-history" => return compact_event_requests(conn, args.apply),
             "migrate" => {
@@ -243,7 +254,11 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
             _ => {}
         }
         if args.command == "prepare" {
-            let result = advance(conn, &mut config, now, true, true)?;
+            let world_snapshot = match &args.world {
+                Some(path) => Some(read_object_arg(path)?),
+                None => None,
+            };
+            let result = advance(conn, &mut config, now, true, true, world_snapshot.as_ref())?;
             if matches!(get_str(&result, "status"), Some("pending") | Some("waiting_for_host")) {
                 let req = pending_request(conn)?.ok_or_else(|| LoopError::invalid("No pending request"))?;
                 let payload = if args.split_cache { prompt_cache_split(&req) } else { decision_context(&req) };
@@ -336,6 +351,7 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
         Ok(json!({
             "history": config["history"],
             "expectations": config.get("expectations").cloned().unwrap_or(Json::Object(Map::new())),
+            "foreground_focus": config.get("foreground_focus").cloned().unwrap_or(Json::Null),
             "activities": activities,
             "pending": pending_request(conn)?,
             "operator_flags": operator_flags(conn, None)?,
@@ -365,6 +381,9 @@ const KNOWN_COMMANDS: &[&str] = &[
     "behavior-result",
     "behavior-deliveries",
     "behavior-metrics",
+    "world-claim",
+    "world-result",
+    "world-actions",
     "bind-context",
     "context-notes",
     "enqueue",
@@ -424,6 +443,7 @@ fn run_cli(argv: &[String]) -> std::result::Result<i32, String> {
                 args.idle_seconds = value!("--idle-seconds").parse().map_err(|_| "--idle-seconds must be an integer".to_string())?
             }
             "--event" => args.event = Some(PathBuf::from(value!("--event"))),
+            "--world" => args.world = Some(PathBuf::from(value!("--world"))),
             "--decision" => args.decision = Some(PathBuf::from(value!("--decision"))),
             "--split-cache" => args.split_cache = true,
             "--receipt" => args.receipt = true,
@@ -468,6 +488,8 @@ fn run_cli(argv: &[String]) -> std::result::Result<i32, String> {
         "enqueue" => args.event = positional.first().map(PathBuf::from),
         "resolve" => args.decision = positional.first().map(PathBuf::from),
         "configure-behavior" | "configure-reading" => args.settings = positional.first().map(PathBuf::from),
+        "world-claim" => args.world = positional.first().map(PathBuf::from),
+        "world-result" => args.result = positional.first().map(PathBuf::from),
         "behavior-result" => args.result = positional.first().map(PathBuf::from),
         _ => {}
     }

@@ -581,6 +581,9 @@ pub fn enqueue(conn: &Connection, event: &Json, history: &Json, now: DateTime<Ut
     if event_id.trim().is_empty() || event_id.starts_with("idle:") {
         return Err(LoopError::invalid("Event id must be nonempty and cannot begin with idle:"));
     }
+    if event_id.starts_with(crate::world::RECEIPT_PREFIX) || event.get("world_result").is_some() {
+        return Err(LoopError::invalid("World result events are created from verified host receipts"));
+    }
     if !["incoming", "plan", "world"].contains(&get_s(event, "kind").unwrap_or("")) {
         return Err(LoopError::invalid("Event kind must be incoming, plan, or world"));
     }
@@ -839,6 +842,11 @@ pub fn apply_appraisal(
     let prior_cues = config.pointer("/history/recent_cues").cloned();
     let target = resolve_relationship_target(&event, None).or_else(|| resolve_relationship_target(&event, Some(&stimulus)));
     let (after, _card, durable, state) = body_tick(&config, &stimulus, None, Some(conn), target.as_deref(), "character_report")?;
+    if let Some(capture) = after["golem_meta"].get("attention_capture") {
+        if !capture.is_null() {
+            request.as_object_mut().unwrap().insert("attention_after_body_tick".to_string(), capture.clone());
+        }
+    }
     if let Some(decision) = decision {
         if let Some(reply) = get_s(decision, "reply") {
             require_consistent_reply(&after["tick"].clone().max_null(), reply, Some(request), None)?;

@@ -157,11 +157,11 @@ fn decision_context_strips_residue_of_an_inactive_idle_turn() {
 }
 
 #[test]
-fn timer_guidance_uses_autonomous_actions_naming() {
+fn timer_guidance_uses_own_time_naming() {
     let request = timer_request(json!([]), serde_json::Value::Null);
     let context = decision_context(&request);
     let guidance = context["goal_guidance"].as_str().unwrap();
-    assert!(guidance.contains("For Autonomous Actions,"), "guidance names Autonomous Actions: {guidance}");
+    assert!(guidance.contains("In your own time, consider current needs"), "guidance opens with own-time framing: {guidance}");
     assert!(guidance.contains("If you choose to do nothing, return behavior.choice=inactive. A body check alone is incomplete."),
         "guidance states the inactive rule and the body-check rule: {guidance}");
     assert!(!guidance.contains("choose inactive. Consider listed interests"),

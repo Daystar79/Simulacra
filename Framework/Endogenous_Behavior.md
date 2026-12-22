@@ -65,6 +65,36 @@ These commands are for the trusted host. They use the same profile and UUID chec
 
 An unavailable or blocked action retains the original intention in the private event ledger and a distinct execution result. No bodily effect, completed work, or public reply is attributed to that attempt. An ordinary incoming reply still uses the accepted `reply` contract. Simulated activities use the existing ledger and physiology transitions.
 
+## Act in the host environment
+
+The environment and host provide the character's world between conversations. When the timer is due, the host polls the character's authorized tools and resources. Pass the inventory through `prepare --world inventory.json` or `wake_character(..., world_snapshot=inventory)`. The inventory describes current availability. Send physical sensory measurements through the existing event stimulus contract.
+
+```json
+{
+  "observations": ["The private drafts workspace is available."],
+  "tools": [
+    {"id": "private-draft", "branch": "write", "description": "Save a new private draft. Supply text."}
+  ]
+}
+```
+
+The runtime freezes this inventory in the prepared turn. Simulacra chooses the endeavor and sends `behavior.choice` as `select`, the tool's `branch`, and `behavior.tool_call` with the advertised `id` and an `arguments` object. Include the usual event IDs and `body_check`. A tool choice queues one action. Use later turns for actual outcomes, bodily effects, and project progress after a result is known.
+
+The host worker follows the same bound character route for each step.
+
+1. Poll again and pass the current inventory to `world-claim inventory.json`. `wake-status` can report `world_action_due` independently of whether a model turn is due.
+2. Match the returned tool ID to the host's registered handler, validate its arguments, and execute through that handler using the returned action ID for idempotency. For a private draft, the host chooses and confines the destination to the character's private workspace. The model supplies content, and the handler verifies the file exists before claiming success.
+3. Report the observed outcome with `world-result result.json`. Use `id`, `status` (`completed`, `failed`, `blocked`, `unavailable`, or `unknown`), and a brief `result` describing what happened. `completed` requires that description. Keep secrets, filesystem paths, and raw tool output off the model and public routes.
+4. Use `world-actions` to reconcile an attempt interrupted after claim. An unconfirmed attempt is never handed out a second time. A tool missing during a fresh check is recorded as unavailable.
+
+Private action results are available on later turns, including delayed confirmations. Tool registrations and access remain host-owned. External publication requires the host's existing approval policy.
+
+## Boredom and curiosity
+
+Golem persists both readings in the character's existing runtime state and updates them from elapsed time once per prepared event. Awake repetition can build boredom. Sleep and rest pause it, while absorption, new observations, actual reading progress, and confirmed actions ease it. Curiosity keeps independent readings for unfinished shelf books and active projects. A relevant observation can renew the pull of a quiet target. Open targets soften slowly, and completion removes them. The felt `curiosity` emotion remains available through the existing emotion report.
+
+`behavior_context.drives` exposes these readings on awake autonomous turns. They inform Simulacra's choice. Inactivity, deferral, and refusal remain available at every intensity. These readings use initial shared rates and require no database migration.
+
 ## Privacy and verification
 
 Publish only the host delivery payload required by the destination. Keep prepared turns, diagnostic results, `status`, `timeline`, and `behavior-metrics` on operator routes. A private thought, emotion, or unexecuted intention stays private unless the character chooses to express it. Host adapters must apply that boundary to notifications, exports, user logs, and any user-facing API. Administrators with database or inference-host access can inspect private records.

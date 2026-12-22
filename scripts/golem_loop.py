@@ -36,7 +36,7 @@ else:
     import relationship_memory
 
 from golem_logs import mirror_memories  # legacy YAML mirror (one-shot CLI)
-from golem_loop_modules import behavior, host_notes, reading, recall
+from golem_loop_modules import behavior, host_notes, reading, recall, world
 from golem_loop_modules.decision_packet import PacketError
 from golem_loop_modules.activities import (  # noqa: E402, F401
     active_activity,
@@ -262,6 +262,7 @@ def execute(db, args):
         return maintain_character(db, character_id=getattr(args, "character_id", None))
     with transaction(db, mirror=args.command not in {
         "context-notes", "configure-behavior", "configure-reading", "behavior-claim", "behavior-result", "behavior-deliveries", "behavior-metrics",
+        "world-claim", "world-result", "world-actions",
     }) as connection:
         now = datetime.now(timezone.utc)
         if args.command == "init":
@@ -292,6 +293,12 @@ def execute(db, args):
             return {"deliveries": [dict(row) for row in rows]}
         if args.command == "behavior-metrics":
             return {**tag, **behavior.metrics(connection)}
+        if args.command == "world-claim":
+            return {**tag, "action": world.claim(connection, config, read_object(args.inventory), now)}
+        if args.command == "world-result":
+            return {**tag, **world.acknowledge(connection, config, read_object(args.result), now)}
+        if args.command == "world-actions":
+            return {**tag, "actions": world.outstanding(connection, config)}
         if args.command == "context-notes":
             if not (config.get("profile") and config.get("host_context_guid")):
                 raise ValueError("Scoped notes require a private profile bound to a host context")
@@ -334,7 +341,8 @@ def execute(db, args):
                 if receipt:
                     return {**tag, **receipt}
         if args.command == "prepare":
-            result = advance(connection, config, now)
+            world_path = getattr(args, "world", None)
+            result = advance(connection, config, now, world_snapshot=read_object(world_path) if world_path else None)
             if result["status"] in ("pending", "waiting_for_host"):
                 req = pending_request(connection)
                 payload = prompt_cache_split(req) if getattr(args, "split_cache", False) else decision_context(req)
@@ -614,7 +622,7 @@ def assess_contact(db, event, actor_id, screen):
 
 def wake_character(db, decide, *, event=None, max_events=64, screen_abuse=None, actor_id=None,
                    split_cache=False, character_id=None, context_file=None,
-                   regenerate=None, max_retries=1):
+                   regenerate=None, max_retries=1, world_snapshot=None):
     """Run a host heartbeat. decide(request) returns a decision dict or raw JSON packet.
 
     Optionally pass regenerate(request, correction) for up to two replacement
@@ -625,6 +633,7 @@ def wake_character(db, decide, *, event=None, max_events=64, screen_abuse=None, 
     SQLite. Pass split_cache=True for a KV-cache-ready
     {prefix_hash, static_prefix, dynamic_turn} split. Bound profiles require
     context_file, a manifest path or a callback returning the active manifest path.
+    world_snapshot is an optional inventory polled by the trusted host for this wake.
     """
     db = Path(db).resolve()
     if not db.is_file():
@@ -640,14 +649,14 @@ def wake_character(db, decide, *, event=None, max_events=64, screen_abuse=None, 
         return _wake_with_connection(connection, db, decide, event=event, max_events=max_events,
                                      screen_abuse=screen_abuse, actor_id=actor_id,
                                      split_cache=split_cache, character_id=character_id, context_file=context_file,
-                                     regenerate=regenerate, max_retries=max_retries)
+                                     regenerate=regenerate, max_retries=max_retries, world_snapshot=world_snapshot)
     finally:
         connection.close()
 
 
 def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
                           screen_abuse=None, actor_id=None, split_cache=False, character_id=None, context_file=None,
-                          regenerate=None, max_retries=1):
+                          regenerate=None, max_retries=1, world_snapshot=None):
     with staged_transaction(connection):
         ensure_activity_schema(connection)
         config = runtime_config(connection, character_id)
@@ -699,7 +708,8 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
                 request = pending_request(connection)
                 if request is None:
                     result = advance(connection, config, datetime.now(timezone.utc),
-                                     allow_idle=not handled, allow_autonomous=not evaluated)
+                                     allow_idle=not handled, allow_autonomous=not evaluated,
+                                     world_snapshot=world_snapshot)
                     if result["status"] == "idle":
                         break
                     if result["status"] == "failed":
@@ -775,6 +785,7 @@ def main(argv):
     run.add_argument("--once", action="store_true", help="Process at most one ready event")
     prepare = commands.add_parser("prepare", help="Prepare or resume one compact host decision")
     prepare.add_argument("--event", type=Path, help="Queue this event first (use - for stdin)")
+    prepare.add_argument("--world", type=Path, help="Trusted host observations and current tool inventory")
     prepare.add_argument("--split-cache", action="store_true", help="Split output into static_prefix + dynamic_turn for KV caching")
     commands.add_parser("wake-status", help="Check for due work without opening a character turn")
     commands.add_parser("maintenance", help="Finish an already scheduled sleep without preparing a character turn")
@@ -788,6 +799,11 @@ def main(argv):
         "result", type=Path, help="Delivery result JSON, or - for stdin")
     commands.add_parser("behavior-deliveries", help="List operational IDs for outstanding outbound deliveries")
     commands.add_parser("behavior-metrics", help="Report private counts and model time for Autonomous Actions")
+    commands.add_parser("world-claim", help="Claim a world action using a freshly polled inventory").add_argument(
+        "inventory", type=Path, help="Trusted inventory JSON file or - for stdin")
+    commands.add_parser("world-result", help="Record the observed result of a claimed world action").add_argument(
+        "result", type=Path, help="Result JSON file or - for stdin")
+    commands.add_parser("world-actions", help="List outstanding world actions for host reconciliation")
     binding = commands.add_parser("bind-context", help="Register the trusted context GUID")
     binding.add_argument("context_guid")
     notes = commands.add_parser("context-notes", help="Read or append private continuity and Daylight records")
@@ -815,6 +831,8 @@ def main(argv):
     args = parser.parse_args(argv)
     if args.command == "resolve" and args.body_feedback and not args.receipt:
         parser.error("--body-feedback requires --receipt")
+    if args.command == "prepare" and args.world == args.event == Path("-"):
+        parser.error("Read either --event or --world from stdin")
     if args.command == "timeline" and args.limit < 1:
         parser.error("--limit must be positive")
     if args.command == "context-notes" and args.notes_command == "list" and not 1 <= args.limit <= 100:

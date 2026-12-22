@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from scripts import golem_loop as loop, relationship_memory
-from scripts.golem_loop_modules import behavior
+from scripts.golem_loop_modules import behavior, drives
 
 BODY_CHECK = {"ate": False, "slept": False, "sensation": "none"}
 
@@ -302,6 +302,104 @@ class TestEndogenousBehavior(unittest.TestCase):
         self.assertEqual(metrics["resolved_evaluations"], 96)
         self.assertEqual(metrics["inactive_evaluations"], 96)
         self.assertEqual(metrics["delivery_statuses"], {})
+
+    def test_world_action_uses_a_live_host_tool_and_records_the_verified_effect(self):
+        self.configure(interval_seconds=30)
+        inventory = {"tools": [{"id": "draft", "branch": "write", "description": "Save a private draft"}],
+                     "observations": ["The private notebook is available."]}
+        inventory_path = self.root / "world.json"
+        inventory_path.write_text(json.dumps(inventory))
+
+        def choose(request):
+            self.assertEqual(request["world"], inventory)
+            self.assertNotIn("text", request["event"])
+            return self.resolve(request, behavior={"choice": "select", "branch": "write",
+                                "tool_call": {"id": "draft", "arguments": {"text": "A rough verse."}}})
+
+        event, = loop.wake_character(self.db, choose, max_events=1, world_snapshot=inventory)["events"]
+        self.assertEqual(event["behavior_status"], "tool_pending")
+        self.assertNotIn("reply", event)
+        self.assertTrue(loop.check_character_wake(self.db, character_id="mira")["world_action_due"])
+        self.assertEqual(self.operation("behavior-metrics")["applied_actions"], 0)
+        with ThreadPoolExecutor(2) as executor:
+            claims = list(executor.map(lambda _: self.operation("world-claim", inventory=inventory_path)["action"], range(2)))
+        action, = [claim for claim in claims if claim]
+        self.assertEqual(action["tool"], "draft")
+        artifact = self.root / "draft.md"
+        artifact.write_text(action["arguments"]["text"])
+        self.assertEqual(artifact.read_text(), "A rough verse.")
+        result_path = self.root / "receipt.json"
+        result_path.write_text(json.dumps({"id": action["id"], "status": "completed", "result": "Saved draft.md."}))
+        self.assertEqual(self.operation("world-result", result=result_path), self.operation("world-result", result=result_path))
+        self.assertEqual(self.operation("behavior-metrics")["applied_actions"], 1)
+        self.assertEqual(self.operation("world-actions")["actions"], [])
+
+        self.configure(interval_seconds=30)
+
+        def resolve_next(request):
+            self.assertEqual(request["recent"][-1]["observed_world_result"], "Saved draft.md.")
+            self.assertNotIn("A rough verse.", json.dumps(request))
+            return choose(request)
+
+        event, = loop.wake_character(self.db, resolve_next, max_events=1, world_snapshot=inventory)["events"]
+        inventory_path.write_text('{"tools": []}')
+        self.assertIsNone(self.operation("world-claim", inventory=inventory_path)["action"])
+        entry, = self.operation("timeline", limit=1)
+        self.assertEqual(entry["behavior_resolution"]["status"], "unavailable")
+        self.assertEqual(self.operation("behavior-metrics")["applied_actions"], 1)
+
+        with loop.transaction(self.db) as conn:
+            later = datetime.now(timezone.utc) + timedelta(hours=3)
+            loop.advance(conn, loop.runtime_config(conn), later)
+            packet = loop.decision_context(loop.pending_request(conn))
+            self.assertEqual(packet["recent"], [])
+            self.assertIn("Saved draft.md.", [item.get("observed_world_result") for item in packet["world"]["results"]])
+
+    def test_golem_keeps_drive_readings_across_wakes_and_allows_inactivity(self):
+        self.card.write_text("name: Mira\ngoals:\n  verse: {objective: Draft a verse}\n", encoding="utf-8")
+        last = None
+        for hour in range(1, 5):
+            at = self.start + timedelta(hours=hour)
+            with loop.transaction(self.db) as conn:
+                loop.advance(conn, loop.runtime_config(conn), at)
+                request = loop.pending_request(conn)
+                last = loop.decision_context(request)["behavior_context"]["drives"]
+                self.assertEqual(last["boredom"]["level"], hour * 6)
+                self.assertEqual(last["curiosity"][0]["target"], "goal:verse")
+                choice = self.resolve(request, behavior={"choice": "inactive"})
+                if request.get("pressing_needs"):
+                    choice["need_deferral"] = [{"need": item["need"], "reason": "She chooses to wait."}
+                                               for item in request["pressing_needs"]]
+                self.assertEqual(loop.resolve(conn, choice, request["tick"]["next_history"], at)["behavior_status"],
+                                 "inactive")
+        self.assertAlmostEqual(last["curiosity"][0]["level"], 19.9)
+        self.assertIn("opportunity", last["boredom"])
+
+    def test_drives_respect_rest_absorption_and_book_progress(self):
+        config = {"history": {"activity": "awake"}}
+        book = {"id": "verse", "title": "Collected Verse", "next_chunk": 0, "finished": False}
+        request = {"event": {"trigger": "behavior_timer"}, "behavior_context": {},
+                   "tick": {"golem_meta": {"elapsed_ms": 3_600_000}}, "reading_shelf": {"books": [book]}}
+        snapshot = {"autonomic_state": {"activity": "awake"}}
+        drives.advance(config, request, snapshot)
+        for state in ("sleeping", "resting"):
+            config["history"]["activity"] = state
+            snapshot["autonomic_state"]["activity"] = state
+            drives.advance(config, request, snapshot)
+            self.assertEqual(config["autonomy_drives"]["boredom"], 6)
+            self.assertEqual(config["autonomy_drives"]["targets"]["book:verse"]["level"], 20)
+        config["history"] = {"activity": "awake", "appraisal_effects": {"interest": 70}}
+        snapshot["autonomic_state"]["activity"] = "awake"
+        request["activity"] = {"id": "reading", "kind": "reading"}
+        drives.advance(config, request, snapshot, observations=["Someone mentions Collected Verse."])
+        self.assertEqual(config["autonomy_drives"]["boredom"], 0)
+        self.assertGreater(config["autonomy_drives"]["targets"]["book:verse"]["level"], 30)
+        book["next_chunk"] = 1
+        drives.advance(config, request, snapshot)
+        self.assertLess(config["autonomy_drives"]["targets"]["book:verse"]["level"], 20)
+        book["finished"] = True
+        drives.advance(config, request, snapshot)
+        self.assertEqual(request["behavior_context"]["drives"]["curiosity"], [])
 
     def test_body_only_timer_decision_can_be_corrected_without_counting_as_inactivity(self):
         self.configure(interval_seconds=30)

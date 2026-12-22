@@ -464,6 +464,7 @@ pub struct WakeOptions<'a> {
     pub split_cache: bool,
     pub character_id: Option<String>,
     pub context_file: Option<ContextFile>,
+    pub world_snapshot: Option<Json>,
 }
 
 impl Default for WakeOptions<'_> {
@@ -474,6 +475,7 @@ impl Default for WakeOptions<'_> {
             screen_abuse: None,
             actor_id: None,
             split_cache: false,
+            world_snapshot: None,
             character_id: None,
             context_file: None,
         }
@@ -612,7 +614,7 @@ fn wake_with_connection(
                 Some(request) => Ok(Some(Step::Request(request))),
                 None => {
                     let mut config = runtime_config(conn, None)?;
-                    let result = advance(conn, &mut config, Utc::now(), handled.is_empty(), !evaluated)?;
+                    let result = advance(conn, &mut config, Utc::now(), handled.is_empty(), !evaluated, options.world_snapshot.as_ref())?;
                     match get_str(&result, "status") {
                         Some("idle") => Ok(None),
                         Some("failed") => Ok(Some(Step::Failed(result))),

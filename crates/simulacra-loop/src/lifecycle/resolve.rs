@@ -102,6 +102,11 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
             }
         }
     }
+    if let Some(focus) = decision.get("focus") {
+        if !focus.is_null() && !focus.is_string() {
+            return Err(LoopError::invalid("Supply one focus ID or null"));
+        }
+    }
     if let Some(reply) = decision.get("reply") {
         if !reply.is_string() {
             return Err(LoopError::invalid("Character reply must be text"));
@@ -264,7 +269,7 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
             ]
             .iter()
             .any(|key| decision.get(key).map(|v| !is_falsy(v)).unwrap_or(false));
-        if !has_report {
+        if !has_report && !decision.as_object().map(|o| o.contains_key("focus")).unwrap_or(false) {
             return Err(LoopError::invalid(
                 "An autonomous turn needs behavior.choice or a private report of what happened. \
                  Use behavior.choice=inactive if the character chose to do nothing.",
@@ -274,7 +279,8 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
     let mut resolution: Option<Json> = None;
     if let Some(choice) = &choice {
         let speaker = resolve_relationship_target(&request["event"], None);
-        let res = crate::behavior::record_choice(conn, &config, &request, choice, speaker.as_deref(), now)?;
+        let res = crate::world::select(&config, &request, decision)?
+            .unwrap_or(crate::behavior::record_choice(conn, &config, &request, choice, speaker.as_deref(), now)?);
         request.as_object_mut().unwrap().insert("behavior_resolution".to_string(), res.clone());
         resolution = Some(res);
     }
@@ -681,7 +687,7 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         )?;
     }
     if let Some(reading) = request.get("reading") {
-        if reading.is_object() && reading.get("chunk_index").is_some() {
+        if reading.is_object() && reading.get("chunk_index").is_some() && crate::focus::reading_has_attention(&request, &decision) {
             let mut cfg = runtime_config(conn, None)?;
             crate::reading::advance_progress(conn, &mut cfg, &request, now)?;
         }
@@ -814,8 +820,22 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
             res.as_object_mut().unwrap().insert("next_wake_at".to_string(), json!(next_wake));
             result.as_object_mut().unwrap().insert("next_wake_at".to_string(), json!(next_wake));
         }
+        if get_s(&res, "status") == Some("tool_pending") {
+            crate::world::queue(conn, &mut config, &event_id)?;
+        }
         request.as_object_mut().unwrap().insert("behavior_resolution".to_string(), res.clone());
         conn.execute("UPDATE events SET request=? WHERE id=?", params![serde_json::to_string(&request)?, &event_id])?;
+    }
+    if decision.as_object().map(|o| o.contains_key("focus")).unwrap_or(false)
+        || request.get("attention_after_body_tick").is_some()
+        || request.get("attention").and_then(|a| a.get("current")).map(|c| !c.is_null()).unwrap_or(false)
+    {
+        let mut live_config = runtime_config(conn, None)?;
+        if crate::focus::resolve(&mut live_config, &request, &decision, active_activity(conn)?.as_ref())? {
+            request.as_object_mut().unwrap().insert("focus_after".to_string(), live_config.get("foreground_focus").cloned().unwrap_or(Json::Null));
+            conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&live_config)?])?;
+            conn.execute("UPDATE events SET request=? WHERE id=?", params![serde_json::to_string(&request)?, &event_id])?;
+        }
     }
     let sensory_cues: Vec<String> = arr(request.get("sensory_memory_cues").unwrap_or(&Json::Null))
         .iter()

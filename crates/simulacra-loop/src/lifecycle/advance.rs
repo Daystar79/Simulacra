@@ -20,7 +20,7 @@ use simulacra_memory::learning::{
 use simulacra_memory::recall::{physical_intensity, RECENT_MEMORY_DAYS};
 use simulacra_memory::residue;
 use simulacra_goals::goal_evolution as goals;
-use crate::{arr, get, get_f, get_s, human_duration, parse_event_time_str, s, subjective_time_scale, Json, LoopError, Result};
+use crate::{arr, get, get_b, get_f, get_s, human_duration, parse_event_time_str, s, subjective_time_scale, Json, LoopError, Result};
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
@@ -74,16 +74,25 @@ pub fn wake_status(conn: &Connection, config: &Json, now: DateTime<Utc>) -> Resu
         && conn
             .query_row("SELECT 1 FROM behavior_delivery WHERE status='pending' LIMIT 1", [], |r| r.get::<_, i64>(0))
             .is_ok();
+    let mut dispatch = Map::new();
+    dispatch.insert("delivery_due".to_string(), json!(delivery_due));
+    if crate::world::pending(conn, config)? {
+        dispatch.insert("world_action_due".to_string(), json!(true));
+    }
     if conn
         .query_row("SELECT 1 FROM events WHERE status='pending' LIMIT 1", [], |r| r.get::<_, i64>(0))
         .is_ok()
     {
-        return Ok(json!({"status": "ready", "wake": true, "reason": "pending_decision", "delivery_due": delivery_due}));
+        let mut result = json!({"status": "ready", "wake": true, "reason": "pending_decision"});
+        result.as_object_mut().unwrap().extend(dispatch.clone());
+        return Ok(result);
     }
     // C3: an unconfigured (dormant) profile reports no setup work; seeding
     // happens only through init or an explicit configure/migrate.
     if tables.contains("activities") && missed_activity_completion(conn)?.is_some() {
-        return Ok(json!({"status": "ready", "wake": true, "reason": "activity_recovery", "delivery_due": delivery_due}));
+        let mut result = json!({"status": "ready", "wake": true, "reason": "activity_recovery"});
+        result.as_object_mut().unwrap().extend(dispatch.clone());
+        return Ok(result);
     }
     let is_dormant = config.get("behavior_settings").is_none() && behavior_deadline(config).is_none();
     let queued: Option<f64> = conn
@@ -93,7 +102,8 @@ pub fn wake_status(conn: &Connection, config: &Json, now: DateTime<Utc>) -> Resu
     if is_dormant {
         if let Some(q) = queued {
             if q <= crate::py_timestamp(now) {
-                let mut result = json!({"status": "ready", "wake": true, "reason": "scheduled_event", "delivery_due": delivery_due});
+                let mut result = json!({"status": "ready", "wake": true, "reason": "scheduled_event"});
+                result.as_object_mut().unwrap().extend(dispatch.clone());
                 if tables.contains("activities") {
                     let (status, _, _) = scheduled_sleep_maintenance(conn, config, now)?;
                     if status == "ready" {
@@ -105,22 +115,42 @@ pub fn wake_status(conn: &Connection, config: &Json, now: DateTime<Utc>) -> Resu
             let next_wake = DateTime::<Utc>::from_timestamp_micros((q * 1_000_000.0).round() as i64)
                 .map(|d| crate::py_isoformat(d))
                 .unwrap_or_default();
-            return Ok(json!({"status": "idle", "wake": false, "reason": "dormant", "delivery_due": delivery_due, "next_wake_at": next_wake}));
+            let mut result = json!({"status": "idle", "wake": false, "reason": "dormant", "next_wake_at": next_wake});
+            result.as_object_mut().unwrap().extend(dispatch.clone());
+            return Ok(result);
         }
-        return Ok(json!({"status": "idle", "wake": false, "reason": "dormant", "delivery_due": delivery_due}));
+        let mut result = json!({"status": "idle", "wake": false, "reason": "dormant"});
+        result.as_object_mut().unwrap().extend(dispatch);
+        return Ok(result);
     }
     let (mut deadline, mut reason) = match behavior_deadline(config) {
         Some(d) => (d, "behavior_timer".to_string()),
         None => (get_f(config, "idle_at").unwrap_or(0.0), "idle_timer".to_string()),
     };
+    // World and scheduled activity events that are ready take precedence
+    // over an overdue periodic evaluation; incoming keeps the timer's priority.
+    let ready_event = next_queued_event(conn, now)?;
+    let queued = ready_event
+        .as_ref()
+        .and_then(|r| r.get("due").and_then(|d| d.as_f64()))
+        .or(queued);
+    let event_precedes_clock = ready_event
+        .as_ref()
+        .and_then(|r| get_s(r, "input"))
+        .and_then(|input| serde_json::from_str::<Json>(input).ok())
+        .and_then(|event| event.get("kind").cloned())
+        .and_then(|k| k.as_str().map(String::from))
+        .map(|kind| kind != "incoming")
+        .unwrap_or(false);
     if let Some(q) = queued {
-        if q < deadline || (q == deadline && reason == "idle_timer") {
+        if event_precedes_clock || q < deadline || (q == deadline && reason == "idle_timer") {
             deadline = q;
             reason = "scheduled_event".to_string();
         }
     }
     if deadline <= crate::py_timestamp(now) {
-        let mut result = json!({"status": "ready", "wake": true, "reason": reason, "delivery_due": delivery_due});
+        let mut result = json!({"status": "ready", "wake": true, "reason": reason});
+        result.as_object_mut().unwrap().extend(dispatch.clone());
         if reason == "scheduled_event" && tables.contains("activities") {
             let (status, _, _) = scheduled_sleep_maintenance(conn, config, now)?;
             if status == "ready" {
@@ -132,7 +162,9 @@ pub fn wake_status(conn: &Connection, config: &Json, now: DateTime<Utc>) -> Resu
     let next_wake = DateTime::<Utc>::from_timestamp_micros(((deadline * 1_000_000.0).round() as i64))
         .map(|d| crate::py_isoformat(d))
         .unwrap_or_default();
-    Ok(json!({"status": "idle", "wake": false, "delivery_due": delivery_due, "next_wake_at": next_wake}))
+    let mut result = json!({"status": "idle", "wake": false, "next_wake_at": next_wake});
+    result.as_object_mut().unwrap().extend(dispatch);
+    Ok(result)
 }
 
 /// Check whether a sleep completion can run before the next character decision.
@@ -219,7 +251,10 @@ pub fn maintain_scheduled_sleep(conn: &Connection, config: &mut Json, now: DateT
 
 /// Prepare the next turn: returns {"status": "pending", "id"} on success.
 #[allow(clippy::too_many_lines)]
-pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_idle: bool, allow_autonomous: bool) -> Result<Json> {
+pub fn advance(
+    conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_idle: bool, allow_autonomous: bool,
+    world_snapshot: Option<&Json>,
+) -> Result<Json> {
     if conn
         .query_row("SELECT 1 FROM events WHERE status = 'pending' LIMIT 1", [], |r| r.get::<_, i64>(0))
         .is_ok()
@@ -228,12 +263,21 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
     }
     recover_missed_activity_completion(conn, &config["history"])?;
     let row = next_queued_event(conn, now)?;
+    let queued_event: Option<Json> = row.as_ref().and_then(|r| get_s(r, "input")).and_then(|input| serde_json::from_str(input).ok());
     let deadline = behavior_deadline(config);
     let row_due = row.as_ref().and_then(|r| r.get("due")).and_then(|d| d.as_f64());
-    let autonomous = allow_autonomous && deadline.is_some() && deadline.unwrap() <= crate::py_timestamp(now) && (row_due.is_none() || deadline.unwrap() <= row_due.unwrap());
+    // World events and scheduled activity events that are ready take
+    // precedence over an overdue periodic evaluation; only an incoming event
+    // yields to the timer.
+    let autonomous = allow_autonomous
+        && deadline.is_some()
+        && deadline.unwrap() <= crate::py_timestamp(now)
+        && (row_due.is_none()
+            || (queued_event.as_ref().and_then(|e| e.get("kind")).and_then(|k| k.as_str()) == Some("incoming")
+                && deadline.unwrap() <= row_due.unwrap()));
     let (event, at) = if let Some(row) = &row {
         if !autonomous {
-            let event: Json = serde_json::from_str(get_s(row, "input").unwrap_or("{}"))?;
+            let event: Json = queued_event.clone().unwrap_or_else(|| json!({}));
             let at = DateTime::<Utc>::from_timestamp_micros((row_due.unwrap_or(0.0) * 1_000_000.0).round() as i64).unwrap_or(now);
             (event, at)
         } else {
@@ -326,7 +370,7 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
     }
     let mut recall_event = event.clone();
     let mut recall_stimulus = stimulus.clone();
-    let reflecting = get_s(&event, "kind") == Some("idle") && get_s(&tick["next_history"], "activity") != Some("sleeping");
+    let reflecting = get_s(&event, "kind") != Some("incoming") && get_s(&tick["next_history"], "activity") != Some("sleeping");
     if reflecting {
         let trigger = full_recent.iter().rev().find(|entry| get_s(entry, "status") == Some("resolved"));
         if let Some(trigger) = trigger {
@@ -573,7 +617,7 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
             &cues,
             Some(&Json::Object(rel_baselines)),
         )?;
-        if get_s(&event, "kind") == Some("idle") && get_s(&tick["next_history"], "activity") != Some("sleeping") {
+        if get_s(&event, "kind") != Some("incoming") && get_s(&tick["next_history"], "activity") != Some("sleeping") {
             let interests: Vec<String> = arr(request.get("identity_anchor").and_then(|a| a.get("pleasure_sources")).unwrap_or(&Json::Null))
                 .iter()
                 .filter_map(|v| s(v).filter(|t| !t.trim().is_empty()).map(|t| t.to_string()))
@@ -714,6 +758,74 @@ pub fn advance(conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_i
     if let Some(passage) = passage {
         request.insert("reading".to_string(), passage);
     }
+    let mut request = Json::Object(request);
+    if request.get("behavior_context").is_some() {
+        let mut observations: Option<Vec<String>> = None;
+        if world_snapshot.is_some() || config.get("world_results").is_some() {
+            let mut available = crate::world::inventory(world_snapshot.unwrap_or(&Json::Object(Map::new())))?;
+            if let Some(snapshot) = world_snapshot {
+                let inventory = crate::world::inventory(snapshot)?;
+                observations = Some(
+                    arr(&inventory.get("observations").cloned().unwrap_or(Json::Array(vec![])))
+                        .iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect(),
+                );
+            }
+            let mut branches: std::collections::HashSet<String> = std::collections::HashSet::new();
+            if get_s(config, "character_id").is_some() && get_s(&tick["next_history"], "activity") != Some("sleeping") {
+                let capabilities: std::collections::HashSet<String> = arr(
+                    &config.pointer("/behavior_settings/capabilities").cloned().unwrap_or(Json::Array(vec![])),
+                )
+                .iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect();
+                if let Some(possibilities) = request.pointer("/behavior_context/possibilities").and_then(|p| p.as_array()) {
+                    for item in possibilities {
+                        if get_b(item, "available") == Some(true) {
+                            if let Some(id) = get_s(item, "id") {
+                                if capabilities.contains(id) {
+                                    branches.insert(id.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(tools) = available.get("tools").and_then(|t| t.as_array()) {
+                let filtered: Vec<Json> = tools
+                    .iter()
+                    .filter(|tool| get_s(tool, "branch").map(|b| branches.contains(b)).unwrap_or(false))
+                    .cloned()
+                    .collect();
+                available.as_object_mut().unwrap().insert("tools".to_string(), Json::Array(filtered));
+            }
+            let recent_json = request.get("recent").cloned().unwrap_or(Json::Array(vec![]));
+            let mut recent_action_ids: std::collections::HashSet<String> = arr(&recent_json)
+                .iter()
+                .filter_map(|item| item.pointer("/behavior_resolution/action_id").and_then(|v| v.as_str()).map(String::from))
+                .collect();
+            if let Some(result) = event.get("world_result") {
+                if let Some(id) = get_s(result, "action_id") {
+                    recent_action_ids.insert(id.to_string());
+                }
+            }
+            let results: Vec<Json> = arr(&config.get("world_results").cloned().unwrap_or(Json::Array(vec![])))
+                .iter()
+                .filter(|entry| get_s(entry, "action_id").map(|id| !recent_action_ids.contains(id)).unwrap_or(false))
+                .cloned()
+                .collect();
+            if !results.is_empty() {
+                available.as_object_mut().unwrap().insert("results".to_string(), Json::Array(results));
+            }
+            request.as_object_mut().unwrap().insert("world".to_string(), available);
+        }
+        crate::drives::advance(config, &mut request, &tick["psychosomatic_snapshot"], observations);
+    }
+    let actions = crate::world::outstanding(conn, config)?;
+    crate::focus::prepare(config, &mut request, &actions);
+    let request_map = request.as_object().cloned().unwrap_or_default();
+    let mut request = request_map;
     if let Some(surfaced) = residue::relevant_for_event(
         conn,
         &event,

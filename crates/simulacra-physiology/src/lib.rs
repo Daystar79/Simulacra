@@ -201,7 +201,8 @@ lazy_static! {
     /// scene, then enduring states.
     pub static ref FELT_EMOTION_HALF_LIVES: HashMap<&'static str, f64> = {
         let mut m: HashMap<&'static str, f64> = APPRAISAL_HALF_LIVES.clone();
-        m.insert("curiosity", APPRAISAL_HALF_LIVES["interest"]);
+        // Felt curiosity is a report. Golem's object-bound drive is tracked separately.
+        m.insert("curiosity", SCENE_DAY_SECONDS);
         m.insert("grief", APPRAISAL_HALF_LIVES["loss"]);
         m.insert("embarrassment", SCENE_DAY_SECONDS / 288.0); // ~5 minutes
         m.insert("shame", SCENE_DAY_SECONDS / 144.0);          // ~10 minutes

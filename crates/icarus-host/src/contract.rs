@@ -39,6 +39,7 @@ lazy_static! {
             "notebook",
             "need_deferral",
             "presentation",
+            "focus",
         ]
         .into_iter()
         .collect()
@@ -270,20 +271,20 @@ pub fn allowed_keys_for(turn: TurnType) -> &'static [&'static str] {
     match turn {
         TurnType::Incoming => &[
             "presentation", "appraisal", "experience", "remember", "need_deferral",
-            "goal_events", "motivation_events", "plans", "dialect", "action", "outcome",
+            "goal_events", "motivation_events", "plans", "dialect", "action", "outcome", "focus",
         ],
         TurnType::Behavior => &[
             "behavior", "action", "outcome", "activity", "need_deferral",
-            "goal_events", "motivation_events", "plans", "dialect",
+            "goal_events", "motivation_events", "plans", "dialect", "focus",
         ],
         TurnType::Reading => &[
             "action", "outcome", "activity", "learning", "notebook",
-            "goal_events", "motivation_events", "plans",
+            "goal_events", "motivation_events", "plans", "focus",
         ],
-        TurnType::Sleep => &["activity", "dream", "need_deferral"],
+        TurnType::Sleep => &["activity", "dream", "need_deferral", "focus"],
         TurnType::ContactResponse => &[
             "presentation", "outcome", "appraisal", "behavior",
-            "goal_events", "motivation_events", "plans", "dialect",
+            "goal_events", "motivation_events", "plans", "dialect", "focus",
         ],
     }
 }

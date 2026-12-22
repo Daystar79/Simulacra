@@ -282,13 +282,19 @@ pub fn build_packet_tiers(request: &Json, context: &Json) -> Json {
     let body = context.get("body").cloned().unwrap_or(Json::Object(Map::new()));
     let stored_body = request.pointer("/tick/psychosomatic_snapshot/autonomic_state").cloned().unwrap_or(Json::Object(Map::new()));
     let regime = super::plain::host_cognitive_regime(&stored_body);
-    let mut must_fields: Vec<String> = ["event", "character_id", "identity_anchor", "voice_contract", "character", "pressing_needs", "app_render"]
+    let mut must_fields: Vec<String> = ["event", "character_id", "identity_anchor", "voice_contract", "character", "pressing_needs", "app_render", "attention"]
         .iter()
         .filter(|f| context.get(**f).is_some())
         .map(|f| f.to_string())
         .collect();
     if get_s(&request["event"], "trigger") == Some("behavior_timer") {
-        for field in ["behavior_context", "goal_guidance"] {
+        for field in ["behavior_context", "goal_guidance", "world"] {
+            if context.get(field).is_some() && !must_fields.iter().any(|f| f == field) {
+                must_fields.push(field.to_string());
+            }
+        }
+    } else if context.get("world").and_then(|w| w.get("tools")).and_then(|t| t.as_array()).map(|a| !a.is_empty()).unwrap_or(false) {
+        for field in ["behavior_context", "goal_guidance", "world"] {
             if context.get(field).is_some() && !must_fields.iter().any(|f| f == field) {
                 must_fields.push(field.to_string());
             }
@@ -546,7 +552,7 @@ pub fn decision_context(request: &Json) -> Json {
     }
     let catalog = crate::stages::psychology::realm_psychology_catalog(None);
     for key in [
-        "character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives",
+        "character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives", "world", "attention",
         "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "decision_residue",
         "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "body_echo",
         "expectations", "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations",
@@ -565,6 +571,8 @@ pub fn decision_context(request: &Json) -> Json {
                 "identity_anchor" => super::plain::model_identity_anchor(v, psychology_present, &catalog),
                 "decision_residue" => super::plain::model_residue(v),
                 "recalled_memories" => Json::Array(arr(v).iter().map(super::plain::plain_memory).collect()),
+                "world" => super::plain::plain_world(v),
+                "behavior_context" => super::plain::plain_behavior(v),
                 _ => v.clone(),
             };
             context.insert(key.to_string(), projected);
@@ -610,7 +618,7 @@ pub fn decision_context(request: &Json) -> Json {
     let event = &request["event"];
     if get_s(event, "trigger") == Some("behavior_timer") && get_s(event, "kind") == Some("idle") {
         let mut parts: Vec<String> = vec![
-            "For Autonomous Actions, consider current needs, goals, activity, and behavior_context. Use behavior.choice=select with a branch ID, continue, interrupt, or defer. Consider listed interests and projects. If you choose to do nothing, return behavior.choice=inactive. A body check alone is incomplete.".to_string(),
+            "In your own time, consider current needs, goals, activity, and behavior_context. Use behavior.choice=select with a branch ID, continue, interrupt, or defer. Consider listed interests and projects. If you choose to do nothing, return behavior.choice=inactive. A body check alone is incomplete.".to_string(),
             "Use timed activity for sleep, meals, or ongoing work. Check available food and recent meals. Address pressing needs or give need_deferral. Record actual outcomes and experience.stimulus.".to_string(),
             "Every decision must include body_check with ate and slept booleans and sensation \"none\" or \"felt\". Use the prepared IDs.".to_string(),
             "To deliberately recall something private, give experience.stimulus.memory_cues for the next turn.".to_string(),
@@ -624,12 +632,22 @@ pub fn decision_context(request: &Json) -> Json {
         if context.get("dream_opportunity").is_some() {
             parts.push("Use dream for any private dream and preserve sleep until an eligible wake.".to_string());
         }
+        if context.get("behavior_context").and_then(|b| b.get("drives")).is_some() {
+            parts.push("Boredom and curiosity can inform your choice. You may leave a target open or choose to rest.".to_string());
+        }
         if let Some(contacts) = context.get("behavior_context").and_then(|b| b.get("contacts")).and_then(|c| c.as_array()) {
             if contacts.iter().any(|c| get_b(c, "available") == Some(true)) {
                 parts.push("For authorized contact use behavior select with branch=contact, recipient and message. Wait for the actual delivery or response before recording an outcome.".to_string());
             }
         }
         context.insert("goal_guidance".to_string(), json!(parts.join(" ")));
+    }
+    if context.get("world").and_then(|w| w.get("tools")).and_then(|t| t.as_array()).map(|a| !a.is_empty()).unwrap_or(false) {
+        let combined = match context.get("goal_guidance").and_then(|g| g.as_str()) {
+            Some(existing) if !existing.is_empty() => format!("{existing} For an action using a world tool, select its branch and include behavior.tool_call with id and arguments. Wait for the host result before reporting progress."),
+            _ => "For an action using a world tool, select its branch and include behavior.tool_call with id and arguments. Wait for the host result before reporting progress.".to_string(),
+        };
+        context.insert("goal_guidance".to_string(), json!(combined));
     }
     // Obligations sit right after the event so a host meets the instruction
     // before the load it governs.

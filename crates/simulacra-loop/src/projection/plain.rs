@@ -192,12 +192,17 @@ pub fn plain_event(scene: &Json) -> Json {
             "activity_due" => {
                 plain.insert("activity_that_came_due".to_string(), v.clone());
             }
+            "world_result" => {
+                plain.insert("observed_world_change".to_string(), plain_world_result(v));
+            }
             _ => {
                 plain.insert(k.clone(), v.clone());
             }
         }
     }
-    if get_s(scene, "trigger") == Some("behavior_timer") {
+    if scene.get("world_result").is_some() {
+        plain.insert("what_this_turn_is".to_string(), json!(WORLD_RESULT_SENTENCE));
+    } else if get_s(scene, "trigger") == Some("behavior_timer") {
         plain.insert(
             "what_this_turn_is".to_string(),
             json!("This is your own time, and a moment has come to decide whether you want to do anything with it. Doing nothing is a real choice."),
@@ -241,6 +246,104 @@ fn delivery_plain(value: &str) -> String {
         .find(|(k, _)| *k == value)
         .map(|(_, t)| t.to_string())
         .unwrap_or_else(|| words(value))
+}
+
+pub const WORLD_OUTCOMES: &[(&str, &str)] = &[
+    ("tool_pending", "The action is waiting for the host."),
+    ("tool_in_flight", "An attempt is underway. Its result is unconfirmed."),
+    ("completed", "The host confirmed the action completed."),
+    ("unavailable", "The tool was unavailable. The action did not happen."),
+    ("blocked", "The action was blocked."),
+    ("failed", "The attempt failed."),
+    ("unknown", "The attempt's outcome is unknown."),
+];
+
+pub fn world_outcome(value: &str) -> String {
+    WORLD_OUTCOMES
+        .iter()
+        .find(|(k, _)| *k == value)
+        .map(|(_, t)| t.to_string())
+        .unwrap_or_else(|| words(value))
+}
+
+/// A verified world result, said plainly.
+pub fn plain_world_result(entry: &Json) -> Json {
+    let mut plain = Map::new();
+    if let Some(status) = get_s(entry, "status") {
+        plain.insert("how_it_came_out".to_string(), json!(world_outcome(status)));
+    }
+    if let Some(result) = entry.get("result") {
+        plain.insert("observed_world_result".to_string(), result.clone());
+    }
+    Json::Object(plain)
+}
+
+/// The frozen world inventory for this turn, with results said plainly.
+pub fn plain_world(world: &Json) -> Json {
+    let Some(obj) = world.as_object() else { return world.clone() };
+    let mut plain = obj.clone();
+    if let Some(results) = plain.get("results").and_then(|r| r.as_array()) {
+        plain.insert(
+            "results".to_string(),
+            Json::Array(results.iter().map(plain_world_result).collect()),
+        );
+    }
+    Json::Object(plain)
+}
+
+/// behavior_context in model terms: drives lose their band codes and sources.
+pub fn plain_behavior(context: &Json) -> Json {
+    let Some(obj) = context.as_object() else { return context.clone() };
+    let mut plain = obj.clone();
+    if let Some(drives) = plain.get("drives").cloned() {
+        if drives.is_object() {
+            let mut plain_drives = Map::new();
+            if let Some(boredom) = drives.get("boredom") {
+                let mut b = Map::new();
+                if let Some(b_obj) = boredom.as_object() {
+                    for (k, v) in b_obj {
+                        b.insert(if k == "band" { "how_strong".to_string() } else { k.clone() }, v.clone());
+                    }
+                }
+                plain_drives.insert("boredom".to_string(), Json::Object(b));
+            }
+            if let Some(curiosity) = drives.get("curiosity").and_then(|c| c.as_array()) {
+                let items: Vec<Json> = curiosity
+                    .iter()
+                    .map(|target| {
+                        let mut t = Map::new();
+                        if let Some(t_obj) = target.as_object() {
+                            for (k, v) in t_obj {
+                                if k == "source" {
+                                    continue;
+                                }
+                                t.insert(if k == "band" { "how_strong".to_string() } else { k.clone() }, v.clone());
+                            }
+                        }
+                        Json::Object(t)
+                    })
+                    .collect();
+                plain_drives.insert("curiosity".to_string(), Json::Array(items));
+            }
+            plain.insert("drives".to_string(), Json::Object(plain_drives));
+        }
+    }
+    if let Some(possibilities) = plain.get("possibilities").and_then(|p| p.as_array()) {
+        let items: Vec<Json> = possibilities
+            .iter()
+            .map(|item| {
+                let mut p = Map::new();
+                for key in ["id", "available"] {
+                    if let Some(v) = item.get(key) {
+                        p.insert(key.to_string(), v.clone());
+                    }
+                }
+                Json::Object(p)
+            })
+            .collect();
+        plain.insert("possibilities".to_string(), Json::Array(items));
+    }
+    Json::Object(plain)
 }
 
 /// Past turns keep her words and lose their bookkeeping.
@@ -294,7 +397,14 @@ pub fn plain_recent(recent: &[Json]) -> Vec<Json> {
                 .get("delivery_status")
                 .or_else(|| resolution.get("status"))
                 .and_then(|v| v.as_str());
-            if let Some(o) = outcome {
+            if resolution.get("action_id").is_some() {
+                if let Some(o) = outcome {
+                    plain.insert("how_it_came_out".to_string(), json!(world_outcome(o)));
+                }
+                if let Some(result) = resolution.get("result").and_then(|v| v.as_str()) {
+                    plain.insert("observed_world_result".to_string(), json!(result));
+                }
+            } else if let Some(o) = outcome {
                 plain.insert("how_it_came_out".to_string(), json!(delivery_plain(o)));
             }
             for key in ["delivery_id", "acquired_branch"] {
@@ -802,6 +912,7 @@ pub fn model_residue(residue: &Json) -> Json {
 /// request is the better habit).
 pub const OWN_TIME_SENTENCE: &str = "This is your own time. Nobody new has arrived, and the moment is yours to spend or leave quiet.";
 pub const BEHAVIOR_TIMER_SENTENCE: &str = "This is your own time, and a moment has come to decide whether you want to do anything with it. Doing nothing is a real choice.";
+pub const WORLD_RESULT_SENTENCE: &str = "The host has reported what happened to something you started.";
 
 /// Map a projected event back to its turn kind: explicit `kind` first (raw
 /// payloads), then the documented plain sentences.
@@ -814,6 +925,7 @@ pub fn event_kind_of(event: &Json) -> Option<String> {
         Some("Someone has spoken to you, and this turn answers them.") => Some("incoming".to_string()),
         Some("Something you planned has come due.") => Some("plan".to_string()),
         Some("Something has happened around you.") => Some("world".to_string()),
+        Some(s) if s == WORLD_RESULT_SENTENCE => Some("world".to_string()),
         Some(s) if s.starts_with("A note has been left for you in daylight") => Some("daylight".to_string()),
         _ => None,
     }

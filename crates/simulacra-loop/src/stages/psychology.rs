@@ -301,7 +301,7 @@ pub fn perceptual_warp(profile: &Map<String, Value>, mode: &str, wound: &str, gi
 }
 
 /// Python's `round`: half to even.
-fn py_round(x: f64) -> f64 {
+pub fn py_round(x: f64) -> f64 {
     let f = x.floor();
     let d = x - f;
     if d == 0.5 {

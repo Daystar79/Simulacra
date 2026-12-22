@@ -333,11 +333,14 @@ class TestEndogenousBehavior(unittest.TestCase):
         self.assertEqual(self.operation("world-result", result=result_path), self.operation("world-result", result=result_path))
         self.assertEqual(self.operation("behavior-metrics")["applied_actions"], 1)
         self.assertEqual(self.operation("world-actions")["actions"], [])
-
-        self.configure(interval_seconds=30)
+        self.assertEqual(loop.check_character_wake(self.db, character_id="mira")["reason"], "scheduled_event")
+        with loop.transaction(self.db) as conn:
+            receipt, = conn.execute("SELECT id FROM events WHERE status='queued'").fetchall()
+            self.assertTrue(receipt["id"].startswith("world-result:"))
 
         def resolve_next(request):
             self.assertEqual(request["recent"][-1]["observed_world_result"], "Saved draft.md.")
+            self.assertEqual(request["event"]["observed_world_change"]["observed_world_result"], "Saved draft.md.")
             self.assertNotIn("A rough verse.", json.dumps(request))
             return choose(request)
 
@@ -349,11 +352,68 @@ class TestEndogenousBehavior(unittest.TestCase):
         self.assertEqual(self.operation("behavior-metrics")["applied_actions"], 1)
 
         with loop.transaction(self.db) as conn:
+            now = datetime.now(timezone.utc)
+            loop.advance(conn, loop.runtime_config(conn), now)
+            receipt = loop.pending_request(conn)
+            self.assertEqual(receipt["event"]["world_result"]["status"], "unavailable")
+            loop.resolve(conn, self.resolve(receipt), receipt["tick"]["next_history"], now)
             later = datetime.now(timezone.utc) + timedelta(hours=3)
             loop.advance(conn, loop.runtime_config(conn), later)
             packet = loop.decision_context(loop.pending_request(conn))
             self.assertEqual(packet["recent"], [])
             self.assertIn("Saved draft.md.", [item.get("observed_world_result") for item in packet["world"]["results"]])
+
+    def test_environment_change_can_start_work_between_clock_evaluations(self):
+        inventory = {"tools": [{"id": "draft", "branch": "write", "description": "Save a private draft"}]}
+        event = self.event("delivery-of-notes", 10, context="The notes for the verse are available.")
+
+        def choose(request):
+            self.assertIn("behavior.tool_call", request["goal_guidance"])
+            self.assertIn("drives", request["behavior_context"])
+            return {"behavior": {"choice": "select", "branch": "write",
+                                 "tool_call": {"id": "draft", "arguments": {"text": "A rough verse."}}}}
+
+        action = self.turn(event, choose, world_snapshot=inventory)
+        self.assertEqual(action["behavior_status"], "tool_pending")
+        self.configure(interval_seconds=30)
+        later = self.event("updated-notes", 40, context="There is an additional verse.")
+        self.assertEqual(self.turn(later, choose, world_snapshot=inventory)["id"], later["id"])
+        self.assertEqual(self.operation("behavior-metrics")["timer_evaluations"], 0)
+
+    def test_world_result_does_not_interrupt_sleep(self):
+        inventory = {"tools": [{"id": "draft", "branch": "write", "description": "Save a private draft"}]}
+        inventory_path = self.root / "world.json"
+        inventory_path.write_text(json.dumps(inventory))
+        event = self.event("write-notes", 10, context="The notebook is on the desk.")
+        self.turn(event, lambda _: {"behavior": {"choice": "select", "branch": "write",
+                  "tool_call": {"id": "draft", "arguments": {"text": "A rough verse."}}}}, world_snapshot=inventory)
+        action = self.operation("world-claim", inventory=inventory_path)["action"]
+        self.turn(self.event("bedtime", 20), lambda _: {
+            "body_check": {**BODY_CHECK, "slept": True},
+            "activity": {"op": "start", "id": "bed", "kind": "sleep", "state": "sleeping", "duration_seconds": 3600},
+        })
+        result_path = self.root / "receipt.json"
+        result_path.write_text(json.dumps({"id": action["id"], "status": "completed", "result": "Saved draft.md."}))
+        self.operation("world-result", result=result_path)
+        self.assertFalse(loop.check_character_wake(self.db, character_id="mira")["wake"])
+        with loop.transaction(self.db) as conn:
+            config = loop.runtime_config(conn)
+            self.assertEqual(config["history"]["activity"], "sleeping")
+            self.assertEqual(config["world_results"][-1]["result"], "Saved draft.md.")
+
+    def test_failed_world_action_keeps_the_independent_conversation_reply(self):
+        inventory = {"tools": [{"id": "draft", "branch": "write", "description": "Save a private draft"}]}
+        event = self.event("discuss-verse", 10, kind="incoming", text="What are you working on?")
+        action = self.turn(event, lambda _: {
+            "reply": "I'm working on a verse.",
+            "behavior": {"choice": "select", "branch": "write",
+                         "tool_call": {"id": "draft", "arguments": {"text": "A rough verse."}}},
+        }, world_snapshot=inventory)
+        inventory_path = self.root / "world.json"
+        inventory_path.write_text('{"tools": []}')
+        self.assertIsNone(self.operation("world-claim", inventory=inventory_path)["action"])
+        retry, = loop.wake_character(self.db, lambda _: self.fail("Expected the saved reply"), event=event)["events"]
+        self.assertEqual(retry["reply"], action["reply"])
 
     def test_golem_keeps_drive_readings_across_wakes_and_allows_inactivity(self):
         self.card.write_text("name: Mira\ngoals:\n  verse: {objective: Draft a verse}\n", encoding="utf-8")

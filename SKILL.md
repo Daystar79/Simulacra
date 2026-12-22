@@ -58,7 +58,7 @@ The host owns any scheduler/heartbeat. A plan only runs when `wake_character` or
 
 ### Autonomous Actions
 
-For a host with tools, poll the current environment before preparing an autonomous turn. Pass in the authorized inventory and execute only the tool selected through the action claim and result contract. [Host world and Golem drives](Framework/Endogenous_Behavior.md#act-in-the-host-environment)
+For a host with tools, poll the environment when preparing a decision. Forward observations and tool results as they occur. Pass in the authorized inventory and execute the selected tool through the action claim and result contract. [Host world and Golem drives](Framework/Endogenous_Behavior.md#act-in-the-host-environment)
 
 Use the prepared turn's `goal_guidance`, available resources, and the character's priorities to choose how they spend their time. Leisure, rest, goal progress, and private reflection are all valid choices. Record private activity in `action` and `outcome`. Return `reply` only when the character has a reason to share something.
 

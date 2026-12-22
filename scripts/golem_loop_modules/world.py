@@ -1,12 +1,14 @@
 """Trusted host inventory and receipts for effects outside the simulation."""
 
 import json
+from datetime import datetime
 
 from golem_loop_modules.behavior import BASE, identifier, short_text
 from golem_loop_modules.decision_packet import PacketError
 
 RESULTS = {"completed", "unavailable", "blocked", "failed", "unknown"}
 QUEUE_LIMIT = 16
+RECEIPT_PREFIX = "world-result:"
 
 
 def inventory(snapshot):
@@ -41,25 +43,27 @@ def select(config, request, decision):
     if "tool_call" not in choice:
         return None
     call = choice["tool_call"]
-    if (choice.get("choice") != "select" or request["event"].get("trigger") != "behavior_timer"
-            or request["tick"]["next_history"]["activity"] != "awake"
+    if (choice.get("choice") != "select" or request["tick"]["next_history"]["activity"] == "sleeping"
             or choice.keys() - {"choice", "branch", "reason", "tool_call"}
             or not isinstance(call, dict) or call.keys() != {"id", "arguments"}
             or not isinstance(call.get("id"), str) or not isinstance(call.get("arguments"), dict)):
-        raise PacketError("Use a world tool only with an awake Autonomous Actions selection and a tool ID and arguments")
+        raise PacketError("While awake, select an available world tool using its branch, ID, and arguments")
     available = (request.get("world") or {}).get("tools", [])
     if not any(tool["id"] == call["id"] and tool["branch"] == choice["branch"] for tool in available):
-        raise PacketError("Choose a world tool advertised for this turn and its matching branch")
+        raise PacketError("Choose an available world tool and its matching branch")
     try:
         arguments = json.dumps(call["arguments"], ensure_ascii=False, allow_nan=False).encode("utf-8")
     except (TypeError, ValueError) as error:
         raise PacketError("World tool arguments must be finite JSON") from error
     if len(arguments) > 16000:
         raise PacketError("World tool arguments exceed 16000 bytes")
-    if decision.keys() - {"id", "character_id", "behavior", "body_check", "need_deferral"}:
+    allowed = {"id", "character_id", "behavior", "body_check", "need_deferral"}
+    if request["event"]["kind"] == "incoming":
+        allowed |= {"reply", "presentation"}
+    if decision.keys() - allowed:
         raise PacketError("Report world effects only after the host confirms the result")
     if not config.get("character_id") or len(config.get("world_action_queue", [])) >= QUEUE_LIMIT:
-        raise PacketError("The private world action queue is unavailable. Choose another way to spend this turn.")
+        raise PacketError("The private world action queue is unavailable. Choose another way to proceed.")
     return {"status": "tool_pending", "tool": call["id"], "branch": choice["branch"],
             "action_id": f"{config['character_id']}:{request['event']['id']}"}
 
@@ -95,11 +99,21 @@ def _remove(db, config, event_id):
                (json.dumps(config["world_action_queue"]),))
 
 
-def _record_result(db, config, result):
+def _record_result(db, config, result, event_id, now):
     history = [entry for entry in config.get("world_results", []) if entry["action_id"] != result["action_id"]]
     config["world_results"] = [*history[-7:], result]
     db.execute("UPDATE runtime SET data=json_set(data, '$.world_results', json(?)) WHERE id=1",
                (json.dumps(config["world_results"]),))
+    # Work can finish while the character sleeps. Keep the result for the
+    # next natural wake without interrupting a sleep she already chose.
+    if config["history"].get("activity") == "sleeping":
+        return
+    last = config["history"].get("last_event_at")
+    due = max(now, datetime.fromisoformat(last)) if last else now
+    receipt_id = f"{RECEIPT_PREFIX}{event_id}:{result['status']}"
+    receipt = {"id": receipt_id, "kind": "world", "at": due.isoformat(), "world_result": result}
+    db.execute("INSERT OR IGNORE INTO events (id, due, input) VALUES (?, ?, ?)",
+               (receipt_id, due.timestamp(), json.dumps(receipt)))
 
 
 def pending(db, config):
@@ -117,7 +131,8 @@ def claim(db, config, snapshot, now):
         if result["status"] != "tool_pending":
             continue
         if result["branch"] not in capabilities or (result["tool"], result["branch"]) not in available:
-            _record_result(db, config, _update(db, event_id, result, "unavailable", now))
+            recorded = _update(db, event_id, result, "unavailable", now)
+            _record_result(db, config, recorded, event_id, now)
             _remove(db, config, event_id)
             continue
         _update(db, event_id, result, "tool_in_flight", now)
@@ -146,7 +161,8 @@ def acknowledge(db, config, confirmation, now):
     if result["status"] != status or result.get("result") != detail:
         if result["status"] not in {"tool_in_flight", "unknown"}:
             raise ValueError("Claim a world action before recording its result")
-        _record_result(db, config, _update(db, event_id, result, status, now, detail))
+        recorded = _update(db, event_id, result, status, now, detail)
+        _record_result(db, config, recorded, event_id, now)
         if status != "unknown":
             _remove(db, config, event_id)
     return {"id": action_id, "status": status}

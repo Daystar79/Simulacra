@@ -72,7 +72,7 @@ def advance(config, request, snapshot, *, observations=None):
         "boredom": boredom, "targets": targets, "observations": seen,
         "activity": focus, "bookmarks": bookmarks, "last_result": last_result,
     }
-    if request["event"].get("trigger") == "behavior_timer" and snapshot["autonomic_state"]["activity"] == "awake":
+    if snapshot["autonomic_state"]["activity"] != "sleeping":
         band = cue_band(boredom) or "quiet"
         request["behavior_context"]["drives"] = {
             "boredom": {"level": round(boredom, 1), "band": band},

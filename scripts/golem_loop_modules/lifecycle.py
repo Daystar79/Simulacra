@@ -432,6 +432,8 @@ def enqueue(connection, event, history, now, *, actor_id=None):
     event_id = event.get("id")
     if not isinstance(event_id, str) or not event_id.strip() or event_id.startswith("idle:"):
         raise ValueError("Event id must be nonempty and cannot begin with idle:")
+    if event_id.startswith(world.RECEIPT_PREFIX) or "world_result" in event:
+        raise ValueError("World result events are created from verified host receipts")
     if event.get("kind") not in ("incoming", "plan", "world"):
         raise ValueError("Event kind must be incoming, plan, or world")
     stimulus = event.get("stimulus", {})
@@ -1135,8 +1137,12 @@ def wake_status(connection, config, now):
         reason = "idle_timer"
     else:
         reason = "behavior_timer"
-    queued = connection.execute("SELECT min(due) FROM events WHERE status='queued'").fetchone()[0]
-    if queued is not None and (queued < deadline or (queued == deadline and reason == "idle_timer")):
+    ready_event = next_queued_event(connection, now)
+    queued = ready_event["due"] if ready_event is not None else connection.execute(
+        "SELECT min(due) FROM events WHERE status='queued'"
+    ).fetchone()[0]
+    event_precedes_clock = ready_event is not None and json.loads(ready_event["input"])["kind"] != "incoming"
+    if queued is not None and (event_precedes_clock or queued < deadline or (queued == deadline and reason == "idle_timer")):
         deadline, reason = queued, "scheduled_event"
     if deadline <= now.timestamp():
         result = {"status": "ready", "wake": True, "reason": reason, **dispatch}
@@ -1206,11 +1212,12 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True, 
         return {"status": "waiting_for_host"}
     recover_missed_activity_completion(connection, config["history"])
     row = next_queued_event(connection, now)
+    queued_event = json.loads(row["input"]) if row else None
     deadline = behavior_deadline(config)
     autonomous = (allow_autonomous and deadline is not None and deadline <= now.timestamp()
-                  and (row is None or deadline <= row["due"]))
+                  and (row is None or (queued_event["kind"] == "incoming" and deadline <= row["due"])))
     if row and not autonomous:
-        event = json.loads(row["input"])
+        event = queued_event
         at = datetime.fromtimestamp(row["due"], timezone.utc)
     elif autonomous or (allow_idle and deadline is None and now.timestamp() >= config["idle_at"]):
         at = datetime.fromtimestamp(row["due"], timezone.utc) if row else now
@@ -1384,7 +1391,7 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True, 
                                              if isinstance(memory.get("summary"), str))]),
             baselines=rel_baselines,
         )
-        if event["kind"] == "idle" and tick["next_history"]["activity"] != "sleeping":
+        if event["kind"] != "incoming" and tick["next_history"]["activity"] != "sleeping":
             interests = [item for item in request["identity_anchor"].get("pleasure_sources") or []
                          if isinstance(item, str) and item.strip()][:4]
             projects = [
@@ -1498,11 +1505,13 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True, 
             if world_snapshot is not None:
                 observations = available["observations"]
             branches = set()
-            if config.get("character_id") and tick["next_history"]["activity"] == "awake":
+            if config.get("character_id") and tick["next_history"]["activity"] != "sleeping":
                 branches = {item["id"] for item in request["behavior_context"]["possibilities"]
                             if item["available"] and item["id"] in config["behavior_settings"]["capabilities"]}
             available["tools"] = [tool for tool in available["tools"] if tool["branch"] in branches]
             recent_action_ids = {item.get("behavior_resolution", {}).get("action_id") for item in recent}
+            if event.get("world_result"):
+                recent_action_ids.add(event["world_result"]["action_id"])
             results = [entry for entry in config.get("world_results", []) if entry["action_id"] not in recent_action_ids]
             if results:
                 available["results"] = results

@@ -1145,10 +1145,14 @@ def _plain_event(scene):
             plain["how_they_answered_you"] = _RESPONSE_PLAIN.get(value, value)
         elif key == "activity_due":
             plain["activity_that_came_due"] = value
+        elif key == "world_result":
+            plain["observed_world_change"] = _plain_world_result(value)
         else:
             plain[key] = value
     kind = scene.get("kind")
-    if scene.get("trigger") == "behavior_timer":
+    if scene.get("world_result"):
+        plain["what_this_turn_is"] = "The host has reported what happened to something you started."
+    elif scene.get("trigger") == "behavior_timer":
         # The timer is machinery, but the moment it creates isn't. A host
         # that branched on the trigger can branch on this sentence, which
         # the contract documents exactly.
@@ -1344,12 +1348,13 @@ def _plain_behavior(context):
 def _plain_world(world):
     plain = dict(world)
     if "results" in plain:
-        plain["results"] = [
-            {"how_it_came_out": _WORLD_OUTCOMES[entry["status"]],
-             **({"observed_world_result": entry["result"]} if entry.get("result") else {})}
-            for entry in plain["results"]
-        ]
+        plain["results"] = [_plain_world_result(entry) for entry in plain["results"]]
     return plain
+
+
+def _plain_world_result(entry):
+    return {"how_it_came_out": _WORLD_OUTCOMES[entry["status"]],
+            **({"observed_world_result": entry["result"]} if entry.get("result") else {})}
 
 
 _REGISTER_PLAIN = {
@@ -1830,6 +1835,8 @@ def build_packet_tiers(request, context):
     ) if context.get(field)]
     if (request.get("event") or {}).get("trigger") == "behavior_timer":
         must_fields.extend(field for field in ("behavior_context", "goal_guidance", "world") if context.get(field))
+    elif (context.get("world") or {}).get("tools"):
+        must_fields.extend(("behavior_context", "goal_guidance", "world"))
     if body.get("how_your_thinking_sits"):
         # Keep the sentence with the body it describes, and make its
         # priority explicit here instead of shipping it twice.
@@ -2136,7 +2143,7 @@ def decision_context(request):
         context["voice_drift"] = _plain_drift(voice_drift)
     if event.get("trigger") == "behavior_timer" and event["kind"] == "idle":
         guidance = [
-            "For Autonomous Actions, consider current needs, goals, activity, and behavior_context. "
+            "In your own time, consider current needs, goals, activity, and behavior_context. "
             "Use behavior.choice=select with "
             "a branch ID, continue, interrupt, or defer. Consider listed interests and projects. "
             "If you choose to do nothing, return behavior.choice=inactive. A body check alone is incomplete.",
@@ -2158,15 +2165,18 @@ def decision_context(request):
             guidance.append("Use dream for any private dream and preserve sleep until an eligible wake.")
         if (context.get("behavior_context") or {}).get("drives"):
             guidance.append("Boredom and curiosity can inform your choice. You may leave a target open or choose to rest.")
-        if (context.get("world") or {}).get("tools"):
-            guidance.append("For a world tool, select its branch and give behavior.tool_call with id and arguments. "
-                            "Use the listed tool for the endeavor you chose. Wait for the host result before reporting progress.")
         if any(contact["available"] for contact in (context.get("behavior_context") or {}).get("contacts", [])):
             guidance.append(
                 "For authorized contact use behavior select with branch=contact, recipient and message. "
                 "Wait for the actual delivery or response before recording an outcome."
             )
         context["goal_guidance"] = " ".join(guidance)
+    if (context.get("world") or {}).get("tools"):
+        context["goal_guidance"] = " ".join(filter(None, (
+            context.get("goal_guidance"),
+            "For an action using a world tool, select its branch and include behavior.tool_call with id and arguments. "
+            "Wait for the host result before reporting progress.",
+        )))
     tiers = build_packet_tiers(request, context)
     # Obligations shouldn't sit at the far end of a packet a host may need
     # to shorten. Field trimming is still the contract, but putting the

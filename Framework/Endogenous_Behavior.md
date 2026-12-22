@@ -1,6 +1,6 @@
 # Autonomous Actions
 
-Golem advances body state and scene time. Simulacra uses the resulting state, feelings, commitments, and memories to decide whether to act. The host executes supported choices and records their results. An unprompted turn can resolve in silence. A character can keep a refusal, change its mind, continue an activity, or put its own interests first.
+The synthetic person persists in an environment with a clock, ongoing activities, and commitments. Golem accounts for elapsed time and changes in the body. Simulacra can reconsider what to do when something changes, when work finishes, or when the clock offers time to reflect. The host executes supported choices and records their results. The runtime serializes decisions so every event sees consistent state. Activity and elapsed time carry across decisions, quiet periods, and restarts.
 
 ## Configure the host
 
@@ -18,7 +18,7 @@ For each participating profile, call `golem loop ... configure-behavior settings
 
 The host lists simulated capabilities after checking the current environment and resources. The contact keys are stable host recipient IDs. The channel is an opaque route resolved by the host. An empty contact map disables outbound contact. A configured route represents standing permission. Apply channel availability, audience rules, and opt-outs at delivery as well. The runtime rechecks configured routes, quiet hours in UTC, and pacing when a worker claims a message. A blocked attempt finishes without automatic redelivery.
 
-Continue to run the normal heartbeat on a schedule. Each profile has a persisted evaluation deadline independent of incoming turns. Earlier queued events retain their order. At the next eligible queue position, Golem gives the timer priority over newer input. One wake processes at most one autonomous evaluation and still honors the normal event limit. Missed evaluations collapse into one opportunity. Scheduled activity events keep their own due times.
+Keep the host scheduler running and forward environmental observations as they arrive. World events and scheduled activity events that are ready take precedence over an overdue periodic evaluation. Each profile also has a persisted deadline for an unprompted opportunity to reconsider. Missed clock opportunities collapse into one evaluation. Scheduled activities keep their own due times, and host workers can continue work during periods with no model call.
 
 Clock-triggered autonomous evaluations send shorter decision instructions. When the character chooses `inactive`, the private resolution receipt includes `next_wake_at`, the earliest queued event or next evaluation deadline at resolution time. A host with a timer can wake at that time and handle incoming or newly scheduled events sooner. A host that already uses a heartbeat can keep it. The timestamp is operational metadata and stays out of user-facing messages.
 
@@ -67,7 +67,7 @@ An unavailable or blocked action retains the original intention in the private e
 
 ## Act in the host environment
 
-The environment and host provide the character's world between conversations. When the timer is due, the host polls the character's authorized tools and resources. Pass the inventory through `prepare --world inventory.json` or `wake_character(..., world_snapshot=inventory)`. The inventory describes current availability. Send physical sensory measurements through the existing event stimulus contract.
+The environment and host provide the character's world at all times. Poll the character's authorized tools and resources when preparing a decision prompted by a world event, activity deadline, conversation, or clock check. Pass the inventory through `prepare --world inventory.json` or `wake_character(..., world_snapshot=inventory)`. Use `kind: world` for an environmental observation that should reach the person as it occurs. Send physical sensory measurements through the existing event stimulus contract.
 
 ```json
 {
@@ -78,7 +78,7 @@ The environment and host provide the character's world between conversations. Wh
 }
 ```
 
-The runtime freezes this inventory in the prepared turn. Simulacra chooses the endeavor and sends `behavior.choice` as `select`, the tool's `branch`, and `behavior.tool_call` with the advertised `id` and an `arguments` object. Include the usual event IDs and `body_check`. A tool choice queues one action. Use later turns for actual outcomes, bodily effects, and project progress after a result is known.
+The runtime retains the observed inventory with that event. Simulacra chooses an endeavor and sends `behavior.choice` as `select`, the tool's `branch`, and `behavior.tool_call` with the advertised `id` and an `arguments` object. Include the usual event IDs and `body_check`. The host can carry out the selected action independently of any further inference call. Project progress can reflect the result once the host verifies it.
 
 The host worker follows the same bound character route for each step.
 
@@ -87,13 +87,13 @@ The host worker follows the same bound character route for each step.
 3. Report the observed outcome with `world-result result.json`. Use `id`, `status` (`completed`, `failed`, `blocked`, `unavailable`, or `unknown`), and a brief `result` describing what happened. `completed` requires that description. Keep secrets, filesystem paths, and raw tool output off the model and public routes.
 4. Use `world-actions` to reconcile an attempt interrupted after claim. An unconfirmed attempt is never handed out a second time. A tool missing during a fresh check is recorded as unavailable.
 
-Private action results are available on later turns, including delayed confirmations. Tool registrations and access remain host-owned. External publication requires the host's existing approval policy.
+A new tool result queues a timestamped world event so the host can invite a follow-up immediately. Exact receipt retries create one event. If a result arrives while the character is sleeping, it is kept for their next natural wake. Tool registrations and access remain host-owned. External publication requires the host's existing approval policy.
 
 ## Boredom and curiosity
 
 Golem persists both readings in the character's existing runtime state and updates them from elapsed time once per prepared event. Awake repetition can build boredom. Sleep and rest pause it, while absorption, new observations, actual reading progress, and confirmed actions ease it. Curiosity keeps independent readings for unfinished shelf books and active projects. A relevant observation can renew the pull of a quiet target. Open targets soften slowly, and completion removes them. The felt `curiosity` emotion remains available through the existing emotion report.
 
-`behavior_context.drives` exposes these readings on awake autonomous turns. They inform Simulacra's choice. Inactivity, deferral, and refusal remain available at every intensity. These readings use initial shared rates and require no database migration.
+`behavior_context.drives` exposes these readings when the person is awake, including on environmental events and incoming messages. They inform Simulacra's judgment. Inactivity, deferral, and refusal remain available at every intensity. These readings use initial shared rates and require no database migration.
 
 ## Privacy and verification
 

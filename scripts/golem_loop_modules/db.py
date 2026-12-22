@@ -358,6 +358,7 @@ def maybe_compact_database(connection, config, now) -> dict[str, Any] | None:
 def completed_event(connection, event_id):
     row = connection.execute("""SELECT status, decision,
         json_extract(request, '$.behavior_resolution.status') AS behavior_status,
+        json_extract(request, '$.behavior_resolution.action_id') AS world_action_id,
         json_extract(request, '$.behavior_resolution.next_wake_at') AS next_wake_at
         FROM events WHERE id=?""", (event_id,)).fetchone()
     if row is None or row["status"] not in ("resolved", "failed", "cancelled"):
@@ -368,6 +369,6 @@ def completed_event(connection, event_id):
         receipt["next_wake_at"] = row["next_wake_at"]
     if "error" in decision:
         receipt["error"] = decision["error"]
-    if "reply" in decision and row["behavior_status"] not in ("blocked", "unavailable"):
+    if "reply" in decision and (row["world_action_id"] or row["behavior_status"] not in ("blocked", "unavailable")):
         receipt["reply"] = decision["reply"]
     return receipt

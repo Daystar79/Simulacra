@@ -1831,7 +1831,7 @@ def build_packet_tiers(request, context):
     regime = host_cognitive_regime(stored.get("autonomic_state") or {})
     must_fields = [field for field in (
         "event", "character_id", "identity_anchor", "voice_contract",
-        "character", "pressing_needs", "app_render",
+        "character", "pressing_needs", "app_render", "attention",
     ) if context.get(field)]
     if (request.get("event") or {}).get("trigger") == "behavior_timer":
         must_fields.extend(field for field in ("behavior_context", "goal_guidance", "world") if context.get(field))
@@ -2079,7 +2079,7 @@ def decision_context(request):
             and impulse != (snapshot.get("psychology") or {}).get("impulse")
             and (snapshot.get("autonomic_state") or {}).get("cognitive_regime") != "reactive"):
         context["urge_plain"] = impulse
-    for key in ("character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives", "world",
+    for key in ("character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives", "world", "attention",
                 "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "decision_residue", "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "pressing_needs", "body_echo", "expectations",
                 "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations", "relationship_state", "reply_guidance", "expression_guidance", "voice_guidance", "app_render"):
         if request.get(key):

@@ -57,7 +57,7 @@ def select(config, request, decision):
         raise PacketError("World tool arguments must be finite JSON") from error
     if len(arguments) > 16000:
         raise PacketError("World tool arguments exceed 16000 bytes")
-    allowed = {"id", "character_id", "behavior", "body_check", "need_deferral"}
+    allowed = {"id", "character_id", "behavior", "body_check", "need_deferral", "focus"}
     if request["event"]["kind"] == "incoming":
         allowed |= {"reply", "presentation"}
     if decision.keys() - allowed:

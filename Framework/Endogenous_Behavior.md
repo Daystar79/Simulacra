@@ -95,6 +95,14 @@ Golem persists both readings in the character's existing runtime state and updat
 
 `behavior_context.drives` exposes these readings when the person is awake, including on environmental events and incoming messages. They inform Simulacra's judgment. Inactivity, deferral, and refusal remain available at every intensity. These readings use initial shared rates and require no database migration.
 
+## Foreground focus
+
+Golem and Simulacra share one foreground focus per person. Sensations and emotions continue to evolve, while activities and host work keep their own progress. A focus shift does not stop an activity or discard the feelings that were already present. If attention leaves a book, its next unread passage stays available. Focus persists across events and restarts.
+
+Golem can pull focus to the strongest eligible sudden perception, a sharp rise in pain, or the onset of a protective reflex. The prepared packet shows the new focus and, when applicable, what held attention before it. Other observations remain available. A steady sensory trace or a continuing reflex does not repeatedly pull attention. The awake focus clears during sleep.
+
+Simulacra can set `focus` to one ID from `attention.available`, pick the activity it just started, or send `null` to release focus. Omit the field to keep the current focus. A character can redirect focus immediately after noticing a bodily interruption. The IDs refer to known activities, goals, unfinished books, work, bodily perceptions, or the current event. Focus grants no tool permission. Hosts keep these readings private and deliver only the accepted public reply or authorized outbound communication.
+
 ## Privacy and verification
 
 Publish only the host delivery payload required by the destination. Keep prepared turns, diagnostic results, `status`, `timeline`, and `behavior-metrics` on operator routes. A private thought, emotion, or unexecuted intention stays private unless the character chooses to express it. Host adapters must apply that boundary to notifications, exports, user logs, and any user-facing API. Administrators with database or inference-host access can inspect private records.

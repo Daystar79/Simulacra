@@ -260,6 +260,8 @@ class TestDeploymentDecoupling(unittest.TestCase):
             self.assertEqual(shared_skill.read_bytes(), (ROOT / "SKILL.md").read_bytes())
             guide = Path("Framework/Mechanics/erotica.md")
             self.assertEqual((target / guide).read_bytes(), (ROOT / guide).read_bytes())
+            subprocess.run([sys.executable, str(target / "scripts/run.py"), "golem", "loop", "--help"],
+                           cwd=target, check=True, capture_output=True)
             self.assertIn("Updated 0 files", subprocess.check_output(cmd, text=True))
             for name in private:
                 self.assertEqual((target / name).read_bytes(), b"host-owned")

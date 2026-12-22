@@ -59,7 +59,7 @@ def add_memory(log_data: dict[str, Any], memory: dict[str, Any]) -> bool:
 
 
 def conversation_intent(
-    conversation: dict[str, Any], interest: float, guarded: bool, activated: bool,
+    conversation: dict[str, Any], interest: float, guarded: bool, acute: bool,
     target: str, recent_inquiries: list[list[str]],
 ) -> dict[str, str] | None:
     if not isinstance(conversation, dict):
@@ -73,9 +73,9 @@ def conversation_intent(
         if not isinstance(willing, bool):
             raise ValueError("willing_to_help must be a boolean")
         if not willing:
-            return {"intent": "decline", "delivery": "brief" if activated else "deliberate"}
+            return {"intent": "decline", "delivery": "brief" if acute else "deliberate"}
     if conflict:
-        return {"intent": "push_back", "conflict": conflict, "delivery": "brief" if activated else "deliberate"}
+        return {"intent": "push_back", "conflict": conflict, "delivery": "brief" if acute else "deliberate"}
     topic = topic.strip()
     if topic and interest >= 60 and not guarded and [target, topic.casefold()] not in recent_inquiries:
         return {"intent": "ask", "topic": topic}

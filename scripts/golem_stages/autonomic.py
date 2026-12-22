@@ -101,26 +101,26 @@ def stage_autonomic(t):
     # roughly an hour, so sustained stress outlasts the immediate surge.
     t.cortisol = advance_hormone(t, "cortisol", clamp(15 + t.adrenergic_gain * 0.75 * t.stress),
                                 "cortisol_decay_half_life_minutes", rise_key="cortisol_rise_half_life_minutes")
-    t.autonomic_surge = t.stress >= 75 or t.threat >= 80 or t.adrenaline >= 70
+    # Adrenaline and general activation can rise during exertion or enjoyment.
+    # A hormone spike amplifies an existing load before it can invoke the bypass.
+    t.autonomic_surge = t.stress >= 75 or t.threat >= 80 or (t.stress >= 40 and t.adrenaline >= 70)
 
     t.involuntary_response = "none"
-    # Serotonin raises the bypass thresholds; adrenaline forces the surge.
+    # Serotonin shifts the stress threshold for the bypass.
     serotonin_gate = 0.1 * (t.serotonin - 50)
-    if (t.stress >= 70 + serotonin_gate or t.arousal >= 75 + serotonin_gate or t.autonomic_surge
-            or t.adrenaline >= 75
+    if (t.stress >= 70 + serotonin_gate or t.autonomic_surge
             or (t.time_pressure == "split_second" and t.stress >= 55)):
         t.cognitive_regime = "reactive"
         t.pressure_band = "reactive"
         t.polyvagal_mode = "dorsal_freeze" if t.fatigue_load >= 75 else "sympathetic_mobilized"
         t.involuntary_response = "freeze" if t.polyvagal_mode == "dorsal_freeze" else "brace"
         t.rules.append("DUAL_CIRCUIT_REACTIVE_BYPASS")
-        if t.time_pressure == "split_second" and t.stress < 70 and t.arousal < 75 and not t.autonomic_surge:
+        if t.time_pressure == "split_second" and t.stress < 70 + serotonin_gate and not t.autonomic_surge:
             t.rules.append("SPLIT_SECOND_REACTIVE_TIP")
     else:
         t.cognitive_regime = "deliberative"
         # Intermediate band: still the deliberative circuit, but constrained.
-        # The full bypass above is unchanged (stress >= 70, arousal >= 75, surge).
-        if t.stress >= 40 or t.arousal >= 40:
+        if t.stress >= 40:
             t.pressure_band = "constrained"
             t.rules.append("PRESSURE_BAND:CONSTRAINED")
         else:

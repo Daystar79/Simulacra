@@ -287,16 +287,26 @@ class TestHormoneRegulation(unittest.TestCase):
                          {"adrenaline", "dopamine", "serotonin", "oxytocin",
                           "vasopressin", "endorphins", "melatonin"})
 
-    def test_adrenaline_surges_and_clears(self):
-        # A carried adrenaline spike forces the reactive bypass and the surge
-        # even with no current threat.
-        spiked, snapshot = self.tick({"hormones": {"adrenaline": 80.0}}, threat_level=10)
+    def test_adrenaline_can_amplify_pressure_and_clears(self):
+        history = {"hormones": {"adrenaline": 80.0}}
+        _, excited = self.tick(history, threat_level=10)
+        self.assertFalse(excited["autonomic_state"]["autonomic_surge"])
+        self.assertEqual(excited["autonomic_state"]["pressure_band"], "open")
+        _, snapshot = self.tick(history, threat_level=70)
         self.assertTrue(snapshot["autonomic_state"]["autonomic_surge"])
         self.assertEqual(snapshot["autonomic_state"]["cognitive_regime"], "reactive")
         # Under calm conditions the same spike decays on the decay half-life.
         calm, _ = self.tick({"hormones": {"adrenaline": 80.0}},
                               elapsed_ms=60 * 60_000)
         self.assertLess(calm["hormones"]["adrenaline"], 20)
+
+    def test_bodily_overload_can_brace_without_activating_a_defensive_stance(self):
+        _, snapshot = self.tick(physical_pain=100, threat_level=10)
+        self.assertEqual(snapshot["autonomic_state"]["cognitive_regime"], "reactive")
+        self.assertEqual(snapshot["autonomic_state"]["involuntary_response"], "brace")
+        self.assertEqual(snapshot["subconscious_bias"]["bias_state"], "DORMANT")
+        self.assertEqual(snapshot["subconscious_bias"]["defense_posture"], "none")
+        self.assertEqual(snapshot["psychology"]["mode"], "dormant")
 
     def test_timestamped_threat_starts_at_arrival_and_cortisol_follows_sustained_load(self):
         def tick(at, history=None, **stimulus):

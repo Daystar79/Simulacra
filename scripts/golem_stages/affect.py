@@ -44,10 +44,10 @@ def stage_affect(t):
     # still owns the reactive bypass: an involuntary response isn't a choice,
     # and no Realm gets to rename a freeze.
     t.bias_state = bias_state_for(
-        t.threat, t.latent_hit_bonus, t.unease, t.stress, t.interest,
+        t.threat, t.latent_hit_bonus, t.unease, t.interest,
         t.release["reward"], t.release["settling"], t.attraction,
         t.active_realm_key, t.realm_hits)
-    t.psychology_mode = psychology_mode(t.bias_state, t.cognitive_regime)
+    t.psychology_mode = psychology_mode(t.bias_state)
     if t.cognitive_regime == "reactive":
         t.primary_emotion, t.secondary_emotion = "guarded_alert", "tension"
         t.impulse = t.involuntary_response

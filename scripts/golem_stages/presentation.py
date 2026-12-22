@@ -116,7 +116,7 @@ def stage_presentation(t):
     elif t.involuntary_response == "brace":
         t.feels = f"The body braces involuntarily. {t.feels}"
     t.rationalization = f"I am addressing what is in front of me through {t.state['active_focus']}."
-    if t.closed_account:
+    if t.closed_account and t.bias_state == "DEFENSIVE_ACTIVE":
         t.visceral_truth = "Account stays closed; others' hesitation is read as leverage or weakness."
         t.rationalization = "I am simply naming what is obvious and keeping the room moving."
     elif t.bias_state == "DEFENSIVE_ACTIVE":
@@ -248,7 +248,7 @@ def stage_presentation(t):
                 "attraction_emotional": t.emot_attr,
                 "respect_competence": clamp(t.bond.get("respect_competence", 0)),
                 "status_dynamic": t.status_dynamic,
-                "resentment_friction": clamp(int(t.bond.get("resentment_friction", 0)) + int(0.3 * t.threat)),
+                "resentment_friction": clamp(int(t.bond.get("resentment_friction", 0))),
                 "relational_momentum": t.momentum,
             }
         },

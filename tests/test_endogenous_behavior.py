@@ -303,6 +303,45 @@ class TestEndogenousBehavior(unittest.TestCase):
         self.assertEqual(metrics["inactive_evaluations"], 96)
         self.assertEqual(metrics["delivery_statuses"], {})
 
+    def test_empty_presentation_resolves_as_a_silent_autonomous_choice(self):
+        self.configure(interval_seconds=30)
+        event, = loop.wake_character(self.db, lambda req: self.resolve(
+            req, behavior={"choice": "inactive"}, presentation={"feels": " "},
+        ), max_events=1)["events"]
+        self.assertEqual(event["behavior_status"], "inactive")
+        self.assertNotIn("reply", event)
+        with loop.transaction(self.db) as conn:
+            self.assertNotIn("reply", loop.completed_event(conn, event["id"]))
+            # Older renderers stored an empty reply alongside the presentation.
+            conn.execute("UPDATE events SET decision=json_set(decision, '$.reply', '') WHERE id=?", (event["id"],))
+            decision = self.resolve({"event": {"id": event["id"]}}, behavior={"choice": "inactive"},
+                                    presentation={"feels": " "})
+            self.assertFalse(loop.resolve(conn, decision, loop.runtime_config(conn)["history"], self.start)["resolved"])
+
+    def test_pressing_hunger_allows_a_timed_meal_until_its_intake_is_due(self):
+        self.configure(interval_seconds=30)
+        with loop.transaction(self.db) as conn:
+            config = loop.runtime_config(conn)
+            config["history"]["hunger"] = 65
+            conn.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+            at = self.start + timedelta(seconds=30)
+            loop.advance(conn, config, at)
+            request = loop.pending_request(conn)
+            self.assertEqual(request["pressing_needs"][0]["need"], "hunger")
+            loop.resolve(conn, self.resolve(request, activity={
+                "op": "start", "id": "meal", "kind": "meal", "state": "awake", "duration_seconds": 90,
+                "data": {"effects": {"food_intake": 20}},
+            }), request["tick"]["next_history"], at)
+            self.assertGreater(loop.runtime_config(conn)["history"]["hunger"], 65)
+
+            due = at + timedelta(seconds=90)
+            loop.advance(conn, loop.runtime_config(conn), due)
+            request = loop.pending_request(conn)
+            self.assertEqual(request["event"]["activity_due"], "meal")
+            loop.resolve(conn, self.resolve(request, activity={"op": "complete", "id": "meal"},
+                         body_check={**BODY_CHECK, "ate": True}), request["tick"]["next_history"], due)
+            self.assertLess(loop.runtime_config(conn)["history"]["hunger"], 46)
+
     def test_world_action_uses_a_live_host_tool_and_records_the_verified_effect(self):
         self.configure(interval_seconds=30)
         inventory = {"tools": [{"id": "draft", "branch": "write", "description": "Save a private draft"}],

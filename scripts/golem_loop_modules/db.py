@@ -369,6 +369,7 @@ def completed_event(connection, event_id):
         receipt["next_wake_at"] = row["next_wake_at"]
     if "error" in decision:
         receipt["error"] = decision["error"]
-    if "reply" in decision and (row["world_action_id"] or row["behavior_status"] not in ("blocked", "unavailable")):
+    reply = decision.get("reply")
+    if isinstance(reply, str) and reply.strip() and (row["world_action_id"] or row["behavior_status"] not in ("blocked", "unavailable")):
         receipt["reply"] = decision["reply"]
     return receipt

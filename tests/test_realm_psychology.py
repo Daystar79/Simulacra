@@ -1070,7 +1070,8 @@ class TestRemainingLabelSpecies(unittest.TestCase):
                              "appraisal": {"unease": 55},
                              "conversation": {"conflict": "goal"}}})
             self.assertEqual(self.scan(seen[0]), [])
-            self.assertIn("push back", seen[0]["how_youre_leaning_in_this_conversation"])
+        self.assertIn("runs against something you're working toward", seen[0]["how_youre_leaning_in_this_conversation"])
+        self.assertIn("You can decide how to respond", seen[0]["how_youre_leaning_in_this_conversation"])
 
 
 if __name__ == "__main__":

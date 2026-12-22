@@ -23,12 +23,41 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
+/// Python truthiness for the private-report check.
+fn is_falsy(v: &Json) -> bool {
+    match v {
+        Json::Null => true,
+        Json::Bool(b) => !b,
+        Json::Number(n) => n.as_f64().map(|f| f == 0.0).unwrap_or(false),
+        Json::String(s) => s.is_empty(),
+        Json::Array(a) => a.is_empty(),
+        Json::Object(o) => o.is_empty(),
+    }
+}
+
 fn body_field_set() -> HashSet<&'static str> {
     BODY_STIMULUS_FIELDS.into_iter().collect()
 }
 
 fn keys_of(v: &Json) -> HashSet<String> {
     v.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default()
+}
+
+/// Canonical ledger name for a need named in a deferral. The model packet
+/// presents `sleep` (the name a person uses and the one resolve accepts);
+/// the ledger and thresholds use `sleep_debt`. Both spellings are accepted.
+fn canonical_need(name: &str) -> Option<&'static str> {
+    match name.trim() {
+        "sleep" | "sleep_debt" => Some("sleep_debt"),
+        "hunger" => Some("hunger"),
+        "fatigue" => Some("fatigue"),
+        _ => None,
+    }
+}
+
+/// The need names as the model sees them in the packet, in plain terms.
+fn plain_need_name(need: &str) -> &str {
+    if need == "sleep_debt" { "sleep" } else { need }
 }
 
 /// True when the value is a present, nonempty JSON object.
@@ -225,6 +254,23 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
     }
 
     let choice = crate::behavior::validate_choice(decision, &request)?;
+    if get_s(&request["event"], "trigger") == Some("behavior_timer") && choice.is_none() {
+        let has_report = ["action", "outcome"]
+            .iter()
+            .any(|key| get_s(decision, key).map(|t| !t.trim().is_empty()).unwrap_or(false))
+            || [
+                "activity", "plans", "experience", "appraisal", "need_deferral", "dream", "notebook",
+                "remember", "learning", "goal_events", "motivation_events",
+            ]
+            .iter()
+            .any(|key| decision.get(key).map(|v| !is_falsy(v)).unwrap_or(false));
+        if !has_report {
+            return Err(LoopError::invalid(
+                "An autonomous turn needs behavior.choice or a private report of what happened. \
+                 Use behavior.choice=inactive if the character chose to do nothing.",
+            ));
+        }
+    }
     let mut resolution: Option<Json> = None;
     if let Some(choice) = &choice {
         let speaker = resolve_relationship_target(&request["event"], None);
@@ -408,11 +454,37 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         } else {
             vec![]
         };
-        for item in &deferrals {
-            let ok = matches!(s(item.get("need").unwrap_or(&Json::Null)), Some(n) if !n.trim().is_empty() && PRESSING_NEED_BANDS.iter().any(|band| band.0 == n.trim()))
-                && matches!(s(item.get("reason").unwrap_or(&Json::Null)), Some(r) if !r.trim().is_empty());
-            if !ok {
-                return Err(LoopError::invalid("A need deferral requires a pressing need and a nonempty reason"));
+        // Field-level, model-safe guidance: name the offending field and the
+        // available need names in the plain terms the packet uses, but never
+        // echo the model-supplied value back. Both `sleep` and `sleep_debt`
+        // spellings are accepted and canonicalized to the ledger name.
+        let available_needs = PRESSING_NEED_BANDS
+            .iter()
+            .map(|band| plain_need_name(band.0))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let pressing_now: Vec<String> = arr(&pressing)
+            .iter()
+            .filter_map(|item| get_s(item, "need").map(|n| plain_need_name(n).to_string()))
+            .collect();
+        let pressing_note = if pressing_now.is_empty() {
+            String::new()
+        } else {
+            format!("; pressing on this turn: {}", pressing_now.join(", "))
+        };
+        for (idx, item) in deferrals.iter().enumerate() {
+            let need = s(item.get("need").unwrap_or(&Json::Null)).map(|n| n.trim());
+            let canonical = need.and_then(canonical_need);
+            if canonical.is_none() {
+                return Err(LoopError::invalid(format!(
+                    "need_deferral[{idx}].need must be one of the available needs ({available_needs}){pressing_note}"
+                )));
+            }
+            if !matches!(s(item.get("reason").unwrap_or(&Json::Null)), Some(r) if !r.trim().is_empty()) {
+                return Err(LoopError::invalid(format!(
+                    "need_deferral[{idx}].reason must be a non-empty string when deferring {}{pressing_note}",
+                    plain_need_name(canonical.unwrap_or(""))
+                )));
             }
         }
         let mut addressed: HashSet<String> = HashSet::new();
@@ -439,18 +511,18 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         }
         let deferred: HashSet<String> = deferrals
             .iter()
-            .filter_map(|item| s(item.get("need").unwrap_or(&Json::Null)).map(|n| n.trim().to_string()))
+            .filter_map(|item| s(item.get("need").unwrap_or(&Json::Null)).and_then(canonical_need).map(|n| n.to_string()))
             .collect();
         let pressing_needs: HashSet<String> = arr(&pressing).iter().filter_map(|item| get_s(item, "need").map(|n| n.to_string())).collect();
         let unmet: Vec<String> = arr(&pressing)
             .iter()
             .filter_map(|item| get_s(item, "need"))
             .filter(|need| !addressed.contains(*need) && !deferred.contains(*need))
-            .map(|s| s.to_string())
+            .map(|s| plain_need_name(s).to_string())
             .collect();
         if !unmet.is_empty() {
             return Err(LoopError::invalid(format!(
-                "Pressing need(s) {} on an idle turn require an addressing activity or an explicit need_deferral with a reason; the choice stays hers",
+                "Pressing need(s) {} on an idle turn require an addressing activity or an explicit need_deferral (need must be one of {available_needs}) with a reason; the choice stays hers",
                 unmet.join(", ")
             )));
         }
@@ -458,11 +530,15 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
             let entries: Vec<Json> = deferrals
                 .iter()
                 .filter(|item| {
-                    get_s(item, "need").map(|n| pressing_needs.contains(n.trim())).unwrap_or(false)
+                    get_s(item, "need")
+                        .and_then(canonical_need)
+                        .map(|n| pressing_needs.contains(n))
+                        .unwrap_or(false)
                 })
                 .map(|item| {
                     json!({
-                        "need": get_s(item, "need").unwrap_or("").trim(),
+                        // The ledger always uses the canonical name.
+                        "need": canonical_need(s(item.get("need").unwrap_or(&Json::Null)).unwrap_or("")).unwrap_or(""),
                         "reason": get_s(item, "reason").unwrap_or(""),
                         "at": get_s(&request, "at").unwrap_or(""),
                         "event_id": event_id,
@@ -837,6 +913,42 @@ mod tests {
         assert_eq!(out["resolved"], json!(true));
         let status: String = conn.query_row("SELECT status FROM events WHERE id='e3'", [], |r| r.get(0)).unwrap();
         assert_eq!(status, "resolved");
+    }
+
+    #[test]
+    fn resolve_timer_turn_needs_choice_or_private_report() {
+        let conn = test_conn();
+        let event = json!({"id": "idle:1", "kind": "idle", "trigger": "behavior_timer", "stimulus": {}});
+        let request = json!({"event": event, "at": "2024-01-01T00:10:00Z", "tick": {"next_history": {"activity": "awake"}, "psychosomatic_snapshot": {"autonomic_state": {}, "affective_state": {}}}});
+        conn.execute(
+            "INSERT INTO events (id, due, input, status, request) VALUES ('idle:1', 0, ?, 'pending', ?)",
+            params![serde_json::to_string(&event).unwrap(), serde_json::to_string(&request).unwrap()],
+        )
+        .unwrap();
+        let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
+        let body_check = json!({"ate": false, "slept": false, "sensation": "none"});
+        // A body check alone is incomplete on an autonomous turn.
+        let err = resolve(&conn, &json!({"id": "idle:1", "character_id": "ava", "body_check": body_check}), &json!({}), now).unwrap_err();
+        assert!(err.to_string().contains("needs behavior.choice or a private report"), "fail-closed error: {err}");
+        // An explicit inactive choice satisfies the requirement.
+        let out = resolve(
+            &conn,
+            &json!({"id": "idle:1", "character_id": "ava", "body_check": body_check, "behavior": {"choice": "inactive"}}),
+            &json!({}),
+            now,
+        );
+        assert!(out.is_ok() || !out.as_ref().unwrap_err().to_string().contains("private report"), "inactive choice passes the report check");
+        // A private report (action text) also satisfies it.
+        conn.execute("UPDATE events SET status='pending', decision=NULL WHERE id='idle:1'", []).unwrap();
+        let out = resolve(
+            &conn,
+            &json!({"id": "idle:1", "character_id": "ava", "body_check": body_check, "action": "waits quietly"}),
+            &json!({}),
+            now,
+        );
+        assert!(out.is_ok() || !out.as_ref().unwrap_err().to_string().contains("private report"), "a private report passes the report check");
+        let status: String = conn.query_row("SELECT status FROM events WHERE id='idle:1'", [], |r| r.get(0)).unwrap();
+        assert_ne!(status, "failed", "rejected attempts never mark the event failed");
     }
 
     #[test]

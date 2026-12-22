@@ -74,6 +74,14 @@ fn clip(text: &str, limit: usize) -> String {
     crate::clip_chars(text, limit)
 }
 
+/// An "idle" turn whose behavior choice (or resolution) was `inactive`.
+/// Most idle turns are her actually doing something; only an inactive one
+/// loses its wording downstream.
+pub fn inactive_idle(kind: Option<&str>, behavior: &Json, resolution: &Json) -> bool {
+    kind == Some("idle")
+        && (get_s(behavior, "choice") == Some("inactive") || get_s(resolution, "status") == Some("inactive"))
+}
+
 /// Decision-context projection of the recent ledger; the full ledger stays in SQLite.
 pub fn compact_recent_events(events: &[Json], older_limit: Option<usize>) -> Vec<Json> {
     let mut compact = Vec::new();
@@ -128,7 +136,10 @@ pub fn compact_recent_events(events: &[Json], older_limit: Option<usize>) -> Vec
             .and_then(|r| get_s(r, "status"))
             .map(|st| ["blocked", "unavailable", "pending"].contains(&st))
             .unwrap_or(false);
-        let keys: &[&str] = if blocked { &["reply"] } else { &["action", "outcome", "reply"] };
+        // An inactive idle turn hands only its choice and reason onward; its
+        // exact quiet sentence stays in the private ledger.
+        let quiet = inactive_idle(get_s(&event, "kind"), &decision, resolution.as_ref().unwrap_or(&Json::Null));
+        let keys: &[&str] = if blocked || quiet { &["reply"] } else { &["action", "outcome", "reply"] };
         for key in keys {
             if let Some(text) = get_s(&decision, key) {
                 if !text.is_empty() {
@@ -150,21 +161,22 @@ pub fn compact_recent_events(events: &[Json], older_limit: Option<usize>) -> Vec
 
 /// Describe repeated actions and routine notebook beats on idle turns.
 pub fn repeated_action_pattern(events: &[Json], window: usize) -> Json {
-    let mut actions: Vec<(String, String)> = Vec::new();
+    let mut actions: Vec<(String, String, Option<String>)> = Vec::new();
     let start = events.len().saturating_sub(window);
     for entry in &events[start..] {
         let decision = entry.get("decision").cloned().unwrap_or(Json::Null).max_null();
         let action = get_s(&decision, "action").unwrap_or("").to_string();
         let normalized = NONWORD.replace_all(&action.to_lowercase(), " ").trim().to_string();
         if !normalized.is_empty() {
-            actions.push((normalized, get_s(&entry["event"].clone().max_null(), "kind").unwrap_or("").to_string()));
+            let choice = get_s(&decision["behavior"].clone().max_null(), "choice").map(|s| s.to_string());
+            actions.push((normalized, get_s(&entry["event"].clone().max_null(), "kind").unwrap_or("").to_string(), choice));
         }
     }
     if actions.len() < 2 {
         return json!({"repeated": false, "consecutive_count": 0});
     }
-    let pattern_key = |item: &(String, String)| -> String {
-        let (action, kind) = item;
+    let pattern_key = |item: &(String, String, Option<String>)| -> String {
+        let (action, kind, _choice) = item;
         if kind == "idle" && NOTEBOOK.is_match(action) {
             "idle notebook activity".to_string()
         } else {
@@ -182,7 +194,9 @@ pub fn repeated_action_pattern(events: &[Json], window: usize) -> Json {
     let mut out = Map::new();
     out.insert("repeated".to_string(), json!(count >= 2));
     out.insert("consecutive_count".to_string(), json!(count));
-    if count >= 2 {
+    // An inactive streak's sentence is the echo itself, so the pattern reports
+    // the count without handing the wording back.
+    if count >= 2 && actions.last().unwrap().2.as_deref() != Some("inactive") {
         out.insert("action".to_string(), json!(latest));
     }
     Json::Object(out)

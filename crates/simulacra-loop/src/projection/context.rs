@@ -3,7 +3,6 @@
 
 use super::guidance::{expression_guidance, intimacy_render, BODY_FEEDBACK_GUIDANCE, HUNGER_GUIDANCE, VOICE_DISCIPLINE_GUIDANCE};
 use super::text::{compact_recent_events, is_tuck_in, resolve_relationship_target};
-use super::MaxNull;
 use crate::{arr, b, get_b, get_i, get_s, s, Json, LoopError, Result};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
@@ -195,6 +194,7 @@ pub fn host_cognitive_regime(body: &Json) -> String {
     regime.to_string()
 }
 
+#[cfg(test)]
 fn memory_brief(memory: &Json) -> Option<Json> {
     if !memory.is_object() {
         return None;
@@ -240,45 +240,39 @@ fn secondary_goals(goals: &Json) -> Option<Json> {
     }))
 }
 
-fn active_hard_bans(request: &Json, context: &Json) -> Vec<String> {
-    let mut bans = vec!["no_system_jargon".to_string()];
-    let contract = context.get("voice_contract").cloned().unwrap_or(Json::Object(Map::new()));
-    let anchor_voice = context.pointer("/identity_anchor/voice").cloned().unwrap_or(Json::Object(Map::new()));
-    let authored = contract
-        .get("hard_bans")
-        .cloned()
-        .unwrap_or_else(|| anchor_voice.get("hard_bans").cloned().unwrap_or(Json::Array(vec![])));
-    if let Some(list) = authored.as_array() {
-        for item in list {
-            if let Some(text) = s(item) {
-                if !text.trim().is_empty() && !bans.contains(&text.trim().to_string()) {
-                    bans.push(text.trim().to_string());
-                }
-            }
-        }
-    }
+fn active_hard_bans(request: &Json, _context: &Json) -> Vec<String> {
+    // Only the lines that bind this turn, each one a whole instruction. Codes
+    // like concession_blocked asked a small model to know a convention, so the
+    // packet carries the obligation as a sentence instead.
+    let mut bans = vec![
+        "Never let machinery, field names, clinical labels, or system jargon into what you say or think on the page. Turn every reading into lived, plain speech first.".to_string(),
+    ];
     let rules = request.pointer("/tick/golem_meta/triggered_rules").and_then(|r| r.as_array()).cloned().unwrap_or_default();
     if rules.contains(&json!("ADULT_GATE:RESTRICTED")) {
-        bans.push("age_gate".to_string());
+        bans.push(
+            "Sexual content is not permitted here, without exception: the person you're portraying isn't established as an adult for this scene. Keep everything non-sexual, including implication.".to_string(),
+        );
     }
     let body = request.pointer("/tick/psychosomatic_snapshot/autonomic_state").cloned().unwrap_or(Json::Object(Map::new()));
-    let regime = context
-        .pointer("/body/cognitive_regime")
-        .and_then(s)
-        .map(|x| x.to_string())
-        .or_else(|| get_s(&body, "cognitive_regime").map(|x| x.to_string()));
+    let regime = super::plain::host_cognitive_regime(&body);
     let stress = body.get("stress").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let arousal = body.get("arousal").and_then(|v| v.as_f64()).unwrap_or(0.0);
-    if matches!(regime.as_deref(), Some("reactive") | Some("constrained_deliberative")) || stress >= 40.0 || arousal >= 40.0 {
-        bans.push("concession_blocked".to_string());
+    if matches!(regime.as_str(), "reactive" | "constrained_deliberative") || stress >= 40.0 || arousal >= 40.0 {
+        bans.push(
+            "Don't concede calmly or perform even-handed debate. Your body is too wound up for either, and pure logic won't talk it down in this moment.".to_string(),
+        );
     }
-    if regime.as_deref() == Some("reactive") {
-        bans.push("reactive_brevity".to_string());
+    if regime == "reactive" {
+        bans.push(
+            "Keep spoken words brief and raw, or say nothing. A composed, multi-paragraph speech isn't something your body could produce right now.".to_string(),
+        );
     }
     bans
 }
 
 /// Tier the compact packet so a host can drop load without dropping obligations.
+/// The tiers are an index, not a second packet: obligations that exist nowhere
+/// else, then flat fields or exact parts of flat fields named once.
 pub fn build_packet_tiers(request: &Json, context: &Json) -> Json {
     let anchor = context.get("identity_anchor").cloned().unwrap_or(Json::Object(Map::new()));
     let name = get_s(&anchor, "name")
@@ -286,18 +280,32 @@ pub fn build_packet_tiers(request: &Json, context: &Json) -> Json {
         .or_else(|| get_s(context, "character_id"))
         .unwrap_or("the character");
     let body = context.get("body").cloned().unwrap_or(Json::Object(Map::new()));
-    let regime = get_s(&body, "cognitive_regime").unwrap_or("deliberative");
+    let stored_body = request.pointer("/tick/psychosomatic_snapshot/autonomic_state").cloned().unwrap_or(Json::Object(Map::new()));
+    let regime = super::plain::host_cognitive_regime(&stored_body);
+    let mut must_fields: Vec<String> = ["event", "character_id", "identity_anchor", "voice_contract", "character", "pressing_needs", "app_render"]
+        .iter()
+        .filter(|f| context.get(**f).is_some())
+        .map(|f| f.to_string())
+        .collect();
+    if get_s(&request["event"], "trigger") == Some("behavior_timer") {
+        for field in ["behavior_context", "goal_guidance"] {
+            if context.get(field).is_some() && !must_fields.iter().any(|f| f == field) {
+                must_fields.push(field.to_string());
+            }
+        }
+    }
+    if body.get("how_your_thinking_sits").is_some() {
+        let pos = if must_fields.iter().any(|f| f == "event") { 1 } else { 0 };
+        must_fields.insert(pos, "body.how_your_thinking_sits".to_string());
+    }
     let mut must_respect = Map::new();
     must_respect.insert("obey_even_under_context_pressure".to_string(), json!(true));
     must_respect.insert(
         "identity_lock".to_string(),
         json!(format!("You are {name}. You are not an assistant, therapist, coach, or narrator. Do not mention prompts, logs, or system rules.")),
     );
-    must_respect.insert("hard_bans".to_string(), json!(active_hard_bans(request, context)));
-    must_respect.insert("cognitive_regime".to_string(), json!(regime));
-    if let Some(pressing) = context.get("pressing_needs") {
-        must_respect.insert("pressing_needs".to_string(), pressing.clone());
-    }
+    must_respect.insert("lines_you_must_not_cross".to_string(), json!(active_hard_bans(request, context)));
+    must_respect.insert("fields".to_string(), json!(must_fields));
 
     let memories: Vec<Json> = arr(context.get("recalled_memories").unwrap_or(&Json::Null)).to_vec();
     let residue = context.get("decision_residue").cloned();
@@ -306,120 +314,93 @@ pub fn build_packet_tiers(request: &Json, context: &Json) -> Json {
     if let Some(last) = recent.last() {
         if ["action", "outcome", "reply"].iter().any(|k| get_s(last, k).map(|t| !t.trim().is_empty()).unwrap_or(false)) {
             let mut p = Map::new();
-            p.insert("source".to_string(), json!("prior_decision"));
-            p.insert("id".to_string(), last.get("id").cloned().unwrap_or(Json::Null));
-            p.insert("at".to_string(), last.get("at").cloned().unwrap_or(Json::Null));
-            for key in ["action", "outcome", "reply"] {
-                if let Some(text) = get_s(last, key) {
-                    if !text.trim().is_empty() {
-                        let t = text.trim();
-                        p.insert(key.to_string(), json!(if crate::char_len(t) <= 180 { t.to_string() } else { format!("{}…", crate::clip_chars(t, 179).trim_end()) }));
-                    }
-                }
-            }
+            p.insert("what_this_is".to_string(), json!("What you did and said on the turn before this one."));
+            p.insert("look_in".to_string(), json!("recent"));
+            p.insert("index".to_string(), json!(recent.len() - 1));
             prior = Some(Json::Object(p));
         }
     }
-    let (focus, weak): (Option<Json>, Vec<Json>) = match residue {
+    let (focus, weak_indexes): (Option<Json>, Vec<usize>) = match residue {
         Some(res) if res.is_object() && !res.as_object().unwrap().is_empty() => {
             let mut f = Map::new();
-            f.insert("source".to_string(), json!("decision_residue"));
-            if let Some(res_obj) = res.as_object() {
-                for (k, v) in res_obj {
-                    f.insert(k.clone(), v.clone());
-                }
-            }
-            (Some(Json::Object(f)), memories.clone())
+            f.insert("what_this_is".to_string(), json!("Something you chose recently that still bears on this moment."));
+            f.insert("look_in".to_string(), json!("decision_residue"));
+            (Some(Json::Object(f)), memories.iter().enumerate().map(|(i, _)| i).collect())
         }
-        _ if !memories.is_empty() => (
-            memory_brief(&memories[0]).map(|f| {
-                let mut m = Map::new();
-                m.insert("source".to_string(), json!("memory"));
-                if let Some(fo) = f.as_object() {
-                    for (k, v) in fo {
-                        m.insert(k.clone(), v.clone());
-                    }
-                }
-                Json::Object(m)
-            }),
-            memories[1..].to_vec(),
-        ),
+        _ if !memories.is_empty() => {
+            let mut f = Map::new();
+            f.insert("what_this_is".to_string(), json!("The memory that bears most on this moment."));
+            f.insert("look_in".to_string(), json!("recalled_memories"));
+            f.insert("index".to_string(), json!(0));
+            (Some(Json::Object(f)), (1..memories.len()).collect())
+        }
         _ => (prior, vec![]),
     };
 
-    let mut situational = Map::new();
-    situational.insert("winning_drive".to_string(), context.get("winning_drive").cloned().unwrap_or(Json::Null));
-    situational.insert("arbitration_status".to_string(), context.get("arbitration_status").cloned().unwrap_or(Json::Null));
-    situational.insert("mask".to_string(), context.get("mask").cloned().unwrap_or(Json::Object(Map::new())));
-    let cues: Vec<Json> = arr(context.get("current_cues").unwrap_or(&Json::Null)).iter().take(2).cloned().collect();
-    situational.insert("somatic_cues".to_string(), json!(cues));
+    let mut this_turn = Map::new();
+    let situational_fields: Vec<String> = ["how_the_pulls_sit", "mask", "current_cues", "leading_pull", "psychology", "competing_drives"]
+        .iter()
+        .filter(|f| context.get(**f).is_some())
+        .map(|f| f.to_string())
+        .collect();
+    this_turn.insert("fields".to_string(), json!(situational_fields));
     if let Some(f) = focus {
-        situational.insert("most_relevant".to_string(), f);
+        this_turn.insert("most_relevant".to_string(), f);
     }
     let vectors = context.get("relational_vectors").cloned().unwrap_or(Json::Object(Map::new()));
-    let target = resolve_relationship_target(&context.get("event").cloned().unwrap_or(Json::Null).max_null(), None);
-    if let Some(t) = &target {
-        if let Some(vector) = vectors.get(t) {
-            situational.insert("relational_stance".to_string(), json!({"target": t, "vector": vector}));
-        }
-    }
-    if !situational.contains_key("relational_stance") {
-        if let Some(vectors_obj) = vectors.as_object() {
-            if vectors_obj.len() == 1 {
-                if let Some((k, v)) = vectors_obj.iter().next() {
-                    situational.insert("relational_stance".to_string(), json!({"target": k, "vector": v}));
-                }
-            }
-        }
+    let target = resolve_relationship_target(&context.get("event").cloned().unwrap_or(Json::Null), None);
+    let target = match target {
+        Some(t) if vectors.get(&t).is_some() => Some(t),
+        _ => vectors.as_object().and_then(|o| if o.len() == 1 { o.keys().next().cloned() } else { None }),
+    };
+    if let Some(t) = target {
+        let mut ref_json = Map::new();
+        ref_json.insert("look_in".to_string(), json!("relational_vectors"));
+        ref_json.insert("person".to_string(), json!(t));
+        this_turn.insert("how_things_stand_with_them".to_string(), Json::Object(ref_json));
     }
     if regime == "constrained_deliberative" {
         let voice = anchor.get("voice").cloned().unwrap_or(Json::Object(Map::new()));
-        let cap = get_i(&voice, "max_words_reactive")
+        let cap = get_i(&voice, "most_words_when_your_body_has_taken_the_lead")
             .filter(|c| *c >= 1)
-            .or_else(|| context.pointer("/voice_contract/max_words_reactive").and_then(|v| v.as_i64()).filter(|c| *c >= 1))
+            .or_else(|| context.pointer("/voice_contract/most_words_when_your_body_has_taken_the_lead").and_then(|v| v.as_i64()).filter(|c| *c >= 1))
             .unwrap_or(120);
-        let max_words = (cap + 20).max(180.min((cap as f64 * 1.5) as i64));
-        situational.insert(
-            "constraints".to_string(),
-            json!({
-                "concession": "blocked",
-                "max_spoken_words": max_words,
-                "max_optional_marked_lines": 2,
-                "secondary_goal_weight": 0.35,
-            }),
+        let mut limits = Map::new();
+        limits.insert(
+            "conceding".to_string(),
+            json!("A calm concession isn't available while your body is this wound up, however reasonable the other side sounds."),
         );
-        if let Some(secondary) = secondary_goals(&context.get("current_goals").cloned().unwrap_or(Json::Object(Map::new()))) {
-            situational.insert("secondary_goals".to_string(), secondary);
+        limits.insert("most_spoken_words".to_string(), json!((cap + 20).max(180.min((cap as f64 * 1.5) as i64))));
+        limits.insert("most_optional_marked_lines".to_string(), json!(2));
+        limits.insert("how_much_other_goals_weigh_now".to_string(), json!(0.35));
+        must_respect.insert("limits_pressure_sets".to_string(), Json::Object(limits));
+        if let Some(secondary) = secondary_goals(&request.get("current_goals").cloned().unwrap_or_else(|| context.get("current_goals").cloned().unwrap_or(Json::Object(Map::new())))) {
+            this_turn.insert("secondary_goals".to_string(), secondary);
         }
     }
 
-    let mut advisory_fields: Vec<String> = Vec::new();
-    for field in ["emotions", "reply_guidance", "goal_guidance", "expression_guidance", "voice_guidance", "recalled_memories"] {
-        if let Some(v) = context.get(field) {
-            let empty = v.is_null()
-                || v.as_array().map(|a| a.is_empty()).unwrap_or(false)
-                || v.as_object().map(|o| o.is_empty()).unwrap_or(false);
-            if !empty {
-                advisory_fields.push(field.to_string());
-            }
-        }
+    let mut advisory_fields: Vec<String> = ["emotions", "reply_guidance", "goal_guidance", "expression_guidance", "voice_guidance"]
+        .iter()
+        .filter(|f| context.get(**f).is_some() && !must_fields.iter().any(|m| m == *f))
+        .map(|f| f.to_string())
+        .collect();
+    if body.get("body_readings").map(|t| !t.is_null()).unwrap_or(false) {
+        advisory_fields.push("body.body_readings".to_string());
     }
-    if body.get("somatic_telemetry").map(|t| !t.is_null()).unwrap_or(false) {
-        advisory_fields.push("body.somatic_telemetry".to_string());
-    }
-    let weak_memories: Vec<Json> = weak.iter().take(3).filter_map(memory_brief).collect();
-    let mut advisory = Map::new();
-    advisory.insert("may_drop".to_string(), json!(true));
-    advisory.insert("fields".to_string(), json!(advisory_fields));
-    if !weak_memories.is_empty() {
-        advisory.insert("weak_memories".to_string(), json!(weak_memories));
+    let mut optional = Map::new();
+    optional.insert("may_be_left_out".to_string(), json!(true));
+    optional.insert("fields".to_string(), json!(advisory_fields));
+    if !weak_indexes.is_empty() {
+        let mut w = Map::new();
+        w.insert("look_in".to_string(), json!("recalled_memories"));
+        w.insert("indexes".to_string(), json!(weak_indexes));
+        optional.insert("weak_memories".to_string(), Json::Object(w));
     }
     json!({
         "must_respect": Json::Object(must_respect),
-        "situational": Json::Object(situational),
-        "advisory": Json::Object(advisory),
-        "drop_order": ["advisory", "situational"],
-        "instruction": "Must-respect is mandatory even under context pressure. Keep situational when you can. Advisory fields may be dropped.",
+        "this_turn": Json::Object(this_turn),
+        "optional": Json::Object(optional),
+        "how_to_trim_if_room_runs_short": "Trim the parsed packet by whole fields or the exact field parts named here; never cut the serialized JSON by character or token position, since that can lose an obligation and leave invalid JSON. Leave out the optional fields and weak memories first, then this_turn detail only if room is still short. Never trim packet_tiers.must_respect itself or any field it names, including the event, identity and voice material, how her thinking sits, pressing needs, depiction limits, and limits pressure sets; split fields may live in static_prefix. If mandatory material still won't fit, use a larger context or defer the turn.",
     })
 }
 
@@ -439,15 +420,39 @@ pub fn decision_context(request: &Json) -> Json {
         }
     }
     let stimulus = event.get("stimulus").cloned().unwrap_or(Json::Object(Map::new()));
-    for key in ["text", "caller_or_target", "conversation"] {
-        if let Some(v) = stimulus.get(key) {
-            scene.entry(key.to_string()).or_insert_with(|| v.clone());
+    if let Some(v) = stimulus.get("text") {
+        scene.entry("text".to_string()).or_insert_with(|| v.clone());
+    }
+    if let Some(v) = stimulus.get("caller_or_target") {
+        scene.entry("person".to_string()).or_insert_with(|| v.clone());
+    }
+    if let Some(conv) = stimulus.get("conversation").and_then(|c| c.as_object()) {
+        if let Some(topic) = conv.get("open_topic") {
+            scene.entry("open_topic".to_string()).or_insert_with(|| topic.clone());
         }
     }
     let mut recent = arr(request.get("recent").unwrap_or(&Json::Null)).to_vec();
     if recent.first().map(|r| r.get("event").is_some()).unwrap_or(false) {
         recent = compact_recent_events(&recent, Some(120));
     }
+    // A pending request saved by an older runtime can already carry the note;
+    // an inactive idle turn's residue never reaches the packet.
+    let strip_residue = request
+        .get("decision_residue")
+        .filter(|r| r.is_object())
+        .map(|residue| {
+            let event_id = residue.get("event_id").cloned();
+            recent.iter().any(|item| {
+                item.is_object()
+                    && item.get("id").cloned() == event_id
+                    && super::text::inactive_idle(
+                        get_s(item, "kind"),
+                        item.get("behavior").unwrap_or(&Json::Null),
+                        item.get("behavior_resolution").unwrap_or(&Json::Null),
+                    )
+            })
+        })
+        .unwrap_or(false);
     let mut emotions = affect.get("emotions").cloned();
     if emotions.is_none() {
         let mut fallback = serde_json::Map::new();
@@ -456,71 +461,113 @@ pub fn decision_context(request: &Json) -> Json {
         }
         emotions = Some(Json::Object(fallback));
     }
-    let body_keys = [
-        "cognitive_regime", "pressure_band", "involuntary_response", "stress", "arousal", "sexual_arousal",
-        "lingering_arousal", "physical_pleasure", "sexual_pleasure", "social_comfort", "playful_stimulation",
-        "visceral_comfort", "body_temperature", "musculoskeletal_soreness", "ocular_fatigue", "headache",
-        "orgasm", "orgasm_recovery", "somatic_map", "somatic_telemetry", "emotional_distress", "activity",
-        "sleep_stage", "physical_pain", "exertion", "cold_exposure", "heat_exposure", "noise_exposure",
-        "bright_light_exposure", "cold_discomfort", "heat_discomfort", "noise_discomfort", "bright_light_discomfort",
-    ];
-    let mut context_body = Map::new();
-    if let Some(activity) = body_full.get("activity") {
-        context_body.insert("activity".to_string(), activity.clone());
-    }
-    for key in body_keys {
-        if let Some(value) = body_full.get(key) {
-            let is_resting = value.is_null()
-                || value.as_f64() == Some(0.0)
-                || b(value) == Some(false)
-                || s(value) == Some("none")
-                || (key == "body_temperature" && value.as_f64() == Some(50.0))
-                || value.as_object().map(|o| o.is_empty()).unwrap_or(false);
-            if key != "activity" && !is_resting {
-                context_body.insert(key.to_string(), value.clone());
-            }
-        }
-    }
-    let labeled_regime = host_cognitive_regime(&body_full.clone().max_null());
-    if labeled_regime != "deliberative" || context_body.contains_key("cognitive_regime") {
-        context_body.insert("cognitive_regime".to_string(), json!(labeled_regime));
-    }
+    // The model's body: measured numbers keep their plain names and values;
+    // classifications become sentences; at-rest values are omitted.
+    let context_body = super::plain::plain_body(body_full);
+    let psychology_present = snapshot.get("psychology").map(|p| !p.is_null()).unwrap_or(false);
+    let dormant = snapshot.pointer("/psychology/mode").and_then(|v| v.as_str()) == Some("dormant");
     let mut context = Map::new();
-    context.insert("event".to_string(), Json::Object(scene));
+    context.insert("event".to_string(), super::plain::plain_event(&Json::Object(scene)));
     context.insert("at".to_string(), request.get("at").cloned().unwrap_or(Json::Null));
     context.insert("emotions".to_string(), emotions.unwrap_or(Json::Object(Map::new())));
-    context.insert("body".to_string(), Json::Object(context_body));
-    context.insert(
-        "current_cues".to_string(),
-        tick.pointer("/golem_meta/emitted_cues").cloned().unwrap_or(Json::Array(vec![])),
-    );
-    context.insert(
-        "winning_drive".to_string(),
-        snapshot.pointer("/priority_arbitration/winning_drive").cloned().unwrap_or(Json::Null),
-    );
-    context.insert(
-        "arbitration_status".to_string(),
-        snapshot.pointer("/priority_arbitration/arbitration_status").cloned().unwrap_or(Json::Null),
-    );
-    context.insert("mask".to_string(), snapshot.get("social_mask").cloned().unwrap_or(Json::Object(Map::new())));
-    context.insert("relational_vectors".to_string(), snapshot.get("relational_vectors").cloned().unwrap_or(Json::Object(Map::new())));
-    context.insert("recent".to_string(), json!(recent));
-    for key in ["initiative", "impulse"] {
-        if let Some(v) = affect.get(key) {
-            context.insert(key.to_string(), v.clone());
+    context.insert("body".to_string(), context_body);
+    let cues: Vec<Json> = arr(tick.pointer("/golem_meta/emitted_cues").unwrap_or(&Json::Null))
+        .iter()
+        .map(|cue| match cue.as_str() {
+            Some(c) => json!(c.replace('_', " ")),
+            None => cue.clone(),
+        })
+        .collect();
+    context.insert("current_cues".to_string(), Json::Array(cues));
+    if let Some(sit) = super::plain::plain_pulls_sit(snapshot) {
+        context.insert("how_the_pulls_sit".to_string(), json!(sit));
+    }
+    context.insert("mask".to_string(), super::plain::plain_mask(&snapshot.get("social_mask").cloned().unwrap_or(Json::Null)));
+    if psychology_present {
+        context.insert(
+            "psychology".to_string(),
+            super::plain::model_psychology(&snapshot["psychology"]),
+        );
+    }
+    let drives: Vec<Json> = arr(snapshot.pointer("/priority_arbitration/competing_drives").unwrap_or(&Json::Null))
+        .iter()
+        .map(|d| super::plain::plain_drive(d, dormant))
+        .collect();
+    context.insert("competing_drives".to_string(), Json::Array(drives));
+    let vectors_plain: Map<String, Json> = snapshot
+        .get("relational_vectors")
+        .and_then(|v| v.as_object())
+        .map(|obj| obj.iter().map(|(k, v)| (k.clone(), super::plain::plain_bond(v))).collect())
+        .unwrap_or_default();
+    context.insert("relational_vectors".to_string(), Json::Object(vectors_plain));
+    context.insert("recent".to_string(), json!(super::plain::plain_recent(&recent)));
+    if let Some(initiative) = affect.get("initiative") {
+        context.insert("initiative".to_string(), initiative.clone());
+    }
+    // A host-supplied urge arrives in plain words; catalog and generic impulse
+    // identifiers don't ship, and a reactive body's response sits in body.
+    if let Some(impulse) = get_s(affect, "impulse") {
+        if !impulse.is_empty()
+            && !super::plain::MACHINERY_IMPULSES.contains(&impulse)
+            && snapshot.pointer("/psychology/impulse").and_then(|v| v.as_str()) != Some(impulse)
+            && get_s(body_full, "cognitive_regime") != Some("reactive")
+        {
+            context.insert("urge_plain".to_string(), json!(impulse));
         }
     }
+    if let Some(leading) = super::plain::leading_pull(snapshot) {
+        context.insert("leading_pull".to_string(), json!(leading));
+    }
+    // Pressing needs are presented in the plain terms a person uses: the name
+    // `sleep` (the ledger's `sleep_debt` stays internal), the cue as
+    // `what_it_feels_like`, and no internal band index.
+    if let Some(v) = request.get("pressing_needs") {
+        if !v.is_null() {
+            let plain: Vec<Json> = arr(v)
+                .iter()
+                .map(|item| {
+                    let mut entry = Map::new();
+                    if let Some(need) = get_s(item, "need") {
+                        entry.insert("need".to_string(), json!(if need == "sleep_debt" { "sleep" } else { need }));
+                    }
+                    if let Some(level) = item.get("level") {
+                        entry.insert("level".to_string(), level.clone());
+                    }
+                    if let Some(cue) = get_s(item, "cue") {
+                        if !cue.is_empty() {
+                            entry.insert("what_it_feels_like".to_string(), json!(cue));
+                        }
+                    }
+                    Json::Object(entry)
+                })
+                .collect();
+            context.insert("pressing_needs".to_string(), Json::Array(plain));
+        }
+    }
+    let catalog = crate::stages::psychology::realm_psychology_catalog(None);
     for key in [
         "character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives",
         "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "decision_residue",
-        "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "pressing_needs", "body_echo",
+        "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "body_echo",
         "expectations", "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations",
         "relationship_state", "reply_guidance", "expression_guidance", "voice_guidance", "app_render",
     ] {
+        if key == "decision_residue" && strip_residue {
+            continue;
+        }
         if let Some(v) = request.get(key) {
-            if !v.is_null() {
-                context.insert(key.to_string(), v.clone());
+            if v.is_null() {
+                continue;
             }
+            // One sanitizing path: structures that can carry a classification
+            // of her go through their plain form here.
+            let projected = match key {
+                "identity_anchor" => super::plain::model_identity_anchor(v, psychology_present, &catalog),
+                "decision_residue" => super::plain::model_residue(v),
+                "recalled_memories" => Json::Array(arr(v).iter().map(super::plain::plain_memory).collect()),
+                _ => v.clone(),
+            };
+            context.insert(key.to_string(), projected);
         }
     }
     if context.contains_key("goal_guidance") {
@@ -544,7 +591,7 @@ pub fn decision_context(request: &Json) -> Json {
         context.insert("character".to_string(), request.get("character").cloned().unwrap_or(Json::Object(Map::new())));
     }
     if let Some(intent) = tick.get("conversation_intent") {
-        context.insert("conversation_intent".to_string(), intent.clone());
+        context.insert("how_youre_leaning_in_this_conversation".to_string(), super::plain::plain_conversation_intent(intent));
     }
     let guidance = request.get("behavior_guidance").cloned().unwrap_or(Json::Object(Map::new()));
     for key in ["recent_action_pattern", "recent_reply_pattern"] {
@@ -563,7 +610,7 @@ pub fn decision_context(request: &Json) -> Json {
     let event = &request["event"];
     if get_s(event, "trigger") == Some("behavior_timer") && get_s(event, "kind") == Some("idle") {
         let mut parts: Vec<String> = vec![
-            "Use current needs, goals, activity, and behavior_context. Use behavior.choice=select with a branch ID, continue, interrupt, defer, or choose inactive. Consider listed interests and projects. Doing nothing is valid.".to_string(),
+            "For Autonomous Actions, consider current needs, goals, activity, and behavior_context. Use behavior.choice=select with a branch ID, continue, interrupt, or defer. Consider listed interests and projects. If you choose to do nothing, return behavior.choice=inactive. A body check alone is incomplete.".to_string(),
             "Use timed activity for sleep, meals, or ongoing work. Check available food and recent meals. Address pressing needs or give need_deferral. Record actual outcomes and experience.stimulus.".to_string(),
             "Every decision must include body_check with ate and slept booleans and sensation \"none\" or \"felt\". Use the prepared IDs.".to_string(),
             "To deliberately recall something private, give experience.stimulus.memory_cues for the next turn.".to_string(),
@@ -584,10 +631,20 @@ pub fn decision_context(request: &Json) -> Json {
         }
         context.insert("goal_guidance".to_string(), json!(parts.join(" ")));
     }
-    let context_json = Json::Object(context);
-    let mut context = context_json.as_object().cloned().unwrap();
-    context.insert("packet_tiers".to_string(), build_packet_tiers(request, &Json::Object(context.clone())));
-    Json::Object(context)
+    // Obligations sit right after the event so a host meets the instruction
+    // before the load it governs.
+    let tiers = build_packet_tiers(request, &Json::Object(context.clone()));
+    let mut ordered = Map::new();
+    for key in ["event", "at"] {
+        if let Some(v) = context.remove(key) {
+            ordered.insert(key.to_string(), v);
+        }
+    }
+    ordered.insert("packet_tiers".to_string(), tiers);
+    for (k, v) in context {
+        ordered.insert(k, v);
+    }
+    Json::Object(ordered)
 }
 
 /// B8: core prefix keys — always fresh, so an identity or voice change moves
@@ -730,10 +787,12 @@ mod tests {
         let tiers = build_packet_tiers(&request, &context);
         assert_eq!(tiers["must_respect"]["obey_even_under_context_pressure"], json!(true));
         assert!(tiers["must_respect"]["identity_lock"].as_str().unwrap().contains("Ava"));
-        assert_eq!(tiers["situational"]["somatic_cues"].as_array().unwrap().len(), 2);
-        assert_eq!(tiers["situational"]["relational_stance"]["target"], json!("bob"));
-        assert_eq!(tiers["advisory"]["may_drop"], json!(true));
-        assert_eq!(tiers["drop_order"], json!(["advisory", "situational"]));
+        assert!(tiers["must_respect"]["lines_you_must_not_cross"].as_array().unwrap().len() >= 1);
+        assert!(tiers["must_respect"]["fields"].as_array().unwrap().contains(&json!("identity_anchor")));
+        assert!(tiers["this_turn"]["fields"].as_array().unwrap().contains(&json!("current_cues")));
+        assert_eq!(tiers["this_turn"]["how_things_stand_with_them"]["person"], json!("bob"));
+        assert_eq!(tiers["optional"]["may_be_left_out"], json!(true));
+        assert!(tiers["how_to_trim_if_room_runs_short"].as_str().unwrap().contains("never cut the serialized JSON"));
     }
 
     #[test]
@@ -830,9 +889,15 @@ mod tests {
         assert_eq!(ctx["body"]["activity"], json!("awake"));
         assert_eq!(ctx["body"]["stress"], json!(10)); // hunger is not in the projected body list
         assert!(ctx["body"].get("body_temperature").is_none()); // resting 50 omitted
-        assert_eq!(ctx["event"]["caller_or_target"], json!("bob"));
+        assert_eq!(ctx["event"]["person"], json!("bob"));
+        assert_eq!(ctx["event"]["what_this_turn_is"], json!("Someone has spoken to you, and this turn answers them."));
         assert!(ctx.as_object().unwrap().contains_key("packet_tiers"));
-        assert_eq!(ctx["conversation_intent"]["intent"], json!("ask"));
+        assert!(ctx["how_youre_leaning_in_this_conversation"].as_str().unwrap().contains("rain"));
+        // machinery identifiers don't ship in the packet
+        assert!(ctx.get("winning_drive").is_none() && ctx.get("arbitration_status").is_none());
+        assert!(ctx["body"].get("cognitive_regime").is_none() && ctx["body"].get("somatic_map").is_none());
+        assert!(ctx["body"]["how_your_thinking_sits"].is_string());
+        assert_eq!(ctx["body"]["body_readings"]["pulse_variation"], json!(60));
     }
 
     #[test]
@@ -849,15 +914,15 @@ mod tests {
     }
 
     #[test]
-    fn packet_tiers_clips_prior_decision_on_multibyte_boundary() {
-        // Reply straddles byte 179 of the 180-char check; old code panicked.
+    fn packet_tiers_references_prior_decision_by_index() {
+        // The tiers are an index, not a copy: the prior turn is named by
+        // field and index, never duplicated into the tier.
         let reply = format!("{}{} tail", "a".repeat(178), "—");
         let context = json!({"recent": [{"id": "evt_1", "reply": reply}]});
         let tiers = build_packet_tiers(&json!({}), &context);
-        let prior = &tiers["situational"]["most_relevant"];
-        assert_eq!(prior["source"], json!("prior_decision"));
-        let clipped = prior["reply"].as_str().unwrap();
-        assert!(clipped.ends_with('…'));
-        assert!(crate::char_len(clipped) <= 180);
+        let prior = &tiers["this_turn"]["most_relevant"];
+        assert_eq!(prior["look_in"], json!("recent"));
+        assert_eq!(prior["index"], json!(0));
+        assert!(prior.get("reply").is_none(), "no copied block in the tier");
     }
 }

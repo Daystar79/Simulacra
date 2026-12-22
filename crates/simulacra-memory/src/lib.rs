@@ -2068,10 +2068,16 @@ pub mod residue {
         if !exists {
             return Ok(None);
         }
+        // Quiet choices and reasons already appear in recent continuity, so an
+        // inactive idle turn's residue stays in the ledger and out of the packet.
         let mut stmt = db.prepare(
-            "SELECT event_id, at, chosen, available_because, consequence, drives, goals,
-                    interlocutor, topic
-             FROM decision_residue ORDER BY id DESC LIMIT 8",
+            "SELECT r.event_id, r.at, r.chosen, r.available_because, r.consequence,
+                    r.drives, r.goals, r.interlocutor, r.topic
+             FROM decision_residue AS r LEFT JOIN events AS e ON e.id=r.event_id
+             WHERE coalesce(json_extract(e.input, '$.kind'), '') != 'idle'
+                OR (coalesce(json_extract(e.decision, '$.behavior.choice'), '') != 'inactive'
+                    AND coalesce(json_extract(e.request, '$.behavior_resolution.status'), '') != 'inactive')
+             ORDER BY r.id DESC LIMIT 8",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok((
@@ -2549,9 +2555,18 @@ mod tests {
         assert_eq!(out["expectations"]["weather"]["cost"], json!(40.0));
     }
 
+    fn residue_events_table(db: &Connection) {
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, due REAL NOT NULL, input TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', request TEXT, decision TEXT)",
+            [],
+        )
+        .unwrap();
+    }
+
     #[test]
     fn residue_record_and_relevance() {
         let db = Connection::open_in_memory().unwrap();
+        residue_events_table(&db);
         let at = "2024-03-01T12:00:00+00:00";
         let request = json!({
             "event": {"id": "e1", "kind": "incoming", "topic": "weather", "relationship_target": "mira", "text": "how is the weather?"},
@@ -2580,6 +2595,63 @@ mod tests {
             .query_row("SELECT consequence FROM decision_residue ORDER BY id DESC LIMIT 1", [], |r| r.get(0))
             .unwrap();
         assert_eq!(row, "blocked; body and goals unchanged");
+    }
+
+    #[test]
+    fn residue_skips_inactive_idle_turns() {
+        // Quiet choices and reasons already appear in recent continuity, so an
+        // inactive idle turn's residue stays in the ledger, not the packet.
+        let db = Connection::open_in_memory().unwrap();
+        residue_events_table(&db);
+        let at = "2024-03-01T12:00:00+00:00";
+        let snapshot = json!({"tick": {"psychosomatic_snapshot": {
+            "autonomic_state": {"cognitive_regime": "focused", "pressure_band": "open"},
+            "priority_arbitration": {"winning_drive": "bond", "arbitration_status": "resolved"}
+        }}});
+        let mut incoming_req = json!({
+            "event": {"id": "e1", "kind": "incoming", "topic": "weather", "text": "how is the weather?"},
+            "at": at,
+        });
+        incoming_req.as_object_mut().unwrap().extend(snapshot.as_object().unwrap().clone());
+        let idle_req = json!({
+            "event": {"id": "e2", "kind": "idle", "topic": "weather"},
+            "at": at,
+        });
+        let mut idle_req = idle_req;
+        idle_req.as_object_mut().unwrap().extend(snapshot.as_object().unwrap().clone());
+        // e1: conversation turn, residue carries. e2: inactive idle turn, filtered out.
+        db.execute(
+            "INSERT INTO events VALUES('e1', 100.0, ?, 'resolved', ?, ?)",
+            rusqlite::params![
+                serde_json::to_string(&json!({"id": "e1", "kind": "incoming"})).unwrap(),
+                serde_json::to_string(&json!({"behavior_resolution": {"status": "completed"}})).unwrap(),
+                serde_json::to_string(&json!({"behavior": {"choice": "select", "branch": "reply"}})).unwrap(),
+            ],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO events VALUES('e2', 100.0, ?, 'resolved', ?, ?)",
+            rusqlite::params![
+                serde_json::to_string(&json!({"id": "e2", "kind": "idle"})).unwrap(),
+                serde_json::to_string(&json!({"behavior_resolution": {"status": "inactive"}})).unwrap(),
+                serde_json::to_string(&json!({"behavior": {"choice": "inactive"}})).unwrap(),
+            ],
+        )
+        .unwrap();
+        residue::record_decision(&db, &incoming_req, &json!({"action": "answered about the rain", "behavior": {"choice": "answer"}}), false).expect("record e1");
+        residue::record_decision(&db, &idle_req, &json!({"action": "stayed quiet", "behavior": {"choice": "inactive"}}), false).expect("record e2");
+        let event = json!({"kind": "idle", "topic": "weather", "text": "thinking about the weather"});
+        let hit = residue::relevant_for_event(&db, &event, &json!({}), at).expect("rel").expect("some");
+        assert_eq!(hit["event_id"], "e1", "only the non-inactive residue surfaces: {hit}");
+
+        // An idle turn that actually did something still surfaces.
+        db.execute(
+            "UPDATE events SET decision=? WHERE id='e2'",
+            rusqlite::params![serde_json::to_string(&json!({"behavior": {"choice": "select", "branch": "read"}})).unwrap()],
+        )
+        .unwrap();
+        let hit = residue::relevant_for_event(&db, &event, &json!({}), at).expect("rel").expect("some");
+        assert!(hit["event_id"] == "e1" || hit["event_id"] == "e2", "active idle residue is eligible again: {hit}");
     }
 
     #[test]

@@ -486,17 +486,19 @@ impl Default for WakeOptions<'_> {
 /// host prompt needs, without the full tick internals that remain stored in
 /// SQLite. Pass `split_cache` for a KV-cache-ready split.
 pub fn wake_character(db: &Path, decide: &mut dyn FnMut(&Json) -> Result<Json>, options: &mut WakeOptions) -> Result<Json> {
-    let mut adapter = |payload: &Json, _feedback: Option<&str>| decide(payload);
+    let mut adapter = |payload: &Json, _feedback: Option<&str>, _budget: &mut usize| decide(payload);
     wake_character_with_feedback(db, &mut adapter, options, 0)
 }
 
 /// Like [`wake_character`], but wraps `resolve()` in a retry loop: on
-/// `LoopError::Invalid`, calls `decide_with_feedback(payload, Some(error))` up
-/// to `max_resolve_retries` times so resolve-time rejections teach the model
-/// instead of killing the job.
+/// `LoopError::Invalid`, calls `decide_with_feedback(payload, Some(error), budget)`
+/// again. The callback receives a mutable per-event budget of remaining
+/// inference calls (`max_resolve_retries + 1` for each event, reset for the next
+/// event) and decrements it on every call, so parse-stage and resolve-stage
+/// retries share one budget per event instead of each reading the retry limit.
 pub fn wake_character_with_feedback(
     db: &Path,
-    decide_with_feedback: &mut dyn FnMut(&Json, Option<&str>) -> Result<Json>,
+    decide_with_feedback: &mut dyn FnMut(&Json, Option<&str>, &mut usize) -> Result<Json>,
     options: &mut WakeOptions,
     max_resolve_retries: usize,
 ) -> Result<Json> {
@@ -511,7 +513,7 @@ pub fn wake_character_with_feedback(
 fn wake_with_connection(
     conn: &Connection,
     db: &Path,
-    decide_with_feedback: &mut dyn FnMut(&Json, Option<&str>) -> Result<Json>,
+    decide_with_feedback: &mut dyn FnMut(&Json, Option<&str>, &mut usize) -> Result<Json>,
     options: &mut WakeOptions,
     max_resolve_retries: usize,
 ) -> Result<Json> {
@@ -635,19 +637,17 @@ fn wake_with_connection(
         evaluated |= get_str(&request["event"], "trigger") == Some("behavior_timer");
         let payload = if options.split_cache { prompt_cache_split_latched(conn, &request)? } else { decision_context(&request) };
         let mut resolve_error: Option<String> = None;
-        let mut attempt = 0usize;
+        // One inference budget per event, shared across parse and resolve
+        // retries; reset for the next event.
+        let mut budget = max_resolve_retries + 1;
         let (decision, mut result) = loop {
             let started = std::time::Instant::now();
-            let decision = decide_with_feedback(&payload, resolve_error.as_deref())?;
+            let decision = decide_with_feedback(&payload, resolve_error.as_deref(), &mut budget)?;
             let elapsed_ms = started.elapsed().as_millis() as i64;
             if !decision.is_object() || get_str(&decision, "id") != Some(event_id.as_str()) {
-                let err = LoopError::invalid("Host must return a decision matching the pending event ID");
-                if attempt < max_resolve_retries {
-                    resolve_error = Some(err.to_string());
-                    attempt += 1;
-                    continue;
-                }
-                return Err(err);
+                // A foreign or missing id fails closed: no regeneration, no
+                // reassignment, no effects; the pending turn stays intact.
+                return Err(LoopError::invalid("Host must return a decision matching the pending event ID"));
             }
             let mut res_out: Option<Json> = None;
             let tx_res = staged_transaction(conn, |conn| {
@@ -668,9 +668,11 @@ fn wake_with_connection(
             });
             match tx_res {
                 Ok(()) => break (decision, res_out.unwrap()),
-                Err(err @ LoopError::Invalid(_)) if attempt < max_resolve_retries => {
+                Err(err @ LoopError::Invalid(_)) if budget > 0 => {
+                    // Regenerate against the same projected request, after
+                    // rollback and outside the write transaction. Provider,
+                    // binding and storage failures bypass model correction.
                     resolve_error = Some(err.to_string());
-                    attempt += 1;
                     continue;
                 }
                 Err(err) => return Err(err),

@@ -2,6 +2,7 @@
 //! release/pressure integration, salient emotions, and validated
 //! willingness/urge signals.
 
+use super::psychology::{bias_state_for, psychology_mode};
 use super::{stim_f, TickContext};
 use crate::golem::phys;
 use crate::{get_f, get_s, i, Json, LoopError, Result};
@@ -46,6 +47,39 @@ pub fn stage_affect(t: &mut TickContext) -> Result<()> {
         new_release.insert(key, json!((value.max(prior * decay)).min(100.0) as i64));
     }
     t.release = new_release;
+    // One shared defensive/generative decision drives both the impulse here and
+    // the drives in arbitration, so they can never disagree about the turn.
+    t.bias_state = bias_state_for(
+        t.threat,
+        t.latent_hit_bonus,
+        t.unease,
+        t.stress,
+        t.interest,
+        t.release["reward"].as_f64().unwrap_or(0.0),
+        t.release["settling"].as_f64().unwrap_or(0.0),
+        t.attraction,
+        &t.active_realm_key,
+        &t.realm_hits,
+    )
+    .to_string();
+    t.psychology_mode = psychology_mode(&t.bias_state, &t.cognitive_regime).to_string();
+    if let Some(profile) = &t.psychology_profile {
+        if t.cognitive_regime != "reactive" {
+            // Dormant claims no pull; borrowing the passage impulse for a
+            // quiet turn would dress absence of pressure up as growth.
+            t.impulse = if t.psychology_mode == "dormant" {
+                "no_realm_pull_claimed".to_string()
+            } else {
+                profile
+                    .get(t.psychology_mode.as_str())
+                    .and_then(|m| m.get("impulse"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string()
+            };
+        }
+    }
+    t.rules.push(format!("PSYCHOLOGY_MODE:{}", t.psychology_mode));
     let ap = |k: &str| t.appraisal_effects.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
     let mut pressures = Map::new();
     pressures.insert("fear".to_string(), t.release["alarm"].clone());
@@ -72,12 +106,12 @@ pub fn stage_affect(t: &mut TickContext) -> Result<()> {
     }
     t.emotional_pressures = pressures.clone();
     t.emotions = emotions;
-    let mut salient: Vec<(String, i64)> = pressures
+    let mut salient: Vec<(String, f64)> = pressures
         .iter()
-        .filter_map(|(k, v)| v.as_i64().map(|n| (k.clone(), n)))
-        .filter(|(_, n)| *n >= 40)
+        .filter_map(|(k, v)| v.as_f64().map(|n| (k.clone(), n)))
+        .filter(|(_, n)| *n >= 40.0)
         .collect();
-    salient.sort_by(|a, b| b.1.cmp(&a.1));
+    salient.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     t.salient = salient.iter().map(|(k, _)| k.clone()).collect();
     if let Some(first) = salient.first() {
         if t.cognitive_regime == "reactive" {
@@ -88,7 +122,7 @@ pub fn stage_affect(t: &mut TickContext) -> Result<()> {
                 t.secondary_emotion = salient[1].0.clone();
             }
         }
-        t.emotional_intensity = t.emotional_intensity.max(first.1);
+        t.emotional_intensity = t.emotional_intensity.max(phys::clamp_i(first.1));
     }
 
     for key in ["willingness_to_pursue", "willingness_to_be_seen"] {

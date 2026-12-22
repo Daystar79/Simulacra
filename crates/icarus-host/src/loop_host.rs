@@ -316,6 +316,23 @@ impl DecideCallback {
         payload: &Value,
         resolve_feedback: Option<&str>,
     ) -> Result<Value, LoopHostError> {
+        let mut budget = self.config.max_retries.max(0) as usize + 1;
+        self.decide_with_feedback_budgeted(payload, resolve_feedback, &mut budget)
+            .await
+    }
+
+    /// Like [`decide_with_feedback`], but draws inference calls from a shared
+    /// per-event budget: `remaining` is decremented once per backend call, so
+    /// parse-stage and resolve-stage retries together never exceed one budget
+    /// per event. When the budget is exhausted the turn fails without another
+    /// call and the pending event stays intact.
+    pub async fn decide_with_feedback_budgeted(
+        &self,
+        payload: &Value,
+        resolve_feedback: Option<&str>,
+        remaining: &mut usize,
+    ) -> Result<Value, LoopHostError> {
+        let max_attempts = (*remaining).max(1);
         let event_id = extract_event_id(payload)
             .map_err(LoopHostError::Message)?;
         let require_response = extract_event_kind(payload).as_deref() == Some("incoming");
@@ -342,12 +359,20 @@ impl DecideCallback {
         // a down model admits it within config.timeout_seconds, not minutes.
         let deadline = turn_started + std::time::Duration::from_secs_f64(self.config.timeout_seconds);
 
-        for attempt in 0..=self.config.max_retries {
+        for attempt in 0..max_attempts {
+            if *remaining == 0 {
+                self.turn_stats.lock().unwrap().push(turn);
+                return Err(LoopHostError::DecisionFailed {
+                    attempts: attempt as i64,
+                    issues: "retry budget for this event exhausted".to_string(),
+                });
+            }
+            *remaining -= 1;
             if std::time::Instant::now() >= deadline {
                 turn.total_elapsed_ms = turn_started.elapsed().as_millis() as i64;
                 self.turn_stats.lock().unwrap().push(turn);
                 return Err(LoopHostError::DecisionFailed {
-                    attempts: attempt,
+                    attempts: attempt as i64,
                     issues: format!("deadline of {}s exceeded before attempt {attempt}", self.config.timeout_seconds),
                 });
             }
@@ -400,7 +425,7 @@ impl DecideCallback {
                     turn.total_elapsed_ms = turn_started.elapsed().as_millis() as i64;
                     self.turn_stats.lock().unwrap().push(turn);
                     return Err(LoopHostError::DecisionFailed {
-                        attempts: attempt + 1,
+                        attempts: attempt as i64 + 1,
                         issues: format!(
                             "deadline of {}s exceeded during attempt {attempt}",
                             self.config.timeout_seconds
@@ -437,7 +462,7 @@ impl DecideCallback {
                 *turn.retries_by_reason.entry(r.to_string()).or_insert(0) += 1;
             }
             turn.attempts.push(AttemptStats {
-                attempt,
+                attempt: attempt as i64,
                 valid: decision.is_some(),
                 finish_reason: full.finish_reason.clone(),
                 prompt_tokens: full.usage.and_then(|u| u.prompt_tokens),
@@ -472,7 +497,7 @@ impl DecideCallback {
 
             // If only a soft cross-turn repetition warning remains on the final attempt,
             // accept the otherwise schema-valid decision rather than failing the turn.
-            if attempt == self.config.max_retries
+            if attempt + 1 == max_attempts
                 && !issues.is_empty()
                 && issues.iter().all(|i| {
                     i.contains("repeats phrase") || i.contains("repeats opener")
@@ -503,14 +528,21 @@ impl DecideCallback {
                 }
             }
 
+            // A supplied foreign event/character id fails closed: no
+            // regeneration, no reassignment, no effects. The pending turn
+            // stays intact for a later, correctly bound attempt.
+            if issues.iter().any(|i| i.contains("does not match expected")) {
+                self.turn_stats.lock().unwrap().push(turn);
+                return Err(LoopHostError::DecisionFailed {
+                    attempts: attempt as i64 + 1,
+                    issues: issues.join("; "),
+                });
+            }
+
             last_issues = issues;
-            let retry_assistant = if full.finish_reason.as_deref() == Some("length") {
-                "[truncated output omitted]".to_string()
-            } else {
-                let (_stripped_think, body_only, _) = crate::decision::split_think_and_body(&raw);
-                if body_only.trim().is_empty() { raw.clone() } else { body_only }
-            };
-            messages.push(ChatMessage::assistant(retry_assistant));
+            // The correction carries the validation guidance only: the failed
+            // output itself (rejected prose, private blocks) is never echoed
+            // back into the conversation.
             messages.push(ChatMessage::user(format!(
                 "Your previous JSON failed validation: {}. Respond with ONLY one valid JSON object whose \"id\" is \"{event_id}\".",
                 last_issues.join("; ")
@@ -519,7 +551,7 @@ impl DecideCallback {
 
         self.turn_stats.lock().unwrap().push(turn);
         Err(LoopHostError::DecisionFailed {
-            attempts: self.config.max_retries + 1,
+            attempts: max_attempts as i64,
             issues: last_issues.join("; "),
         })
     }
@@ -627,9 +659,9 @@ impl LoopHost {
         }
         let callback = &self.callback;
         let runtime = &self.runtime;
-        let mut decider = |payload: &Value, feedback: Option<&str>| -> simulacra_loop::Result<Value> {
+        let mut decider = |payload: &Value, feedback: Option<&str>, budget: &mut usize| -> simulacra_loop::Result<Value> {
             runtime
-                .block_on(callback.decide_with_feedback(payload, feedback))
+                .block_on(callback.decide_with_feedback_budgeted(payload, feedback, budget))
                 .map_err(|e| simulacra_loop::LoopError::invalid(e.to_string()))
         };
         let mut options = simulacra_loop::wake::WakeOptions {

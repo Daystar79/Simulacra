@@ -1,6 +1,7 @@
 //! Stage 8 (port of `golem_stages/presentation.py`): body signal mapping,
 //! narrative feels, visceral truth, and the psychosomatic snapshot.
 
+use super::psychology::{perceptual_warp, psychology_block, realm_profile};
 use super::TickContext;
 use crate::golem::{phys, somatic};
 use crate::{arr, get_f, get_i, get_s, s, Json, Result};
@@ -190,6 +191,51 @@ pub fn stage_presentation(t: &mut TickContext) -> Result<()> {
         );
     }
 
+    // Psychology, built after sensation is finished so it can't reach back
+    // into the body map or the feels text. No Realm somatic cues join it:
+    // the body map owns sensation (ruling 8).
+    t.psychology = Json::Object(Map::new());
+    if let Some(profile) = &t.psychology_profile {
+        let mut latent: Option<Json> = None;
+        if t.hit_realm_key != t.active_realm_key {
+            if let Some(hit) = realm_profile(&t.realm_psychology, &t.hit_realm_key) {
+                let mut l = Map::new();
+                l.insert("realm".to_string(), json!(t.hit_realm_key));
+                l.insert("realm_name".to_string(), hit.get("name").cloned().unwrap_or(Json::Null));
+                l.insert("lens".to_string(), hit.get("perceptual_lens").cloned().unwrap_or(Json::Null));
+                // A latent hit on a dormant turn colors attention; it doesn't
+                // manufacture a pull the turn itself didn't claim.
+                if let Some(section) = hit.get(t.psychology_mode.as_str()) {
+                    if let Some(imp) = section.get("impulse_plain") {
+                        l.insert("impulse_plain".to_string(), imp.clone());
+                    }
+                }
+                latent = Some(Json::Object(l));
+            }
+        }
+        let wheel_note = t.realm_psychology.get("wheel_note").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        t.psychology = psychology_block(
+            profile,
+            &t.active_realm_key,
+            &t.psychology_mode,
+            &t.bias_state,
+            &t.wound,
+            &t.gift,
+            &t.defense_posture,
+            latent,
+            &wheel_note,
+        );
+        if !t.closed_account {
+            // Her own wound or gift stays named; the Realm adds what the
+            // pressure means. outward stays in the psychology block as a
+            // possibility — the template never dictated what she shows.
+            let meaning = t.psychology.get("meaning").and_then(|v| v.as_str()).unwrap_or("");
+            if !meaning.is_empty() {
+                t.visceral_truth = format!("{} {}", t.visceral_truth, meaning).trim().to_string();
+            }
+        }
+    }
+
     let safety = phys::clamp_i(
         t.bond.get("emotional_safety").or_else(|| t.bond.get("trust")).and_then(|v| v.as_f64()).unwrap_or(0.0),
     ) as f64;
@@ -288,7 +334,14 @@ pub fn stage_presentation(t: &mut TickContext) -> Result<()> {
     bias.insert("active_wound".to_string(), label_of(&t.state.get("cognitive_bias").cloned().unwrap_or(Json::Null)));
     bias.insert("active_gift".to_string(), label_of(&t.state.get("cognitive_gift").cloned().unwrap_or(Json::Null)));
     bias.insert("bias_state".to_string(), json!(t.bias_state));
-    bias.insert("perceptual_warp".to_string(), json!(format!("Filters stimulus through {} ({}).", active_focus, t.bias_state)));
+    bias.insert(
+        "perceptual_warp".to_string(),
+        json!(if let Some(profile) = &t.psychology_profile {
+            perceptual_warp(profile, &t.psychology_mode, &t.wound, &t.gift)
+        } else {
+            format!("Filters stimulus through {} ({}).", active_focus, t.bias_state)
+        }),
+    );
     bias.insert(
         "subconscious_visceral_truth".to_string(),
         t.state.get("subconscious_visceral_truth").cloned().filter(|v| !v.is_null()).unwrap_or_else(|| json!(t.visceral_truth)),
@@ -344,6 +397,9 @@ pub fn stage_presentation(t: &mut TickContext) -> Result<()> {
     let mut output = Map::new();
     output.insert("feels".to_string(), json!(t.feels));
     snapshot.insert("output_vector".to_string(), Json::Object(output));
+    if !t.psychology.as_object().map(|m| m.is_empty()).unwrap_or(true) {
+        snapshot.insert("psychology".to_string(), t.psychology.clone());
+    }
     t.snapshot = snapshot;
     Ok(())
 }

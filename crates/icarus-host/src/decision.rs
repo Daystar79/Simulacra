@@ -21,7 +21,7 @@ pub const SYSTEM_PROMPT_COMPACT: &str = concat!(
     "Always obey packet_tiers.must_respect even under context pressure. ",
     "Read identity_anchor, voice_contract, voice_guidance, body, emotions, maintenance_needs, ",
     "pressing_needs, scene_time, decision_residue, reading, reading_shelf, behavior_context, and recent context. ",
-    "In constrained deliberation (constrained_deliberative / voice_guidance.active_mode == 'constrained'), keep choosing without calm concession, stay under the constrained word cap, and use at most 2 marked opening lines. ",
+    "When pressure has narrowed your thinking, keep choosing without calm concession, stay under the word cap pressure sets, and use at most 2 marked opening lines. ",
     "Never invent physiological numbers or leak engine/hormone jargon. Output a single valid Simulacra resolve() JSON object ",
     "(the host fills \"id\" and \"character_id\") containing: ",
     "required \"body_check\" ({\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\"}); ",
@@ -311,15 +311,13 @@ pub fn extract_event_id(payload: &Value) -> Result<String, String> {
 
 /// Extracts `event.kind` from either a standard/compact request or a split_cache payload.
 pub fn extract_event_kind(payload: &Value) -> Option<String> {
-    if let Some(kind) = payload
-        .get("dynamic_turn")
-        .and_then(Value::as_object)
-        .and_then(|d| d.get("event"))
-        .and_then(Value::as_object)
-        .and_then(|e| e.get("kind"))
-        .and_then(Value::as_str)
-    {
-        return Some(kind.to_string());
+    if let Some(dyn_event) = payload.get("dynamic_turn").and_then(Value::as_object).and_then(|d| d.get("event")) {
+        if let Some(kind) = dyn_event.get("kind").and_then(Value::as_str) {
+            return Some(kind.to_string());
+        }
+        if let Some(kind) = simulacra_loop::projection::plain::event_kind_of(dyn_event) {
+            return Some(kind);
+        }
     }
     payload
         .get("event")
@@ -327,6 +325,11 @@ pub fn extract_event_kind(payload: &Value) -> Option<String> {
         .and_then(|e| e.get("kind"))
         .and_then(Value::as_str)
         .map(str::to_string)
+        .or_else(|| {
+            payload
+                .get("event")
+                .and_then(simulacra_loop::projection::plain::event_kind_of)
+        })
 }
 
 /// Extracts `identity_anchor` from either a standard/compact request or a split_cache payload.
@@ -703,31 +706,6 @@ pub fn check_repeated_reply_opener(recent_replies: &[String], reply: &str) -> Op
     None
 }
 
-fn extract_json_object(text: &str) -> Option<Value> {
-    let text = text.trim();
-    if let Ok(parsed) = serde_json::from_str::<Value>(text) {
-        if parsed.is_object() {
-            return Some(parsed);
-        }
-    }
-    if let Some(caps) = FENCE_RE.captures(text) {
-        if let Ok(parsed) = serde_json::from_str::<Value>(&caps[1]) {
-            if parsed.is_object() {
-                return Some(parsed);
-            }
-        }
-    }
-    if let (Some(start), Some(end)) = (text.find('{'), text.rfind('}')) {
-        if end > start {
-            if let Ok(parsed) = serde_json::from_str::<Value>(&text[start..=end]) {
-                if parsed.is_object() {
-                    return Some(parsed);
-                }
-            }
-        }
-    }
-    None
-}
 
 /// Parses a flexible ISO-8601-ish timestamp into UTC (naive values assumed UTC),
 /// mirroring Python's `datetime.fromisoformat(ts.replace("Z", "+00:00"))`.
@@ -820,8 +798,21 @@ fn parse_decision_inner(
     opts: &ParseDecisionOptions,
     repairs: &mut Vec<String>,
 ) -> (Option<Value>, Option<String>, Vec<String>) {
-    let (mut think, body, mut issues) =
-        split_think_and_body_mode(raw_text, opts.repair, repairs);
+    // Shared decision parsing runs first, before any host-specific
+    // validation: private-block separation, syntax repair, duplicate-key and
+    // non-finite-number rejection, and legacy-shape normalization all live in
+    // `simulacra_loop::decision_packet::parse_decision_packet` so the CLI and
+    // host paths cannot diverge.
+    let parsed = match simulacra_loop::decision_packet::parse_decision_packet(raw_text) {
+        Ok(p) => p,
+        Err(e) => {
+            return (None, None, vec![e.to_string()]);
+        }
+    };
+    let think = parsed.think;
+    repairs.extend(parsed.repairs.iter().map(|r| r.to_string()));
+    let body = serde_json::to_string(&parsed.decision).unwrap_or_default();
+    let mut issues: Vec<String> = Vec::new();
     // The delimiters themselves are control tokens. Check both separated
     // channels so accepting a balanced block cannot hide any other tokens.
     issues.extend(check_forbidden_tokens(&body, "output"));
@@ -829,23 +820,8 @@ fn parse_decision_inner(
         issues.extend(check_forbidden_tokens(note, "output"));
     }
 
-    let mut obj = match extract_json_object(&body) {
-        Some(v) => v,
-        None => {
-            issues.push("Output does not contain a valid JSON object".to_string());
-            return (None, think, issues);
-        }
-    };
+    let mut obj = parsed.decision;
     let obj_map = obj.as_object_mut().unwrap();
-
-    // Allow teacher models that put private reasoning in `_think`
-    if let Some(inline) = obj_map.remove("_think") {
-        if let Some(s) = inline.as_str() {
-            if think.is_none() {
-                think = Some(s.to_string());
-            }
-        }
-    }
 
     // Strip explicit JSON null values on optional keys (never strip required id/body_check)
     let null_keys: Vec<String> = obj_map
@@ -862,31 +838,76 @@ fn parse_decision_inner(
         obj_map.remove(&k);
     }
 
-    // B6: id and character_id are host-filled clerical fields; a wrong or
-    // missing id is repaired to the expected one, not a rejection. Diagnostics
-    // (strict_ids) keep the old mismatch error.
-    if obj_map.get("id").and_then(Value::as_str) != Some(expected_event_id) {
-        if opts.strict_ids {
+    // Distinguish an omitted ID from a supplied conflict before any
+    // normalization or filtering. An omitted id is host-filled from the
+    // verified pending-event context; a supplied foreign id fails closed in
+    // every mode — never repaired, reassigned or retried — so the pending
+    // turn stays intact. Diagnostics (strict_ids) also reject an omission.
+    match obj_map.get("id").and_then(Value::as_str) {
+        Some(id) if id == expected_event_id => {}
+        Some(other) => {
             issues.push(format!(
-                "Decision id {:?} does not match expected {expected_event_id:?}",
-                obj_map.get("id").and_then(Value::as_str)
+                "Decision id {other:?} does not match expected {expected_event_id:?}"
             ));
-        } else {
-            repairs.push("id".to_string());
-            obj_map.insert("id".to_string(), Value::String(expected_event_id.to_string()));
+        }
+        None => {
+            if opts.strict_ids {
+                issues.push(format!("Decision id is missing; expected {expected_event_id:?}"));
+            } else {
+                repairs.push("id".to_string());
+                obj_map.insert("id".to_string(), Value::String(expected_event_id.to_string()));
+            }
         }
     }
 
-    // Convert legacy top-level `reply` to `presentation.says` in repair mode
-    // before turn-scoped unknown-key filtering can drop her speech.
-    if opts.repair && !obj_map.contains_key("presentation") {
+    let is_behavior_timer = opts
+        .request_payload
+        .map(|p| {
+            [p.get("event").cloned(), p.pointer("/dynamic_turn/event").cloned()]
+                .into_iter()
+                .flatten()
+                .any(|e| simulacra_loop::projection::plain::is_behavior_timer_event(&e))
+        })
+        .unwrap_or(false);
+
+    // Behavior-timer silence is respected before any turn-scoped filtering can
+    // drop the speech-bearing field: any speech on a behavior_timer turn is a
+    // rejection, whether it arrived as a legacy reply or presentation.says.
+    if is_behavior_timer {
+        let reply_speech = obj_map
+            .get("reply")
+            .and_then(Value::as_str)
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+        let says_speech = obj_map
+            .get("presentation")
+            .and_then(|p| p.get("says"))
+            .and_then(Value::as_str)
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+        if reply_speech || says_speech {
+            issues.push("behavior_timer turns must not speak: omit reply and presentation.says".to_string());
+        }
+    }
+
+    // Complementary speech: a legacy top-level `reply` alongside presentation
+    // beats becomes `presentation.says` (the shared parser already moved it
+    // when a presentation object existed, and rejects a reply that competes
+    // with an existing `says` — competing speech goes back for correction,
+    // it is never dropped). Here only a standalone reply remains.
+    if opts.repair {
         if let Some(legacy_reply) = obj_map.get("reply").cloned() {
-            if legacy_reply.is_string() {
-                obj_map.remove("reply");
-                let mut pres = Map::new();
-                pres.insert("says".to_string(), legacy_reply);
-                obj_map.insert("presentation".to_string(), Value::Object(pres));
-                repairs.push("converted legacy reply to presentation.says".to_string());
+            if legacy_reply.as_str().is_some() {
+                if !is_behavior_timer {
+                    let pres = obj_map.entry("presentation".to_string()).or_insert_with(|| Value::Object(Map::new()));
+                    if let Some(pmap) = pres.as_object_mut() {
+                        if pmap.get("says").and_then(Value::as_str).is_none() {
+                            pmap.insert("says".to_string(), legacy_reply);
+                            obj_map.remove("reply");
+                            repairs.push("converted legacy reply to presentation.says".to_string());
+                        }
+                    }
+                }
             }
         }
     }
@@ -924,35 +945,9 @@ fn parse_decision_inner(
         }
     }
 
-    // B6: deterministic repair — misplaced stimulus fields move into
-    // experience.stimulus; counted, not a retry.
-    let misplaced: Vec<String> = obj_map
-        .keys()
-        .filter(|k| BODY_STIMULUS_FIELDS.contains(k.as_str()))
-        .cloned()
-        .collect();
-    if !misplaced.is_empty() {
-        let moved: Vec<(String, Value)> = misplaced.iter().filter_map(|k| obj_map.remove(k).map(|v| (k.clone(), v))).collect();
-        let experience = obj_map
-            .entry("experience".to_string())
-            .or_insert_with(|| Value::Object(Map::new()));
-        if !experience.is_object() {
-            *experience = Value::Object(Map::new());
-        }
-        let stim = experience
-            .as_object_mut()
-            .unwrap()
-            .entry("stimulus".to_string())
-            .or_insert_with(|| Value::Object(Map::new()));
-        if !stim.is_object() {
-            *stim = Value::Object(Map::new());
-        }
-        let stim_obj = stim.as_object_mut().unwrap();
-        for (k, v) in moved {
-            stim_obj.insert(k.clone(), v);
-            repairs.push(format!("moved stimulus field {k}"));
-        }
-    }
+    // Misplaced stimulus fields were already relocated into
+    // experience.stimulus by the shared parser (gated on the explicit
+    // body_check report), so only genuinely unknown keys remain here.
 
     for text_key in ["action", "outcome", "reply"] {
         if let Some(v) = obj_map.get(text_key) {
@@ -964,18 +959,6 @@ fn parse_decision_inner(
 
     // presentation: structured beats + speech; the loop renders it. Never
     // together with a legacy reply.
-    let is_behavior_timer = opts
-        .request_payload
-        .map(|p| {
-            [p.get("event").cloned(), p.pointer("/dynamic_turn/event").cloned()]
-                .into_iter()
-                .flatten()
-                .any(|e| {
-                    e.get("trigger").and_then(Value::as_str) == Some("behavior_timer")
-                        || e.get("kind").and_then(Value::as_str) == Some("behavior_timer")
-                })
-        })
-        .unwrap_or(false);
     if let Some(presentation) = obj_map.get_mut("presentation") {
         match presentation.as_object_mut() {
             None => issues.push("presentation must be an object".to_string()),
@@ -1042,11 +1025,6 @@ fn parse_decision_inner(
                     Some(_) => issues.push("presentation.says must be text".to_string()),
                 }
             }
-        }
-        if obj_map.contains_key("reply") {
-            // B6: unambiguous — presentation wins, the legacy reply is dropped.
-            obj_map.remove("reply");
-            repairs.push("dropped legacy reply alongside presentation".to_string());
         }
     }
 
@@ -1876,9 +1854,21 @@ fn parse_decision_inner(
         }
     }
 
+    // Same omitted-vs-conflict rule as the event id: an omitted
+    // character_id is host-filled from the bound character (verified
+    // context); a supplied foreign character_id fails closed in every mode.
     if let Some(cid) = opts.character_id {
-        if !obj_map.contains_key("character_id") {
-            obj_map.insert("character_id".to_string(), Value::String(cid.to_string()));
+        match obj_map.get("character_id").and_then(Value::as_str) {
+            Some(s) if s == cid => {}
+            Some(supplied) => {
+                issues.push(format!(
+                    "Decision character_id {supplied:?} does not match expected {cid:?}"
+                ));
+            }
+            None => {
+                obj_map.insert("character_id".to_string(), Value::String(cid.to_string()));
+                repairs.push("character_id".to_string());
+            }
         }
     }
 
@@ -2145,27 +2135,28 @@ mod tests {
 
     #[test]
     fn parse_decision_repairs_id_and_drops_unknown_keys() {
-        // B6: a wrong id is host-repaired to the expected event id, not a rejection.
-        // Unknown keys are paperwork: dropped with a recorded repair in live
-        // mode, still a hard issue in diagnostics mode (parse_decision).
+        // A supplied foreign id fails closed in every mode — never repaired,
+        // reassigned or retried. An omitted id is host-filled from the
+        // verified pending-event context. Unknown keys are paperwork:
+        // dropped with a recorded repair in live mode, still a hard issue in
+        // diagnostics mode (parse_decision).
         let raw = r#"{"id": "wrong", "bogus_key": 1, "body_check": {"ate": false, "slept": false, "sensation": "none"}}"#;
-        let (decision, _think, issues, repairs) = parse_decision_with_repairs(raw, "evt_1", &ParseDecisionOptions::new());
-        assert!(issues.is_empty(), "issues: {issues:?}");
-        assert!(decision.is_some(), "unknown key no longer rejects a live turn");
-        assert!(decision.unwrap().get("bogus_key").is_none(), "unknown key was dropped");
-        assert!(repairs.iter().any(|r| r.contains("dropped unknown decision keys: bogus_key")), "repair recorded: {repairs:?}");
-        assert!(repairs.iter().any(|r| r == "id"), "id repair recorded: {repairs:?}");
+        let (decision, _think, issues, _repairs) = parse_decision_with_repairs(raw, "evt_1", &ParseDecisionOptions::new());
+        assert!(decision.is_none(), "a supplied conflicting id is never repaired");
+        assert!(issues.iter().any(|i| i.contains("does not match expected")), "issues: {issues:?}");
         let (decision, _t, issues) = parse_decision(raw, "evt_1", &ParseDecisionOptions::new());
         assert!(decision.is_none(), "diagnostics stay strict");
+        assert!(issues.iter().any(|i| i.contains("does not match expected")));
         assert!(issues.iter().any(|i| i.contains("Unexpected decision keys: bogus_key")));
-        let (decision, _t, issues, repairs) = parse_decision_with_repairs(
-            r#"{"id": "wrong", "body_check": {"ate": false, "slept": false, "sensation": "none"}}"#,
-            "evt_1",
-            &ParseDecisionOptions::new(),
-        );
+        // Omitted id: host-filled, unknown key dropped with a recorded repair.
+        let raw = r#"{"bogus_key": 1, "body_check": {"ate": false, "slept": false, "sensation": "none"}}"#;
+        let (decision, _t, issues, repairs) = parse_decision_with_repairs(raw, "evt_1", &ParseDecisionOptions::new());
         assert!(issues.is_empty(), "issues: {issues:?}");
-        assert_eq!(decision.unwrap()["id"], "evt_1", "host filled the id");
-        assert!(repairs.iter().any(|r| r == "id"));
+        let d = decision.unwrap();
+        assert_eq!(d["id"], "evt_1", "omitted id filled from verified context");
+        assert!(d.get("bogus_key").is_none(), "unknown key was dropped");
+        assert!(repairs.iter().any(|r| r == "id"), "id repair recorded: {repairs:?}");
+        assert!(repairs.iter().any(|r| r.contains("dropped unknown decision keys: bogus_key")), "repair recorded: {repairs:?}");
     }
 
     #[test]
@@ -2302,9 +2293,10 @@ mod tests {
         assert!(issues.is_empty(), "issues: {issues:?}");
         assert!(d.is_some(), "misplaced [THINK] no longer rejects the turn");
         assert!(repairs.iter().any(|r| r.contains("stripped misplaced [THINK]")), "repairs: {repairs:?}");
-        // diagnostics mode still flags it
+        // Shared parsing strips a closed misplaced block in diagnostics mode too;
+        // only unbalanced blocks reject (see decision_recovery_cases).
         let (_d, _t, issues) = parse_decision(raw, "e", &ParseDecisionOptions::new());
-        assert!(issues.iter().any(|i| i.contains("[THINK]")));
+        assert!(issues.is_empty(), "closed misplaced block is stripped, not flagged: {issues:?}");
     }
 
     #[test]
@@ -2467,16 +2459,22 @@ mod tests {
         );
         assert!(issues.is_empty(), "issues: {issues:?}");
         assert!(d.is_some());
-        // presentation and legacy reply together: presentation wins, the
-        // legacy reply is dropped as a recorded repair (B6).
-        let (d, _t, issues, repairs) = parse_decision_with_repairs(
+        // presentation.says and a legacy reply compete: rejected for correction
+        // in every mode — competing speech is never silently dropped.
+        let (d, _t, issues, _repairs) = parse_decision_with_repairs(
             r#"{"id": "e", "reply": "Hi.", "presentation": {"says": "Hi."}}"#,
             "e",
             &opts,
         );
-        assert!(issues.is_empty(), "issues: {issues:?}");
-        assert!(d.as_ref().unwrap().get("reply").is_none(), "legacy reply dropped");
-        assert!(repairs.iter().any(|r| r.contains("dropped legacy reply")), "repairs: {repairs:?}");
+        assert!(d.is_none(), "competing speech must reject, not drop the reply");
+        assert!(issues.iter().any(|i| i.contains("Conflicting")), "issues: {issues:?}");
+        let (d, _t, issues) = parse_decision(
+            r#"{"id": "e", "reply": "Hi.", "presentation": {"says": "Hi."}}"#,
+            "e",
+            &opts,
+        );
+        assert!(d.is_none(), "diagnostics mode rejects competing speech too");
+        assert!(issues.iter().any(|i| i.contains("Conflicting")), "issues: {issues:?}");
         // legacy reply still parses for compatibility
         let (d, _t, issues) = parse_decision(
             r#"{"id": "e", "reply": "Hi there."}"#,
@@ -2485,6 +2483,90 @@ mod tests {
         );
         assert!(issues.is_empty(), "issues: {issues:?}");
         assert!(d.is_some());
+    }
+
+    #[test]
+    fn parse_decision_reply_presentation_interactions() {
+        let opts = ParseDecisionOptions {
+            require_response: true,
+            turn: Some(crate::contract::TurnType::Incoming),
+            ..ParseDecisionOptions::new()
+        };
+        // reply alone is preserved (converted to presentation.says in repair mode)
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(
+            r#"{"id": "e", "reply": "Just a moment."}"#,
+            "e",
+            &opts,
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert_eq!(d.as_ref().unwrap()["presentation"]["says"], json!("Just a moment."));
+        assert!(repairs.iter().any(|r| r.contains("converted legacy reply")));
+        // reply + presentation.does is complementary: speech is preserved as says
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(
+            r#"{"id": "e", "reply": "Not now.", "presentation": {"does": "shakes head"}}"#,
+            "e",
+            &opts,
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        let pres = &d.as_ref().unwrap()["presentation"];
+        assert_eq!(pres["says"], json!("Not now."), "complementary speech preserved: {pres}");
+        assert_eq!(pres["does"], json!("shakes head"));
+        assert!(d.as_ref().unwrap().get("reply").is_none());
+        assert!(
+            repairs.iter().any(|r| r.contains("converted legacy reply") || r.contains("moved reply into presentation.says")),
+            "repairs: {repairs:?}"
+        );
+        // reply conflicting with presentation.says: rejected for correction,
+        // the reply is never silently dropped
+        let (d, _t, issues, _repairs) = parse_decision_with_repairs(
+            r#"{"id": "e", "reply": "Different words.", "presentation": {"says": "Hi."}}"#,
+            "e",
+            &opts,
+        );
+        assert!(d.is_none(), "competing speech rejects instead of dropping the reply");
+        assert!(issues.iter().any(|i| i.contains("Conflicting")), "issues: {issues:?}");
+        // behavior_timer turns must not speak even via a moved reply
+        let (d, _t, issues, _repairs) = parse_decision_with_repairs(
+            r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"}, "reply": "hi", "presentation": {"does": "waves"}}"#,
+            "e",
+            &ParseDecisionOptions {
+                require_response: false,
+                turn: Some(crate::contract::TurnType::Behavior),
+                request_payload: Some(&json!({"event": {"id": "e", "trigger": "behavior_timer"}})),
+                ..ParseDecisionOptions::new()
+            },
+        );
+        assert!(issues.iter().any(|i| i.contains("must not speak")), "issues: {issues:?}");
+        assert!(d.is_none());
+    }
+
+    #[test]
+    fn parse_decision_wrong_character_id_repaired_or_strict() {
+        // A supplied foreign character_id fails closed in every mode — never
+        // reassigned, never retried.
+        let (d, _t, issues, _repairs) = parse_decision_with_repairs(
+            r#"{"id": "e", "character_id": "someone_else", "body_check": {"ate": false, "slept": false, "sensation": "none"}}"#,
+            "e",
+            &ParseDecisionOptions { character_id: Some("ava"), ..ParseDecisionOptions::new() },
+        );
+        assert!(d.is_none(), "foreign character_id is never repaired");
+        assert!(issues.iter().any(|i| i.contains("character_id") && i.contains("does not match expected")), "issues: {issues:?}");
+        let (d, _t, issues) = parse_decision(
+            r#"{"id": "e", "character_id": "someone_else"}"#,
+            "e",
+            &ParseDecisionOptions { character_id: Some("ava"), strict_ids: true, ..ParseDecisionOptions::new() },
+        );
+        assert!(d.is_none());
+        assert!(issues.iter().any(|i| i.contains("character_id")), "issues: {issues:?}");
+        // An omitted character_id is host-filled from the bound character.
+        let (d, _t, issues, repairs) = parse_decision_with_repairs(
+            r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"}}"#,
+            "e",
+            &ParseDecisionOptions { character_id: Some("ava"), ..ParseDecisionOptions::new() },
+        );
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert_eq!(d.as_ref().unwrap()["character_id"], json!("ava"));
+        assert!(repairs.iter().any(|r| r == "character_id"), "repairs: {repairs:?}");
     }
 
     #[test]
@@ -2658,7 +2740,13 @@ mod tests {
         assert!(issues.is_empty(), "issues: {issues:?}");
         assert_eq!(d.as_ref().unwrap().pointer("/experience/stimulus/food_intake"), Some(&json!(30)));
         assert!(d.as_ref().unwrap().get("food_intake").is_none());
-        assert!(repairs.iter().any(|r| r.contains("food_intake")), "repairs: {repairs:?}");
+        assert!(repairs.iter().any(|r| r.contains("moved stimulus field into experience.stimulus")), "repairs: {repairs:?}");
+        // The relocation is gated on the explicit report: without ate=true or
+        // sensation="felt" the field is not promoted into an effect.
+        let raw = r#"{"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "none"}, "food_intake": 30}"#;
+        let (d, _t, issues, _r) = parse_decision_with_repairs(raw, "e", &ParseDecisionOptions::new());
+        assert!(d.as_ref().unwrap().get("food_intake").is_some(), "ungated field stays put for resolve to reject");
+        assert!(issues.is_empty(), "issues: {issues:?}");
     }
 
     #[test]

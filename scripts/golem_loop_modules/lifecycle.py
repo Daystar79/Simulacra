@@ -18,7 +18,7 @@ import golem_time  # noqa: E402
 import golem_voice  # noqa: E402
 import goal_evolution  # noqa: E402
 import relationship_memory  # noqa: E402
-from golem_loop_modules import behavior, db as db_mod, dreams, drives, reading, recall, residue, world
+from golem_loop_modules import behavior, db as db_mod, dreams, drives, focus, reading, recall, residue, world
 from golem_loop_modules.decision_packet import BODY_STIMULUS_FIELDS, PacketError
 from golem_loop_modules.activities import (  # noqa: E402
     active_activity, apply_activity_decision, missed_activity_completion, recover_missed_activity_completion,
@@ -568,6 +568,8 @@ def apply_appraisal(connection, request, appraisal, experience=None, *, decision
     target = resolve_relationship_target(event) or resolve_relationship_target(event, stimulus)
     after, card, durable, state = body_tick(config, stimulus, connection=connection, relationship_target=target,
                                            sensory_source="character_report")
+    if after["golem_meta"].get("attention_capture"):
+        request["attention_after_body_tick"] = after["golem_meta"]["attention_capture"]
     if decision and "reply" in decision:
         require_consistent_reply(after, decision["reply"], request=request, card=card)
     # The event's initial tick has already advanced persisted history. Apply
@@ -700,6 +702,8 @@ def resolve(connection, decision, history, now):
         decision = {**decision, "reply": rendered}
     if any(not isinstance(decision.get(key, ""), str) for key in ("action", "outcome")):
         raise PacketError("Decision action and outcome must be text")
+    if decision.get("focus") is not None and not isinstance(decision["focus"], str):
+        raise PacketError("Supply one focus ID or null")
     if "reply" in decision and not isinstance(decision["reply"], str):
         raise PacketError("Character reply must be text")
     plans = decision.get("plans", [])
@@ -792,7 +796,7 @@ def resolve(connection, decision, history, now):
                 "remember", "learning", "goal_events", "motivation_events",
             )
         )
-        if not has_report:
+        if not has_report and "focus" not in decision:
             raise PacketError("An autonomous turn needs behavior.choice or a private report of what happened. "
                               "Use behavior.choice=inactive if the character chose to do nothing.")
     resolution = None
@@ -1008,7 +1012,8 @@ def resolve(connection, decision, history, now):
             "INSERT INTO observations VALUES (?, ?, ?)",
             (event_id, topic_key(learning["topic"]), json.dumps(learning)),
         )
-    if isinstance(request.get("reading"), dict) and "chunk_index" in request["reading"]:
+    if (isinstance(request.get("reading"), dict) and "chunk_index" in request["reading"]
+            and focus.reading_has_attention(request, decision)):
         reading.advance_progress(connection, runtime_config(connection), request, now)
     if "notebook" in decision:
         page = recall.use_notebook(connection, decision["notebook"], event_id, request["at"])
@@ -1079,6 +1084,12 @@ def resolve(connection, decision, history, now):
         if resolution["status"] == "tool_pending":
             world.queue(connection, runtime_config(connection), event_id)
         connection.execute("UPDATE events SET request=? WHERE id=?", (json.dumps(request), event_id))
+    if ("focus" in decision or "attention_after_body_tick" in request or request.get("attention", {}).get("current")):
+        live_config = runtime_config(connection)
+        if focus.resolve(live_config, request, decision, active_activity(connection)):
+            request["focus_after"] = live_config.get("foreground_focus")
+            connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(live_config),))
+            connection.execute("UPDATE events SET request=? WHERE id=?", (json.dumps(request), event_id))
     if request["event"]["kind"] != "idle" or request.get("sensory_memory_cues"):
         ensure_episode_index(connection)
         index_episode(connection, request["event"], decision, request.get("sensory_memory_cues", ()))
@@ -1517,6 +1528,7 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True, 
                 available["results"] = results
             request["world"] = available
         drives.advance(config, request, tick["psychosomatic_snapshot"], observations=observations)
+    focus.prepare(config, request, world.outstanding(connection, config))
     surfaced = residue.relevant_for_event(
         connection, event, request.get("current_goals") or {}, request["at"],
     )

@@ -25,6 +25,7 @@ import validate_state  # noqa: E402
 from goal_evolution import current_goals  # noqa: E402
 
 from golem_paths import ROOT, REALM_DATA_PATH, REALM_PSYCHOLOGY_PATH, SCHEMA_PATH  # noqa: E402
+from golem_focus import attention_capture  # noqa: E402
 from golem_psychology import realm_psychology_catalog  # noqa: E402
 from golem_physiology import (  # noqa: E402
     ACTIVATION_RECOVERY_MINUTES, ADULT_SEX_PROFILES, APPRAISAL_HALF_LIFE_SECONDS,
@@ -114,12 +115,14 @@ def finalize_tick(t):
     if t.intent and t.intent["intent"] == "ask":
         t.recent_inquiries = (t.recent_inquiries + [[t.target, t.intent["topic"].casefold()]])[-10:]
 
+    capture = attention_capture(t)
     return {
         "psychosomatic_snapshot": t.snapshot,
         "golem_meta": {
             "triggered_rules": t.rules,
             "stimulus_warnings": t.stimulus_warnings,
             "emitted_cues": [*t.somatic_cues, *t.sensory_cues],
+            **({"attention_capture": capture} if capture else {}),
             **({"senses": t.sensory_perception} if t.sensory_perception else {}),
             **({"flavor": t.flavor} if t.flavor else {}),
             **({"sensory_memory_cues": t.sensory_memory_cues} if t.sensory_memory_cues else {}),
@@ -146,6 +149,8 @@ def finalize_tick(t):
             **t.exposure_history,
             **({"senses": t.sensory_history} if t.sensory_history else {}),
             "physical_pain": t.physical_pain_level,
+            **({"attention_reflex": t.involuntary_response}
+               if t.activity != "sleeping" and t.involuntary_response != "none" else {}),
             "emotional_distress": t.emotional_distress_level,
             "recent_cues": (t.recent_cues + t.somatic_cues)[-10:],
             "sexual_drive": t.drive_level,

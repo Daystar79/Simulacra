@@ -47,6 +47,29 @@ class TestReadingShelf(unittest.TestCase):
             self.assertTrue(resolved)
             return request
 
+    def test_bodily_interruption_preserves_unread_passage_until_attention_returns(self):
+        with TemporaryDirectory() as directory:
+            db, start = self._profile(directory)
+            self._turn(db, {"id": "begin", "kind": "world", "at": start.isoformat()}, {
+                "activity": {"op": "start", "id": "reading-1", "kind": "reading", "state": "awake",
+                             "duration_seconds": 3600, "data": {"book": "tokens"}},
+                "focus": "activity:reading-1",
+            }, start)
+            interrupted_at = start + timedelta(seconds=1)
+            request = self._turn(db, {"id": "noise", "kind": "world", "at": interrupted_at.isoformat(),
+                                 "stimulus": {"senses": {"hearing": {"intensity": 85, "quality": "sharp"}}}}, {},
+                                 interrupted_at)
+            self.assertEqual(request["attention"]["current"]["id"], "body:hearing")
+            self.assertEqual(request["reading"]["chunk_index"], 0)
+            with golem_loop.transaction(db) as connection:
+                self.assertFalse(_runtime_config(connection)["reading"]["progress"])
+            at = start + timedelta(seconds=2)
+            request = self._turn(db, {"id": "return-to-book", "kind": "world", "at": at.isoformat()},
+                                 {"focus": "activity:reading-1"}, at)
+            self.assertEqual(request["reading"]["chunk_index"], 0)
+            with golem_loop.transaction(db) as connection:
+                self.assertEqual(_runtime_config(connection)["reading"]["progress"]["tokens"]["next_chunk"], 1)
+
     def test_passages_delivered_in_order_and_bookmark_advances_on_resolve(self):
         with TemporaryDirectory() as directory:
             db, start = self._profile(directory)

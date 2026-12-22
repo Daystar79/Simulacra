@@ -387,6 +387,7 @@ def execute(db, args):
         activities = [dict(row) | {"data": json.loads(row["data"])} for row in connection.execute(
             "SELECT * FROM activities ORDER BY started_at")]
         return {"history": config["history"], "expectations": config.get("expectations", {}),
+                "foreground_focus": config.get("foreground_focus"),
                 "activities": activities, "pending": pending_request(connection),
                 "operator_flags": operator_flags(connection),
                 "need_deferrals": config.get("need_deferrals", []),

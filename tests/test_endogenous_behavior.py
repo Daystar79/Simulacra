@@ -380,6 +380,73 @@ class TestEndogenousBehavior(unittest.TestCase):
         self.assertEqual(self.turn(later, choose, world_snapshot=inventory)["id"], later["id"])
         self.assertEqual(self.operation("behavior-metrics")["timer_evaluations"], 0)
 
+    def test_bodily_capture_shifts_one_focus_without_clearing_feelings_or_ongoing_work(self):
+        self.turn(self.event("opens-book", 0), lambda _: {
+            "activity": {"op": "start", "id": "book", "kind": "reading", "state": "awake", "duration_seconds": 600},
+            "experience": {"stimulus": {"emotions": {"grief": 65}}},
+            "focus": "activity:book",
+        })
+        self.assertEqual(self.operation("status")["foreground_focus"]["id"], "activity:book")
+
+        noise = {"intensity": 92, "quality": "rumble", "sustained": True}
+        event = self.event("noise", 1, stimulus={"senses": {"hearing": noise,
+                           "sight": {"intensity": 70, "quality": "motion"}}})
+
+        def notice(request):
+            self.assertEqual(request["attention"]["current"]["id"], "body:hearing")
+            self.assertEqual(request["attention"]["what_you_were_attending_to"], "reading")
+            self.assertIn("body:sight", {item["id"] for item in request["attention"]["available"]})
+            self.assertGreater(request["emotions"]["grief"], 50)
+            self.assertEqual(request["activity"]["id"], "book")
+            return {"focus": "activity:book"}
+
+        result = self.turn(event, notice)
+        self.assertNotIn("attention", result)
+        retry, = loop.wake_character(self.db, lambda _: self.fail("Expected the saved receipt"), event=event)["events"]
+        self.assertFalse(retry["resolved"])
+        self.assertNotIn("foreground_focus", retry)
+        self.assertEqual(self.operation("status")["foreground_focus"]["id"], "activity:book")
+
+        def continued(request):
+            self.assertEqual(request["attention"]["current"]["id"], "activity:book")
+            self.assertNotIn("what_drew_your_attention", request["attention"])
+            return {"focus": None}
+
+        self.turn(self.event("same-noise", 2, stimulus={"senses": {"hearing": noise}}), continued)
+        status = self.operation("status")
+        self.assertIsNone(status["foreground_focus"])
+        self.assertEqual(status["activities"][0]["status"], "active")
+
+    def test_focus_accepts_one_prepared_target_and_can_shift_again_at_the_same_time(self):
+        first = self.event("visitor", 10, kind="incoming", text="Are you home?")
+        second = self.event("bell", 10)
+        self.turn(first, lambda _: {"focus": "event:visitor"})
+
+        def invalid(request):
+            return self.resolve(request, focus=["event:visitor", "event:bell"])
+
+        def correct(request, correction):
+            self.assertIn("one focus ID", correction)
+            self.assertEqual(request["attention"]["current"]["id"], "event:visitor")
+            return self.resolve(request, focus="event:bell")
+
+        loop.wake_character(self.db, invalid, regenerate=correct, event=second, max_events=1)
+        self.assertEqual(self.operation("status")["foreground_focus"],
+                         {"id": "event:bell", "label": "What changed around you", "since": second["at"]})
+
+    def test_body_feedback_can_pull_focus_and_sleep_clears_it(self):
+        self.turn(self.event("in-the-room", 0), lambda _: {
+            "focus": "event:in-the-room",
+            "body_check": {**BODY_CHECK, "sensation": "felt"},
+            "experience": {"stimulus": {"senses": {"hearing": {"intensity": 85, "quality": "sharp"}}}},
+        })
+        self.assertEqual(self.operation("status")["foreground_focus"]["id"], "body:hearing")
+        self.turn(self.event("night", 1), lambda _: {
+            "body_check": {**BODY_CHECK, "slept": True},
+            "activity": {"op": "start", "id": "bed", "kind": "sleep", "state": "sleeping", "duration_seconds": 3600},
+        })
+        self.assertIsNone(self.operation("status")["foreground_focus"])
+
     def test_world_result_does_not_interrupt_sleep(self):
         inventory = {"tools": [{"id": "draft", "branch": "write", "description": "Save a private draft"}]}
         inventory_path = self.root / "world.json"

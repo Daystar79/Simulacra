@@ -642,7 +642,7 @@ fn wake_with_connection(
         // One inference budget per event, shared across parse and resolve
         // retries; reset for the next event.
         let mut budget = max_resolve_retries + 1;
-        let (_decision, mut result) = loop {
+        let (_decision, result) = loop {
             let started = std::time::Instant::now();
             let decision = decide_with_feedback(&payload, resolve_error.as_deref(), &mut budget)?;
             let elapsed_ms = started.elapsed().as_millis() as i64;

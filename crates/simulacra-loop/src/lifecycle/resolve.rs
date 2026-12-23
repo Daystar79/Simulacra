@@ -259,6 +259,7 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
     }
 
     let choice = crate::behavior::validate_choice(decision, &request)?;
+    let pursuit = crate::initiative::selected(&request, choice.as_ref(), decision)?;
     if get_s(&request["event"], "trigger") == Some("behavior_timer") && choice.is_none() {
         let has_report = ["action", "outcome"]
             .iter()
@@ -279,8 +280,13 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
     let mut resolution: Option<Json> = None;
     if let Some(choice) = &choice {
         let speaker = resolve_relationship_target(&request["event"], None);
-        let res = crate::world::select(&config, &request, decision)?
+        let mut res = crate::world::select(&config, &request, decision)?
             .unwrap_or(crate::behavior::record_choice(conn, &config, &request, choice, speaker.as_deref(), now)?);
+        if let Some(pursuit) = &pursuit {
+            if let Some(res_obj) = res.as_object_mut() {
+                res_obj.insert("initiative".to_string(), pursuit.clone());
+            }
+        }
         request.as_object_mut().unwrap().insert("behavior_resolution".to_string(), res.clone());
         resolution = Some(res);
     }
@@ -408,6 +414,15 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
                 }
             }
             activity_transition = Some(apply_activity_decision(conn, &act, &event_id, get_s(&request, "at").unwrap_or(""))?);
+            if request.get("initiative_result").is_some()
+                && get_s(&request["event"], "activity_due").is_some()
+                && matches!(activity_transition.as_ref().and_then(|t| get_s(t, "op")), Some("complete") | Some("interrupt"))
+            {
+                request
+                    .as_object_mut()
+                    .unwrap()
+                    .insert("initiative_result_confirmed".to_string(), json!(true));
+            }
         }
     }
     if get_s(&config["history"], "activity") != Some("sleeping")
@@ -1120,7 +1135,7 @@ mod tests {
     }
 
     #[test]
-    fn resolve_enforces_reactive_and_constrained_overflow() {
+    fn resolve_enforces_reactive_overflow_only() {
         let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
         let card = "  register: plain\n  max_words_reactive: 10\n";
         // Reactive: cognitive_regime reactive, 30-word reply over the 10-word cap.
@@ -1128,7 +1143,7 @@ mod tests {
         let long = "word ".repeat(30);
         let err = resolve(&conn, &voice_decision(&long), &json!({"activity": "awake"}), now).unwrap_err();
         assert_rejected_stays_pending(&conn, &err, "reactive_speech_overflow");
-        // Constrained: pressure_band constrained, 40 words over the cap of 30.
+        // Constrained band no longer enforces a separate speech overflow cap.
         let conn = voice_conn(
             "constr",
             card,
@@ -1137,8 +1152,8 @@ mod tests {
             "hi",
         );
         let long = "word ".repeat(40);
-        let err = resolve(&conn, &voice_decision(&long), &json!({"activity": "awake"}), now).unwrap_err();
-        assert_rejected_stays_pending(&conn, &err, "constrained_speech_overflow");
+        let result = resolve(&conn, &voice_decision(&long), &json!({"activity": "awake"}), now);
+        assert!(result.is_ok(), "constrained band should not reject on length: {:?}", result.err());
     }
 
     #[test]

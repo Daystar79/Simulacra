@@ -3,7 +3,7 @@
 
 use super::guidance::{expression_guidance, intimacy_render, BODY_FEEDBACK_GUIDANCE, HUNGER_GUIDANCE, VOICE_DISCIPLINE_GUIDANCE};
 use super::text::{compact_recent_events, is_tuck_in, resolve_relationship_target};
-use crate::{arr, b, get_b, get_i, get_s, s, Json, LoopError, Result};
+use crate::{arr, b, get_b, get_i, get_s, obj, s, Json, LoopError, Result};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use std::path::Path;
@@ -173,25 +173,19 @@ pub fn enrich_request(mut request: Json, profile: bool) -> Result<Json> {
 
 /// Packet label for the circuit. The stored snapshot keeps deliberative|reactive.
 pub fn host_cognitive_regime(body: &Json) -> String {
-    let regime = get_s(body, "cognitive_regime").unwrap_or("deliberative");
-    let band = get_s(body, "pressure_band").unwrap_or("");
-    if regime == "reactive" || band == "reactive" {
+    let body_obj = obj(body);
+    if simulacra_voice::pressure_is_acute(body_obj) {
         return "reactive".to_string();
     }
-    if band == "constrained" {
+    if simulacra_voice::pressure_is_constrained(body_obj) {
         return "constrained_deliberative".to_string();
     }
+    let band = get_s(body, "pressure_band").unwrap_or("");
     if band == "open" {
+        let regime = get_s(body, "cognitive_regime").unwrap_or("deliberative");
         return if regime != "reactive" { "deliberative".to_string() } else { regime.to_string() };
     }
-    if regime == "deliberative"
-        && !body.get("autonomic_surge").and_then(b).unwrap_or(false)
-        && (body.get("stress").and_then(|v| v.as_f64()).unwrap_or(0.0) >= 40.0
-            || body.get("arousal").and_then(|v| v.as_f64()).unwrap_or(0.0) >= 40.0)
-    {
-        return "constrained_deliberative".to_string();
-    }
-    regime.to_string()
+    get_s(body, "cognitive_regime").unwrap_or("deliberative").to_string()
 }
 
 #[cfg(test)]
@@ -255,14 +249,10 @@ fn active_hard_bans(request: &Json, _context: &Json) -> Vec<String> {
     }
     let body = request.pointer("/tick/psychosomatic_snapshot/autonomic_state").cloned().unwrap_or(Json::Object(Map::new()));
     let regime = super::plain::host_cognitive_regime(&body);
-    let stress = body.get("stress").and_then(|v| v.as_f64()).unwrap_or(0.0);
-    let arousal = body.get("arousal").and_then(|v| v.as_f64()).unwrap_or(0.0);
-    if matches!(regime.as_str(), "reactive" | "constrained_deliberative") || stress >= 40.0 || arousal >= 40.0 {
+    if regime == "reactive" {
         bans.push(
             "Don't concede calmly or perform even-handed debate. Your body is too wound up for either, and pure logic won't talk it down in this moment.".to_string(),
         );
-    }
-    if regime == "reactive" {
         bans.push(
             "Keep spoken words brief and raw, or say nothing. A composed, multi-paragraph speech isn't something your body could produce right now.".to_string(),
         );
@@ -552,7 +542,7 @@ pub fn decision_context(request: &Json) -> Json {
     }
     let catalog = crate::stages::psychology::realm_psychology_catalog(None);
     for key in [
-        "character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives", "world", "attention",
+        "character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives", "world", "attention", "initiative_result",
         "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "decision_residue",
         "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "body_echo",
         "expectations", "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations",
@@ -604,7 +594,7 @@ pub fn decision_context(request: &Json) -> Json {
     let guidance = request.get("behavior_guidance").cloned().unwrap_or(Json::Object(Map::new()));
     for key in ["recent_action_pattern", "recent_reply_pattern"] {
         if let Some(pattern) = guidance.get(key) {
-            let flags = ["repeated", "repeated_opener", "echoing_user"].iter().any(|f| get_b(pattern, f) == Some(true));
+            let flags = ["repeated", "repeated_opener", "echoing_user", "repeated_voice_label"].iter().any(|f| get_b(pattern, f) == Some(true));
             if flags {
                 context.insert(key.to_string(), pattern.clone());
             }
@@ -648,6 +638,16 @@ pub fn decision_context(request: &Json) -> Json {
             _ => "For an action using a world tool, select its branch and include behavior.tool_call with id and arguments. Wait for the host result before reporting progress.".to_string(),
         };
         context.insert("goal_guidance".to_string(), json!(combined));
+    }
+    if let Some(opps) = context.get("behavior_context").and_then(|b| b.get("opportunities")).and_then(|o| o.as_array()) {
+        if !opps.is_empty() {
+            let mut parts: Vec<String> = Vec::new();
+            if let Some(g) = context.get("goal_guidance").and_then(|g| g.as_str()) {
+                parts.push(g.to_string());
+            }
+            parts.push("When behavior_context.opportunities is present, consider whether a grounded next step serves a want you have. If you pursue a listed opportunity, carry its ID and any chosen forecast through the decision.".to_string());
+            context.insert("goal_guidance".to_string(), json!(parts.join(" ")));
+        }
     }
     // Obligations sit right after the event so a host meets the instruction
     // before the load it governs.

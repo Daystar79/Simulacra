@@ -20,6 +20,7 @@ pub mod drives;
 pub mod focus;
 pub mod golem;
 pub mod host_notes;
+pub mod initiative;
 pub mod lifecycle;
 pub mod operator_queue;
 pub mod projection;

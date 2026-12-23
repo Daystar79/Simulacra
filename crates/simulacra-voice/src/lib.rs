@@ -174,28 +174,6 @@ pub const AI_ASSISTANT_SPOKEN_BANS: &[&str] = &[
 /// Narration-only dialogue tags (checked on stage/narration beats, not spoken text).
 pub const NARRATION_ONLY_MARKERS: &[&str] = &["said gently", "whispered", "said quietly"];
 
-/// Comforting / therapy-style phrasing that reads as host-assistant voice. Not banned outright:
-/// rejected only when it contradicts a dominant hostile emotion (see [`AFFECT_CONGRUENCE_FLOOR`]).
-pub const COMFORT_SUPPORT_LEXICON: &[&str] = &[
-    "i'm sorry you", "im sorry you", "sorry to hear", "i'm sorry that happened",
-    "that sounds really hard", "that sounds so hard", "that sounds hard",
-    "that sounds tough", "that sounds difficult", "that sounds rough",
-    "must have been hard", "must have been tough", "must have been difficult",
-    "must have been rough", "that must have been hard",
-    "have you talked to anyone", "have you tried", "have you considered",
-    "it makes sense that", "makes sense that you",
-    "how does that make you feel", "be kind to yourself", "take care of yourself",
-    "you deserve better", "i'm here for you", "here for you", "sending you",
-    "thinking of you", "want to talk about it", "thank you for sharing",
-    "glad you told me", "poor you", "poor thing",
-];
-
-/// Dominant emotions that make comfort speech / warm actions out of character.
-pub const HOSTILE_EMOTIONS: &[&str] = &["anger", "disgust", "contempt", "jealousy", "possessiveness", "resentment"];
-
-/// Minimum emotional intensity for the affect-congruence check to engage.
-pub const AFFECT_CONGRUENCE_FLOOR: u64 = 70;
-
 // ---------------------------------------------------------------------------
 // Regexes (Python -> Rust `regex` crate syntax; no look-around available)
 // ---------------------------------------------------------------------------
@@ -204,11 +182,6 @@ lazy_static! {
     /// Standard English contractions for `voice.contractions` checks.
     static ref CONTRACTION_RE: Regex = Regex::new(
         r"(?i)\b(?:i'm|i've|i'll|i'd|you're|you've|you'll|you'd|he's|he'll|he'd|she's|she'll|she'd|it's|it'll|we're|we've|we'll|we'd|they're|they've|they'll|they'd|that's|there's|here's|what's|who's|where's|when's|why's|how's|don't|doesn't|didn't|can't|couldn't|won't|wouldn't|shouldn't|isn't|aren't|wasn't|weren't|haven't|hasn't|hadn't|mustn't|let's|ain't|y'all)\b"
-    ).unwrap();
-
-    /// Warm, soothing stage actions. Contradict a dominant hostile emotion.
-    static ref WARM_STAGE_ACTION_RE: Regex = Regex::new(
-        r"(?i)\b(?:smiles? warmly|warm smile|soft(?:ly)? smil(?:e|es)|hugs?|hugging|embraces?|caress(?:es|ing)?|gentle(?:ly)? (?:touch|pat)|pats? (?:your|his|her|their) (?:hand|shoulder|arm|cheek)|reaches? for (?:your|his|her|their) hand|wipes? (?:your|his|her|their) tear|opens? (?:his|her|their) arms|nods? sympathetically|strokes? (?:your|his|her|their) (?:hair|arm|cheek))\b"
     ).unwrap();
 
     static ref MARKED_ACTION_RE: Regex = Regex::new(
@@ -780,11 +753,9 @@ pub fn rules_banned_lists() -> RulesBannedLists {
             "proximity flag".into(),
         ],
         banned_markers: vec![
-            "Are you okay?".into(),
             "I understand how you feel".into(),
             "said gently".into(),
             "whispered".into(),
-            "I feel like".into(),
         ],
     };
     if let Ok(path) = std::env::var("SIMULACRA_RULES_INDEX") {
@@ -900,19 +871,20 @@ pub fn scan_register_hits(
     hits
 }
 
-/// Spoken-word ceiling for the constrained band: tighter than open deliberation, looser than
-/// the reactive cliff.
-pub fn constrained_word_cap(max_words_reactive: Option<u64>) -> u64 {
-    let reactive_cap = max_words_reactive.filter(|&v| v >= 1).unwrap_or(120);
-    std::cmp::max(reactive_cap + 20, std::cmp::min(180, (reactive_cap as f64 * 1.5) as u64))
+/// Acute pressure: the body has taken the lead and deliberate expression is
+/// unavailable (`golem_voice.pressure_is_acute`, Simulacra cb4e725).
+pub fn pressure_is_acute(body: &Map<String, Value>) -> bool {
+    get_str(body, "cognitive_regime") == Some("reactive")
+        || get_str(body, "pressure_band") == Some("reactive")
+        || get_str(body, "involuntary_response") == Some("freeze")
+        || body.get("autonomic_surge").is_some_and(truthy)
 }
 
 /// True in the intermediate band, including ticks that predate pressure_band.
+/// Moderate pressure narrows thinking without taking the choice away, so this
+/// band no longer blocks concession or caps speech (Simulacra cb4e725).
 pub fn pressure_is_constrained(body: &Map<String, Value>) -> bool {
-    if get_str(body, "cognitive_regime") == Some("reactive") || get_str(body, "involuntary_response") == Some("freeze") {
-        return false;
-    }
-    if body.get("autonomic_surge").is_some_and(truthy) {
+    if pressure_is_acute(body) {
         return false;
     }
     if get_str(body, "pressure_band") == Some("constrained")
@@ -923,7 +895,7 @@ pub fn pressure_is_constrained(body: &Map<String, Value>) -> bool {
     if matches!(get_str(body, "pressure_band"), Some("open") | Some("reactive")) {
         return false;
     }
-    get_num(body, "stress") >= 40.0 || get_num(body, "arousal") >= 40.0
+    get_num(body, "stress") >= 40.0
 }
 
 pub fn spoken_word_list(spoken: &str) -> Vec<String> {
@@ -981,14 +953,8 @@ pub fn voice_consistency_violation(
     let tick = obj(request, "tick").unwrap_or(&empty);
     let snapshot = tick.get("psychosomatic_snapshot").and_then(as_object).unwrap_or(&empty);
     let body = snapshot.get("autonomic_state").and_then(as_object).unwrap_or(&empty);
-    let stress = get_num(body, "stress");
-    let arousal = get_num(body, "arousal");
-    let reactive = get_str(body, "cognitive_regime") == Some("reactive")
-        || body.get("autonomic_surge").is_some_and(truthy)
-        || stress >= 40.0
-        || arousal >= 40.0;
-    let acute_reactive = get_str(body, "cognitive_regime") == Some("reactive")
-        || get_str(body, "involuntary_response") == Some("freeze");
+    let acute_reactive = pressure_is_acute(body);
+    let reactive = acute_reactive || pressure_is_constrained(body);
 
     // 1. Golem telemetry bleed & rules_index psychological labels / document bleed
     for term in GOLEM_TELEMETRY_BLEED {
@@ -1122,26 +1088,6 @@ pub fn voice_consistency_violation(
                     "Draft reply is too long/composed for a reactive or freeze state \
                      ({} words, cap {word_cap}). Keep the vocal reflex sharp, clipped, or brief.",
                     words.len()
-                ),
-                vec![format!("{}_words", words.len())],
-            ));
-        }
-    }
-
-    // Constrained deliberation: speech may be longer than a reactive snap, but not an open essay,
-    // and optional marked lines are tighter than the open three-line ceiling.
-    if pressure_is_constrained(body) {
-        let words = if spoken.is_empty() { Vec::new() } else { spoken_word_list(spoken) };
-        let word_cap = constrained_word_cap(profile.max_words_reactive);
-        if words.len() as u64 > word_cap || beats.len() > 2 {
-            return Some(VoiceViolation::new(
-                "constrained_speech_overflow",
-                format!(
-                    "Draft reply is too long or too optional for constrained deliberation \
-                     ({} words, cap {word_cap}; {} marked lines, max 2). \
-                     Keep the reply shorter and use at most two optional marked lines.",
-                    words.len(),
-                    beats.len()
                 ),
                 vec![format!("{}_words", words.len())],
             ));
@@ -1294,64 +1240,6 @@ pub fn voice_consistency_violation(
                 ),
                 hits.borderline,
             ));
-        }
-    }
-
-    // 7. Affect congruence: comfort speech or warm actions contradict a dominant hostile emotion.
-    let affect = snapshot.get("affective_state").and_then(as_object).unwrap_or(&empty);
-    let mut emotions: Map<String, Value> =
-        affect.get("emotions").and_then(as_object).cloned().unwrap_or_default();
-    if emotions.is_empty() {
-        if let Some(primary) = get_str(affect, "primary_emotion") {
-            let intensity = affect.get("emotional_intensity").cloned().unwrap_or(Value::from(0));
-            emotions.insert(primary.to_string(), intensity);
-        }
-    }
-    if !emotions.is_empty() {
-        // max by value; on ties keep the first (Python max semantics).
-        let mut dominant: Option<(&String, f64)> = None;
-        for (k, v) in &emotions {
-            let val = v.as_f64().unwrap_or(0.0);
-            if dominant.as_ref().is_none_or(|(_, best)| val > *best) {
-                dominant = Some((k, val));
-            }
-        }
-        if let Some((dominant, intensity)) = dominant {
-            if intensity >= AFFECT_CONGRUENCE_FLOOR as f64 && HOSTILE_EMOTIONS.contains(&dominant.as_str()) {
-                if !spoken.is_empty() {
-                    for phrase in COMFORT_SUPPORT_LEXICON {
-                        if profile.allowed_terms.contains(*phrase) {
-                            continue;
-                        }
-                        if term_found(phrase, spoken) {
-                            return Some(VoiceViolation::new(
-                                "affect_incongruent_support",
-                                format!(
-                                    "Draft reply offers comfort ('{phrase}') while the character's dominant \
-                                     emotion is {dominant} ({}). Render what the character actually feels \
-                                     and would say in that state.",
-                                    intensity as u64
-                                ),
-                                vec![phrase.to_string()],
-                            ));
-                        }
-                    }
-                }
-                if !stage.is_empty() {
-                    if let Some(m) = WARM_STAGE_ACTION_RE.captures(stage) {
-                        let matched = m.get(0).map(|g| g.as_str().to_string()).unwrap_or_default();
-                        return Some(VoiceViolation::new(
-                            "action_affect_contradiction",
-                            format!(
-                                "Stage action '{matched}' contradicts the character's dominant emotion \
-                                 ({dominant}, {}). Show the body as it is.",
-                                intensity as u64
-                            ),
-                            vec![matched],
-                        ));
-                    }
-                }
-            }
         }
     }
 
@@ -1932,30 +1820,32 @@ mod tests {
     }
 
     #[test]
-    fn violation_constrained_speech_overflow_on_marked_lines() {
-        let req = request_with_body(json!({"pressure_band": "constrained"}));
-        let v = voice_consistency_violation(&req, "*nods*\n*smiles*\n*frowns*\nOkay.", None).unwrap();
-        assert_eq!(v.code, "constrained_speech_overflow");
+    fn violation_constrained_band_keeps_expressive_choice() {
+        // Moderate pressure no longer caps speech or marked lines (Simulacra cb4e725);
+        // only acute pressure enforces the reactive ceiling.
+        let req = request_with_body(json!({"pressure_band": "constrained", "stress": 55}));
+        let long_reply = "word ".repeat(200);
+        assert!(voice_consistency_violation(&req, long_reply.trim(), None).is_none());
+        assert!(voice_consistency_violation(&req, "*nods*\n*smiles*\n*frowns*\nOkay.", None).is_none());
+        let acute = request_with_body(json!({"cognitive_regime": "reactive", "pressure_band": "reactive", "stress": 78}));
+        let v = voice_consistency_violation(&acute, long_reply.trim(), None).unwrap();
+        assert_eq!(v.code, "reactive_speech_overflow");
     }
 
     #[test]
-    fn violation_affect_incongruent_comfort() {
-        let req = json!({"tick": {"psychosomatic_snapshot": {"affective_state": {"emotions": {"anger": 90}}}}});
-        let v = voice_consistency_violation(&req, "I'm sorry you feel that way.", None).unwrap();
-        assert_eq!(v.code, "affect_incongruent_support");
-    }
-
-    #[test]
-    fn violation_warm_action_contradicts_hostile_emotion() {
-        let req = json!({"tick": {"psychosomatic_snapshot": {"affective_state": {"emotions": {"contempt": 80}}}}});
-        let v = voice_consistency_violation(&req, "*hugs you* Get lost.", None).unwrap();
-        assert_eq!(v.code, "action_affect_contradiction");
-    }
-
-    #[test]
-    fn comfort_allowed_when_emotion_not_hostile() {
-        let req = json!({"tick": {"psychosomatic_snapshot": {"affective_state": {"emotions": {"sadness": 90}}}}});
-        assert!(voice_consistency_violation(&req, "I'm sorry you feel that way.", None).is_none());
+    fn strong_private_feelings_allow_warm_actions_and_concern() {
+        // Bodily signals no longer police character choices (Simulacra e29e2b7):
+        // concern and warm actions are allowed under a dominant hostile emotion.
+        let req = json!({"tick": {"psychosomatic_snapshot": {"affective_state": {
+            "primary_emotion": "anger", "emotional_intensity": 85,
+            "emotions": {"anger": 85, "affection": 45},
+        }}}});
+        assert!(voice_consistency_violation(&req, "*She reaches for your hand.* Are you okay?", None).is_none());
+        assert!(voice_consistency_violation(&req, "I feel like we should sit down for a minute. I'm here for you.", None).is_none());
+        // A card can still forbid the phrase itself.
+        let card = json!({"voice": {"forbidden_phrases": ["Are you okay?"]}});
+        let v = voice_consistency_violation(&req, "Are you okay?", Some(&card)).unwrap();
+        assert_eq!(v.code, "voice_forbidden_phrase");
     }
 
     #[test]
@@ -2072,10 +1962,17 @@ mod tests {
     // -- misc helpers -----------------------------------------------------------
 
     #[test]
-    fn constrained_word_cap_math() {
-        assert_eq!(constrained_word_cap(None), 180);
-        assert_eq!(constrained_word_cap(Some(5)), 25);
-        assert_eq!(constrained_word_cap(Some(120)), 180);
+    fn pressure_is_acute_bands() {
+        let reactive = json!({"cognitive_regime": "reactive"});
+        assert!(pressure_is_acute(reactive.as_object().unwrap()));
+        let band = json!({"pressure_band": "reactive"});
+        assert!(pressure_is_acute(band.as_object().unwrap()));
+        let freeze = json!({"involuntary_response": "freeze"});
+        assert!(pressure_is_acute(freeze.as_object().unwrap()));
+        let surge = json!({"autonomic_surge": true});
+        assert!(pressure_is_acute(surge.as_object().unwrap()));
+        let calm = json!({"cognitive_regime": "deliberative", "stress": 55});
+        assert!(!pressure_is_acute(calm.as_object().unwrap()));
     }
 
     #[test]
@@ -2088,6 +1985,11 @@ mod tests {
         assert!(!pressure_is_constrained(reactive.as_object().unwrap()));
         let stressed = json!({"stress": 55});
         assert!(pressure_is_constrained(stressed.as_object().unwrap()));
+        // Acute pressure is never "constrained"; arousal alone no longer counts (cb4e725).
+        let freeze = json!({"involuntary_response": "freeze", "pressure_band": "constrained"});
+        assert!(!pressure_is_constrained(freeze.as_object().unwrap()));
+        let aroused = json!({"arousal": 55});
+        assert!(!pressure_is_constrained(aroused.as_object().unwrap()));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use super::guidance::{expression_guidance, intimacy_render, BODY_FEEDBACK_GUIDANCE, HUNGER_GUIDANCE, VOICE_DISCIPLINE_GUIDANCE};
 use super::text::{compact_recent_events, is_tuck_in, resolve_relationship_target};
-use crate::{arr, b, get_b, get_i, get_s, s, Json, LoopError, Result};
+use crate::{arr, get_b, get_s, s, Json, LoopError, Result};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use std::path::Path;
@@ -52,7 +52,7 @@ pub fn enrich_request(mut request: Json, profile: bool) -> Result<Json> {
             "What does the speaker claim, and what does the character already believe or know? Acknowledge the speaker's experience in character. Agree where it fits, keep any difference, and revise a belief only as far as the new evidence warrants. {HUNGER_GUIDANCE} {BODY_FEEDBACK_GUIDANCE} {VOICE_DISCIPLINE_GUIDANCE}"
         )));
         guidance.insert("disclosure".to_string(), json!(
-            "What has this listener actually heard or witnessed? Treat host_notes and recalled memories as private. Check remembered details against the card and established events. Choose what this character has reason to reveal to this listener now. A memory may affect the reply while every identifying detail stays private."
+            "What has this listener actually heard or witnessed? Treat host_notes and recalled memories as private. Check remembered details against the card and established events. Choose what this character has reason to reveal to this listener now. A memory may affect the reply while every identifying detail stays private. Private feelings can coexist with a different outward response chosen for this person and moment."
         ));
         guidance.insert("relationship".to_string(), json!(
             "Use the established kind of bond, including relationship_state.card_context when present, and the character's own goals, commitments, and limits. High scores can fit a trusted colleague, friend, relative, or partner. Even with someone they trust deeply, the character can leave, refuse a request, keep a confidence, or put another obligation first."
@@ -172,27 +172,7 @@ pub fn enrich_request(mut request: Json, profile: bool) -> Result<Json> {
 }
 
 /// Packet label for the circuit. The stored snapshot keeps deliberative|reactive.
-pub fn host_cognitive_regime(body: &Json) -> String {
-    let regime = get_s(body, "cognitive_regime").unwrap_or("deliberative");
-    let band = get_s(body, "pressure_band").unwrap_or("");
-    if regime == "reactive" || band == "reactive" {
-        return "reactive".to_string();
-    }
-    if band == "constrained" {
-        return "constrained_deliberative".to_string();
-    }
-    if band == "open" {
-        return if regime != "reactive" { "deliberative".to_string() } else { regime.to_string() };
-    }
-    if regime == "deliberative"
-        && !body.get("autonomic_surge").and_then(b).unwrap_or(false)
-        && (body.get("stress").and_then(|v| v.as_f64()).unwrap_or(0.0) >= 40.0
-            || body.get("arousal").and_then(|v| v.as_f64()).unwrap_or(0.0) >= 40.0)
-    {
-        return "constrained_deliberative".to_string();
-    }
-    regime.to_string()
-}
+pub use super::plain::host_cognitive_regime;
 
 #[cfg(test)]
 fn memory_brief(memory: &Json) -> Option<Json> {
@@ -245,7 +225,7 @@ fn active_hard_bans(request: &Json, _context: &Json) -> Vec<String> {
     // like concession_blocked asked a small model to know a convention, so the
     // packet carries the obligation as a sentence instead.
     let mut bans = vec![
-        "Never let machinery, field names, clinical labels, or system jargon into what you say or think on the page. Turn every reading into lived, plain speech first.".to_string(),
+        "Never let machinery, field names, clinical labels, or system jargon into what you say or think on the page. Use ordinary language for what you choose to express.".to_string(),
     ];
     let rules = request.pointer("/tick/golem_meta/triggered_rules").and_then(|r| r.as_array()).cloned().unwrap_or_default();
     if rules.contains(&json!("ADULT_GATE:RESTRICTED")) {
@@ -255,14 +235,12 @@ fn active_hard_bans(request: &Json, _context: &Json) -> Vec<String> {
     }
     let body = request.pointer("/tick/psychosomatic_snapshot/autonomic_state").cloned().unwrap_or(Json::Object(Map::new()));
     let regime = super::plain::host_cognitive_regime(&body);
-    let stress = body.get("stress").and_then(|v| v.as_f64()).unwrap_or(0.0);
-    let arousal = body.get("arousal").and_then(|v| v.as_f64()).unwrap_or(0.0);
-    if matches!(regime.as_str(), "reactive" | "constrained_deliberative") || stress >= 40.0 || arousal >= 40.0 {
+    // Only acute pressure forbids concession and composed speech; the constrained
+    // band keeps expressive choice (Simulacra cb4e725).
+    if regime == "reactive" {
         bans.push(
             "Don't concede calmly or perform even-handed debate. Your body is too wound up for either, and pure logic won't talk it down in this moment.".to_string(),
         );
-    }
-    if regime == "reactive" {
         bans.push(
             "Keep spoken words brief and raw, or say nothing. A composed, multi-paragraph speech isn't something your body could produce right now.".to_string(),
         );
@@ -366,20 +344,8 @@ pub fn build_packet_tiers(request: &Json, context: &Json) -> Json {
         this_turn.insert("how_things_stand_with_them".to_string(), Json::Object(ref_json));
     }
     if regime == "constrained_deliberative" {
-        let voice = anchor.get("voice").cloned().unwrap_or(Json::Object(Map::new()));
-        let cap = get_i(&voice, "most_words_when_your_body_has_taken_the_lead")
-            .filter(|c| *c >= 1)
-            .or_else(|| context.pointer("/voice_contract/most_words_when_your_body_has_taken_the_lead").and_then(|v| v.as_i64()).filter(|c| *c >= 1))
-            .unwrap_or(120);
-        let mut limits = Map::new();
-        limits.insert(
-            "conceding".to_string(),
-            json!("A calm concession isn't available while your body is this wound up, however reasonable the other side sounds."),
-        );
-        limits.insert("most_spoken_words".to_string(), json!((cap + 20).max(180.min((cap as f64 * 1.5) as i64))));
-        limits.insert("most_optional_marked_lines".to_string(), json!(2));
-        limits.insert("how_much_other_goals_weigh_now".to_string(), json!(0.35));
-        must_respect.insert("limits_pressure_sets".to_string(), Json::Object(limits));
+        // Pressure narrows thinking without prescribing expression: no speech caps
+        // or concession limits are injected here (Simulacra cb4e725).
         if let Some(secondary) = secondary_goals(&request.get("current_goals").cloned().unwrap_or_else(|| context.get("current_goals").cloned().unwrap_or(Json::Object(Map::new())))) {
             this_turn.insert("secondary_goals".to_string(), secondary);
         }
@@ -406,7 +372,7 @@ pub fn build_packet_tiers(request: &Json, context: &Json) -> Json {
         "must_respect": Json::Object(must_respect),
         "this_turn": Json::Object(this_turn),
         "optional": Json::Object(optional),
-        "how_to_trim_if_room_runs_short": "Trim the parsed packet by whole fields or the exact field parts named here; never cut the serialized JSON by character or token position, since that can lose an obligation and leave invalid JSON. Leave out the optional fields and weak memories first, then this_turn detail only if room is still short. Never trim packet_tiers.must_respect itself or any field it names, including the event, identity and voice material, how her thinking sits, pressing needs, depiction limits, and limits pressure sets; split fields may live in static_prefix. If mandatory material still won't fit, use a larger context or defer the turn.",
+        "how_to_trim_if_room_runs_short": "Trim the parsed packet by whole fields or the exact field parts named here; never cut the serialized JSON by character or token position, since that can lose an obligation and leave invalid JSON. Leave out the optional fields and weak memories first, then this_turn detail only if room is still short. Never trim packet_tiers.must_respect itself or any field it names, including the event, identity and voice material, how her thinking sits, pressing needs and depiction limits; split fields may live in static_prefix. If mandatory material still won't fit, use a larger context or defer the turn.",
     })
 }
 
@@ -604,7 +570,7 @@ pub fn decision_context(request: &Json) -> Json {
     let guidance = request.get("behavior_guidance").cloned().unwrap_or(Json::Object(Map::new()));
     for key in ["recent_action_pattern", "recent_reply_pattern"] {
         if let Some(pattern) = guidance.get(key) {
-            let flags = ["repeated", "repeated_opener", "echoing_user"].iter().any(|f| get_b(pattern, f) == Some(true));
+            let flags = ["repeated", "repeated_opener", "echoing_user", "repeated_voice_label"].iter().any(|f| get_b(pattern, f) == Some(true));
             if flags {
                 context.insert(key.to_string(), pattern.clone());
             }

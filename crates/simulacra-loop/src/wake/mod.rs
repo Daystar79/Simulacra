@@ -642,7 +642,7 @@ fn wake_with_connection(
         // One inference budget per event, shared across parse and resolve
         // retries; reset for the next event.
         let mut budget = max_resolve_retries + 1;
-        let (decision, mut result) = loop {
+        let (_decision, mut result) = loop {
             let started = std::time::Instant::now();
             let decision = decide_with_feedback(&payload, resolve_error.as_deref(), &mut budget)?;
             let elapsed_ms = started.elapsed().as_millis() as i64;
@@ -682,17 +682,6 @@ fn wake_with_connection(
         };
         if result.get("remembered").and_then(|r| r.as_array()).map(|a| !a.is_empty()).unwrap_or(false) {
             db::flush_memory_log(conn)?;
-        }
-        if result.get("resolved").and_then(|r| r.as_bool()).unwrap_or(false)
-            && (decision.get("reply").is_some() || decision.get("presentation").is_some())
-            && !matches!(get_str(&result, "behavior_status"), Some("blocked") | Some("unavailable"))
-        {
-            let reply = result
-                .get("reply")
-                .cloned()
-                .or_else(|| decision.get("reply").cloned())
-                .unwrap_or_else(|| json!(""));
-            result.as_object_mut().unwrap().insert("reply".to_string(), reply);
         }
         handled.push(merge_tag_json(&tag, result));
     }

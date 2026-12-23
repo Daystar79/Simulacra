@@ -40,12 +40,12 @@ pub fn realm_psychology_catalog(supplied: Option<&Json>) -> Json {
 
 /// The one defensive/generative decision, shared by affect and arbitration so
 /// the impulse and the drives can never disagree about which way the turn went.
+/// Bodily stress alone no longer makes the mind defensive (Simulacra e29e2b7).
 #[allow(clippy::too_many_arguments)]
 pub fn bias_state_for(
     threat: f64,
     latent_hit_bonus: i64,
     unease: f64,
-    stress: i64,
     interest: f64,
     reward: f64,
     settling: f64,
@@ -53,7 +53,7 @@ pub fn bias_state_for(
     active_realm_key: &str,
     realm_hits: &Json,
 ) -> &'static str {
-    if threat >= 30.0 || latent_hit_bonus >= 12 || unease >= 45.0 || stress >= 45 {
+    if threat >= 30.0 || latent_hit_bonus >= 12 || unease >= 45.0 {
         "DEFENSIVE_ACTIVE"
     } else if interest >= 35.0
         || reward >= 30.0
@@ -69,10 +69,10 @@ pub fn bias_state_for(
 
 /// Looping under defensive pressure, passage when something generative is
 /// actually moving, dormant for quiet. Dormant is low pressure within a chosen
-/// moment, not idle time; a reactive turn is looping pressure though the
-/// impulse itself stays the body's.
-pub fn psychology_mode(bias_state: &str, cognitive_regime: &str) -> &'static str {
-    if cognitive_regime == "reactive" || bias_state == "DEFENSIVE_ACTIVE" {
+/// moment, not idle time; a bodily reflex can occur while the character's
+/// defenses are quiet (Simulacra e29e2b7).
+pub fn psychology_mode(bias_state: &str) -> &'static str {
+    if bias_state == "DEFENSIVE_ACTIVE" {
         "looping"
     } else if bias_state == "GENERATIVE_ACTIVE" {
         "passage"

@@ -10,35 +10,30 @@
 use serde_json::{json, Map};
 
 use super::text::inactive_idle;
-use crate::{arr, b, get_b, get_s, s, Json};
+use crate::{arr, b, get_s, s, Json};
 
 pub fn words(identifier: &str) -> String {
     identifier.replace(['_', '-'], " ").trim().to_string()
 }
 
 pub const THINKING_PLAIN_DELIBERATIVE: &str = "Thinking has its usual room. You can weigh things, hold more than one pull at once, and choose at your own pace.";
-pub const THINKING_PLAIN_CONSTRAINED: &str = "Pressure has narrowed your thinking without taking the choice away. Less fits at once than usual, the strongest pressure carries more weight, and a calm concession or a long, even-handed speech isn't available while your body is this wound up. You are still the one choosing.";
+pub const THINKING_PLAIN_CONSTRAINED: &str = "Pressure has narrowed your thinking. The strongest pull carries more weight, and you are still the one choosing.";
 pub const THINKING_PLAIN_REACTIVE: &str = "Your body has taken the lead. Deliberation, calm debate, and concession aren't available right now; what comes out comes as reflex, bluntness, or silence, and reasoning with yourself won't talk your body down in this moment.";
 
 /// Packet label for the circuit (stored snapshot keeps deliberative|reactive).
 pub fn host_cognitive_regime(body: &Json) -> String {
     let regime = get_s(body, "cognitive_regime").unwrap_or("deliberative");
     let band = get_s(body, "pressure_band");
-    if regime == "reactive" || band == Some("reactive") {
+    let empty = Map::new();
+    let obj = body.as_object().unwrap_or(&empty);
+    if simulacra_voice::pressure_is_acute(obj) {
         return "reactive".to_string();
     }
-    if band == Some("constrained") {
+    if simulacra_voice::pressure_is_constrained(obj) {
         return "constrained_deliberative".to_string();
     }
     if band == Some("open") {
         return if regime != "reactive" { "deliberative".to_string() } else { regime.to_string() };
-    }
-    if regime == "deliberative"
-        && get_b(body, "autonomic_surge") != Some(true)
-        && (body.get("stress").and_then(|v| v.as_f64()).unwrap_or(0.0) >= 40.0
-            || body.get("arousal").and_then(|v| v.as_f64()).unwrap_or(0.0) >= 40.0)
-    {
-        return "constrained_deliberative".to_string();
     }
     regime.to_string()
 }
@@ -101,7 +96,7 @@ pub const FACADE_PLAIN: &[(&str, &str)] = &[
 ];
 
 pub fn plain_facade(value: &str) -> Option<String> {
-    if value.trim().is_empty() {
+    if value.trim().is_empty() || value == "none" {
         return None;
     }
     if let Some((_, text)) = FACADE_PLAIN.iter().find(|(k, _)| *k == value) {
@@ -960,9 +955,9 @@ pub fn plain_conversation_intent(intent: &Json) -> Json {
                 _ => "something here doesn't sit right",
             };
             json!(if brief {
-                format!("You have reason to push back, because {what}. Keep it brief; pressure doesn't leave room for a speech.")
+                format!("This matters because {what}. You can decide how to respond. Keep it brief; pressure doesn't leave room for a speech.")
             } else {
-                format!("You have reason to push back, because {what}. Say it as fully as the moment warrants.")
+                format!("This matters because {what}. You can decide how to respond. Say it as fully as the moment warrants.")
             })
         }
         Some("ask") => json!(format!(

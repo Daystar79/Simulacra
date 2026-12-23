@@ -611,7 +611,7 @@ pub fn completed_event(conn: &Connection, event_id: &str) -> Result<Option<Json>
     if let Some(error) = decision.get("error") {
         receipt.insert("error".to_string(), error.clone());
     }
-    if let Some(reply) = decision.get("reply") {
+    if let Some(reply) = decision.get("reply").filter(|r| r.as_str().map(|s| !s.trim().is_empty()).unwrap_or(false)) {
         if world_action_id.is_some() || !matches!(behavior_status.as_deref(), Some("blocked") | Some("unavailable")) {
             receipt.insert("reply".to_string(), reply.clone());
         }

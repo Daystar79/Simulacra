@@ -294,7 +294,7 @@ pub mod golem_memory {
         conversation: &Value,
         interest: f64,
         guarded: bool,
-        activated: bool,
+        acute: bool,
         target: &str,
         recent_inquiries: &[Vec<String>],
     ) -> Result<Option<Value>> {
@@ -318,7 +318,7 @@ pub mod golem_memory {
             if !willing.as_bool().unwrap_or(true) {
                 return Ok(Some(json!({
                     "intent": "decline",
-                    "delivery": if activated { "brief" } else { "deliberate" },
+                    "delivery": if acute { "brief" } else { "deliberate" },
                 })));
             }
         }
@@ -326,7 +326,7 @@ pub mod golem_memory {
             return Ok(Some(json!({
                 "intent": "push_back",
                 "conflict": conflict,
-                "delivery": if activated { "brief" } else { "deliberate" },
+                "delivery": if acute { "brief" } else { "deliberate" },
             })));
         }
         let topic = topic.trim();

@@ -19,7 +19,7 @@ pub fn card_defaults() -> Json {
         "emotional_distress_tolerance": 50, "sexual_drive_baseline": 50,
         "physiology_calibration": Json::Object(super::phys::default_physiology_calibration()),
         "active_focus": "Realm X — The Return", "defense_posture_default": "none",
-        "social_facade_default": "cool_politeness", "default_somatic_alignment": "",
+        "social_facade_default": "none", "default_somatic_alignment": "",
         "cognitive_bias": "", "cognitive_gift": "", "excluded_cues": [],
         "transformation_weights": {"latent_anchors": {}, "bias_strength": 60, "somatic_flexibility": 40},
         "voice": {"conversational_stance": ""}, "skills": [], "relationships": [],
@@ -96,7 +96,7 @@ pub fn overlay_durable(card: &Json, durable: Option<&Json>, goal_changes: Option
     state.insert("bias_strength".to_string(), json!(weights.get("bias_strength").and_then(|v| v.as_i64()).unwrap_or(60)));
     state.insert("flexibility".to_string(), json!(weights.get("somatic_flexibility").and_then(|v| v.as_i64()).unwrap_or(40)));
     state.insert("defense_posture".to_string(), json!(get_s(card, "defense_posture_default").unwrap_or("none")));
-    state.insert("social_facade".to_string(), json!(get_s(card, "social_facade_default").unwrap_or("cool_politeness")));
+    state.insert("social_facade".to_string(), json!(get_s(card, "social_facade_default").unwrap_or("none")));
     state.insert("default_somatic".to_string(), json!(get_s(card, "default_somatic_alignment").unwrap_or("")));
     state.insert("cognitive_bias".to_string(), json!(get_s(card, "cognitive_bias").unwrap_or("")));
     state.insert("cognitive_gift".to_string(), json!(get_s(card, "cognitive_gift").unwrap_or("")));

@@ -2171,6 +2171,15 @@ def decision_context(request):
             "If you choose a listed step, give its ID in behavior.opportunity and optionally describe what you expect "
             "with behavior.expectation benefit, cost, and wait_cost. Keep your own manner and respect the people involved.",
         )))
+        relational_offers = [item for item in context["behavior_context"]["opportunities"]
+                             if item.get("branch") == "contact"]
+        if relational_offers:
+            context["goal_guidance"] = " ".join(filter(None, (
+                context.get("goal_guidance"),
+                "A listed step may touch on someone you have feelings about — missing them, wanting them close, "
+                "or something sitting wrong between you. Act on it only if it is genuinely yours to act on; "
+                "the other person is free to answer or decline, and their bond with you sets what is welcome.",
+            )))
     if request.get("initiative_result_confirmed"):
         context["goal_guidance"] = " ".join(filter(None, (
             context.get("goal_guidance"),

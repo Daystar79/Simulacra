@@ -648,6 +648,146 @@ class TestEndogenousBehavior(unittest.TestCase):
         self.assertAlmostEqual(last["curiosity"][0]["level"], 19.9)
         self.assertIn("opportunity", last["boredom"])
 
+    def test_boredom_alone_creates_actionable_opportunities_without_goals(self):
+        """Golem's boredom drive must translate into a concrete opportunity even with no authored goals."""
+        at = self.start + timedelta(hours=10)
+        with loop.transaction(self.db) as conn:
+            loop.advance(conn, loop.runtime_config(conn), at)
+            request = loop.pending_request(conn)
+            self.assertFalse(request.get("current_goals"))
+            bc = loop.decision_context(request)["behavior_context"]
+            boredom = bc["drives"]["boredom"]
+            self.assertEqual(boredom["how_strong"], "strong")
+            options = bc.get("opportunities")
+            self.assertIsNotNone(options, "boredom at strong band must produce an opportunity")
+            self.assertEqual(options[0]["want"], "drive:boredom")
+            self.assertIn("branch", options[0])
+
+    def test_low_boredom_creates_no_opportunities_without_goals(self):
+        """At faint boredom with no goals, there is nothing to pursue."""
+        at = self.start + timedelta(seconds=4000)
+        with loop.transaction(self.db) as conn:
+            loop.advance(conn, loop.runtime_config(conn), at)
+            request = loop.pending_request(conn)
+            if request is None:
+                self.skipTest("behavior timer not yet due")
+            bc = loop.decision_context(request)["behavior_context"]
+            self.assertNotEqual(bc["drives"]["boredom"]["how_strong"], "strong")
+            self.assertIsNone(bc.get("opportunities"))
+
+    def test_boredom_opportunity_prefers_world_tool_matching_scene(self):
+        """A boredom-driven want matches a world tool whose description shares terms."""
+        inventory = {"tools": [{"id": "pen", "branch": "write",
+                                "description": "Write a note with the pen"}],
+                     "observations": []}
+        at = self.start + timedelta(hours=10)
+        with loop.transaction(self.db) as conn:
+            loop.advance(conn, loop.runtime_config(conn), at, world_snapshot=inventory)
+            request = loop.pending_request(conn)
+            options = loop.decision_context(request)["behavior_context"].get("opportunities")
+            self.assertIsNotNone(options)
+            self.assertEqual(options[0]["tool"], "pen")
+            self.assertEqual(options[0]["branch"], "write")
+
+    def test_longing_creates_a_reach_out_opportunity(self):
+        """Felt longing toward a contact surfaces as a contact opportunity."""
+        from golem_loop_modules import initiative
+        request = {
+            "tick": {"psychosomatic_snapshot": {"affective_state": {"emotions": {"longing": 55}}}},
+            "behavior_context": {
+                "contacts": [{"id": "ari", "available": True}],
+                "relational_context": {"ari": {"attraction_emotional": 30}},
+            },
+        }
+        wants = initiative._romantic_wants(request, request["behavior_context"])
+        self.assertTrue(any(w[0] == "contact:ari:longing" for w in wants))
+
+    def test_desire_comes_from_character_state_not_bond_depth(self):
+        """Attraction/drive/boredom alone create an intimate want, even with a stranger bond."""
+        from golem_loop_modules import initiative
+        base = {"tick": {"psychosomatic_snapshot": {
+            "affective_state": {"emotions": {}},
+            "appraisal_effects": {"attraction": 65},
+            "autonomic_state": {},
+        }}}
+        # Stranger bond, but the character feels the pull.
+        stranger_ctx = {"contacts": [{"id": "x", "available": True}],
+                        "relational_context": {"x": {"attraction_physical": 0, "attraction_emotional": 0}}}
+        wants = initiative._romantic_wants(base, stranger_ctx)
+        self.assertTrue(any(w[0] == "contact:x:intimate" for w in wants),
+                        "attraction appraisal alone should offer an intimate want")
+        # Boredom + modest attraction also counts — people act on impulse.
+        bored_ctx = {"contacts": [{"id": "y", "available": True}],
+                     "relational_context": {"y": {"attraction_emotional": 30}},
+                     "drives": {"boredom": {"level": 70}}}
+        base2 = {"tick": {"psychosomatic_snapshot": {
+            "affective_state": {"emotions": {}},
+            "appraisal_effects": {"attraction": 30},
+            "autonomic_state": {},
+        }}}
+        wants2 = initiative._romantic_wants(base2, bored_ctx)
+        self.assertTrue(any(w[0] == "contact:y:intimate" for w in wants2),
+                        "boredom plus attraction should offer an intimate want")
+
+    def test_intimate_act_blocked_under_threat(self):
+        """The act is gated: no intimate pursuit while threat is present."""
+        from golem_loop_modules import initiative
+        from golem_loop_modules.decision_packet import PacketError
+        request = {
+            "event": {"stimulus": {"threat_level": 80}},
+            "behavior_context": {
+                "opportunities": [{"id": "opportunity:1", "want": "contact:ari:intimate",
+                                    "branch": "contact", "recipient": "ari", "step": "..."}],
+            },
+        }
+        choice = {"choice": "select", "branch": "contact", "recipient": "ari", "opportunity": "opportunity:1"}
+        with self.assertRaises(PacketError) as cm:
+            initiative.selected(request, choice, {})
+        self.assertIn("threat", str(cm.exception).lower())
+
+    def test_intimate_act_blocked_after_prior_refusal(self):
+        """A prior refuse/withdraw from the recipient blocks repeat intimate approaches."""
+        from golem_loop_modules import initiative
+        from golem_loop_modules.decision_packet import PacketError
+        request = {
+            "event": {"stimulus": {}},
+            "behavior_context": {
+                "opportunities": [{"id": "opportunity:1", "want": "contact:ari:intimate",
+                                    "branch": "contact", "recipient": "ari", "step": "..."}],
+                "previous_judgment": {"choice": "refuse"},
+            },
+        }
+        choice = {"choice": "select", "branch": "contact", "recipient": "ari", "opportunity": "opportunity:1"}
+        with self.assertRaises(PacketError) as cm:
+            initiative.selected(request, choice, {})
+        self.assertIn("declined", str(cm.exception).lower())
+
+    def test_intimate_act_allowed_when_consent_present(self):
+        """No threat, no prior refusal → the character may pursue; recipient can still decline."""
+        from golem_loop_modules import initiative
+        request = {
+            "event": {"stimulus": {"threat_level": 10}},
+            "behavior_context": {
+                "opportunities": [{"id": "opportunity:1", "want": "contact:ari:intimate",
+                                    "branch": "contact", "recipient": "ari", "step": "..."}],
+            },
+        }
+        choice = {"choice": "select", "branch": "contact", "recipient": "ari", "opportunity": "opportunity:1"}
+        record = initiative.selected(request, choice, {})
+        self.assertEqual(record["recipient"], "ari")
+
+    def test_jealousy_surfaces_relationship_want(self):
+        from golem_loop_modules import initiative
+        request = {
+            "tick": {"psychosomatic_snapshot": {"affective_state": {"emotions": {"jealousy": 45}}}},
+            "behavior_context": {
+                "contacts": [{"id": "ari", "available": True}],
+                "relational_context": {"ari": {"attraction_emotional": 60}},
+            },
+        }
+        wants = initiative._romantic_wants(request, request["behavior_context"])
+        self.assertTrue(any("jealousy" in w[0] for w in wants))
+
     def test_drives_respect_rest_absorption_and_book_progress(self):
         config = {"history": {"activity": "awake"}}
         book = {"id": "verse", "title": "Collected Verse", "next_chunk": 0, "finished": False}

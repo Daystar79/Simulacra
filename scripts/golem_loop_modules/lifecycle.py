@@ -731,18 +731,18 @@ def resolve(connection, decision, history, now):
             summary = item.get("summary")
             reason = item.get("reason") or "Saved during turn"
             if not isinstance(mem_id, str) or not mem_id.strip():
-                raise ValueError("Remembered memory id must be nonempty text")
+                raise PacketError("Remembered memory id must be nonempty text")
             if mem_id.strip().startswith("dream:"):
-                raise ValueError("The dream: memory ID prefix is reserved for waking recall")
+                raise PacketError("The dream: memory ID prefix is reserved for waking recall")
             if kind not in ("detailed", "footnote", "dream"):
-                raise ValueError("Remembered memory kind must be detailed, footnote, or dream")
+                raise PacketError("Remembered memory kind must be detailed, footnote, or dream")
             if not isinstance(summary, str) or not summary.strip():
-                raise ValueError("Remembered memory requires a nonempty summary")
+                raise PacketError("Remembered memory requires a nonempty summary")
             if not isinstance(reason, str) or not reason.strip():
-                raise ValueError("Remembered memory reason must be nonempty text")
+                raise PacketError("Remembered memory reason must be nonempty text")
             cues = sorted(golem.cue_keys(item.get("cues")))
             if not cues:
-                raise ValueError("Remembered memory requires at least one recall cue")
+                raise PacketError("Remembered memory requires at least one recall cue")
             remember_entries.append({
                 **recall.retention_fields(item),
                 "id": mem_id.strip(),
@@ -809,7 +809,7 @@ def resolve(connection, decision, history, now):
         remember_entries = []
         learning = None
     if request["event"].get("trigger") == "behavior_timer" and "reply" in decision:
-        raise ValueError("Use behavior contact to send an autonomous message")
+        raise PacketError("Use behavior contact to send an autonomous message")
     draft_reply = decision.get("reply")
     if resolution and resolution["status"] == "pending":
         draft_reply = choice["message"]
@@ -817,14 +817,14 @@ def resolve(connection, decision, history, now):
         if ({"action", "activity", "outcome"} & decision.keys() or not isinstance(raw_experience, dict)
                 or raw_experience.keys() - {"appraisal", "stimulus"} or not isinstance(contact_stimulus, dict)
                 or contact_stimulus.keys() - {"emotions"}):
-            raise ValueError("Resolve the contact outcome after the host reports delivery or a response")
+            raise PacketError("Resolve the contact outcome after the host reports delivery or a response")
     card = None
     if draft_reply is not None or "dialect" in decision:
         _, card, _ = load_cached_character(config, connection)
     if draft_reply is not None:
         field = copied_card_field(card, draft_reply)
         if field:
-            raise ValueError(f"Draft reply copies card field {field}. Render this beat in the character's own words.")
+            raise PacketError(f"Draft reply copies card field {field}. Render this beat in the character's own words.")
     result = {"id": event_id, "resolved": True}
     activity_transition = None
     activity = decision.get("activity")
@@ -840,7 +840,7 @@ def resolve(connection, decision, history, now):
             if not activity or activity.get("id") != due["id"] or activity.get("op") not in (
                 "complete", "extend", "interrupt"
             ):
-                raise ValueError("A due activity decision must complete, extend, or interrupt that activity")
+                raise PacketError("A due activity decision must complete, extend, or interrupt that activity")
     observed_activity = request["event"].get("stimulus", {}).get("activity")
     if activity is None and observed_activity in ("awake", "resting"):
         sleep = active_activity(connection)
@@ -856,7 +856,7 @@ def resolve(connection, decision, history, now):
     if (config["history"].get("activity") != "sleeping" and is_tuck_in(request["event"])
             and states_sleep_onset(decision)
             and (activity_transition or {}).get("state") != "sleeping"):
-        raise ValueError("If the character falls asleep, include a timed sleeping activity in the decision")
+        raise PacketError("If the character falls asleep, include a timed sleeping activity in the decision")
     # Cross-checks compare structured fields against structured records only;
     # the host never grades her feelings, only the paperwork and its contradictions.
     experience_fields = decision.get("experience") if isinstance(decision.get("experience"), dict) else {}
@@ -907,7 +907,7 @@ def resolve(connection, decision, history, now):
                     item.pop(alias, None)
             if (not isinstance(item.get("need"), str) or item["need"].strip() not in PRESSING_NEED_BANDS
                     or not isinstance(item.get("reason"), str) or not item["reason"].strip()):
-                raise ValueError("A need deferral requires a pressing need and a nonempty reason")
+                raise PacketError("A need deferral requires a pressing need and a nonempty reason")
         addressed = set()
         if activity_transition:
             state = activity_transition.get("state")
@@ -926,7 +926,7 @@ def resolve(connection, decision, history, now):
         unmet = [item["need"] for item in pressing
                  if item["need"] not in addressed and item["need"] not in deferred]
         if unmet:
-            raise ValueError(
+            raise PacketError(
                 f"Pressing need(s) {', '.join(unmet)} on an idle turn require an addressing activity "
                 "or an explicit need_deferral with a reason; the choice stays hers"
             )
@@ -939,14 +939,14 @@ def resolve(connection, decision, history, now):
             config = runtime_config(connection)
     if "experience" in decision or "appraisal" in decision or activity_transition:
         if not isinstance(raw_experience, dict):
-            raise ValueError("Experience must be an object")
+            raise PacketError("Experience must be an object")
         experience = dict(raw_experience)
         experience, feedback_warnings = stabilize_incomplete_stimulus(request, experience)
         if feedback_warnings:
             result["body_feedback_warnings"] = feedback_warnings
         stimulus_effects = experience.get("stimulus", {})
         if not isinstance(stimulus_effects, dict):
-            raise ValueError("Experience stimulus must be an object")
+            raise PacketError("Experience stimulus must be an object")
         observed_activity = stimulus_effects.get("activity")
         if activity_transition is None and observed_activity in ("awake", "resting"):
             sleep = active_activity(connection)
@@ -957,17 +957,17 @@ def resolve(connection, decision, history, now):
                 )
         if activity_transition and activity_transition["op"] == "start":
             if "food_intake" in experience or "food_intake" in stimulus_effects:
-                raise ValueError("Duration activity effects apply at completion, not at start")
+                raise PacketError("Duration activity effects apply at completion, not at start")
         if activity_transition:
             experience["stimulus"] = {**experience.get("stimulus", {}),
                                        "activity": activity_transition["state"]}
             experience.update(activity_transition.get("effects", {}))
         if "appraisal" in decision and "appraisal" in experience:
-            raise ValueError("Supply the turn appraisal once")
+            raise PacketError("Supply the turn appraisal once")
         if "food_intake" in experience and (
             type(experience["food_intake"]) is not int or not 0 <= experience["food_intake"] <= 100
         ):
-            raise ValueError("Food intake must be an integer score from 0 to 100")
+            raise PacketError("Food intake must be an integer score from 0 to 100")
         appraisal = decision.get("appraisal", experience.get("appraisal", {}))
         draft = {**decision, "reply": draft_reply} if draft_reply is not None else decision
         result["body_response"] = apply_appraisal(
@@ -984,7 +984,7 @@ def resolve(connection, decision, history, now):
         if "dialect" in decision:
             dialect = decision["dialect"]
             if dialect is not None and (not isinstance(dialect, str) or not dialect.strip()):
-                raise ValueError("Decision dialect must be descriptive text or null")
+                raise PacketError("Decision dialect must be descriptive text or null")
             clean_dialect = dialect.strip() if dialect is not None else None
             golem_voice.validate_dialect_choice(clean_dialect, card)
             config["dialect"] = clean_dialect
@@ -1030,7 +1030,7 @@ def resolve(connection, decision, history, now):
             if existing:
                 same_memory = all(existing[key] == entry[key] for key in ("kind", "summary", "reason"))
                 if not same_memory or sorted(golem.cue_keys(json.loads(existing["cues"]))) != entry["cues"]:
-                    raise ValueError(f"Memory ID already exists: {entry['id']}")
+                    raise PacketError(f"Memory ID already exists: {entry['id']}")
                 continue
             connection.execute(
                 """INSERT INTO memories (id, kind, summary, reason, cues, created_at, event_id)

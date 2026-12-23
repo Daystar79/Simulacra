@@ -1,4 +1,5 @@
 """Malformed model output must leave the pending turn safe to resume."""
+import json
 import sqlite3
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -117,3 +118,92 @@ class RetryTests(unittest.TestCase):
             self.wake(lambda _: {**self.good, "id": "other"}, self.fail)
         with self.assertRaises(TimeoutError):
             self.wake(Mock(side_effect=TimeoutError), self.fail)
+
+    def fail(self, *_a, **_kw):
+        raise AssertionError("retry must not be called")
+
+
+class NeedDeferralRetryTests(unittest.TestCase):
+    """Malformed need deferrals on idle turns must trigger regeneration, not crash."""
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        card = root / "card.yaml"
+        card.write_text("name: Mira\ncharacter_id: mira\n")
+        self.db = root / "state.db"
+        self.start = datetime.now(timezone.utc) - timedelta(minutes=5)
+        loop.initialize_character(self.db, card, character_id="mira",
+                                  history_at=self.start.isoformat())
+        # Push hunger past the pressing threshold so idle turns carry pressing_needs.
+        with loop.transaction(self.db) as conn:
+            config = loop.runtime_config(conn)
+            config["history"]["hunger"] = 65
+            conn.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+        # Advance past the behavior deadline to produce an idle behavior_timer event.
+        at = self.start + timedelta(seconds=4000)
+        with loop.transaction(self.db) as conn:
+            loop.advance(conn, loop.runtime_config(conn), at)
+
+    def _good(self, request):
+        deferral = [{"need": item["need"], "reason": "She chooses to wait."}
+                    for item in request.get("pressing_needs", [])]
+        return {"id": request["event"]["id"], "character_id": "mira",
+                "body_check": CHECK, "behavior": {"choice": "inactive"},
+                "need_deferral": deferral}
+
+    def test_malformed_deferral_triggers_regeneration(self):
+        """A deferral with an empty reason must call regenerate, not raise ValueError."""
+        calls = []
+
+        def decide(request):
+            return {"id": request["event"]["id"], "character_id": "mira", "body_check": CHECK,
+                    "behavior": {"choice": "inactive"},
+                    "need_deferral": [{"need": "hunger", "reason": ""}]}
+
+        def regenerate(request, correction):
+            calls.append(correction)
+            self.assertIn("nonempty reason", correction)
+            return self._good(request)
+
+        result = loop.wake_character(self.db, decide, max_events=1, regenerate=regenerate)
+        self.assertTrue(result["events"][0]["resolved"])
+        self.assertEqual(len(calls), 1)
+
+    def test_unknown_need_in_deferral_triggers_regeneration(self):
+        def decide(request):
+            return {"id": request["event"]["id"], "character_id": "mira", "body_check": CHECK,
+                    "behavior": {"choice": "inactive"},
+                    "need_deferral": [{"need": "boredom", "reason": "Not a real need."}]}
+
+        def regenerate(request, correction):
+            self.assertIn("pressing need", correction)
+            return self._good(request)
+
+        result = loop.wake_character(self.db, decide, max_events=1, regenerate=regenerate)
+        self.assertTrue(result["events"][0]["resolved"])
+
+    def test_unmet_pressing_need_triggers_regeneration(self):
+        """No deferral and no addressing activity → regeneration fires with need names."""
+        def decide(request):
+            return {"id": request["event"]["id"], "character_id": "mira", "body_check": CHECK,
+                    "behavior": {"choice": "inactive"}}
+
+        def regenerate(request, correction):
+            self.assertIn("hunger", correction)
+            return self._good(request)
+
+        result = loop.wake_character(self.db, decide, max_events=1, regenerate=regenerate)
+        self.assertTrue(result["events"][0]["resolved"])
+
+    def test_valid_deferral_resolves_without_regeneration(self):
+        def decide(request):
+            return self._good(request)
+
+        result = loop.wake_character(self.db, decide, max_events=1,
+                                     regenerate=lambda *_: self.fail())
+        self.assertTrue(result["events"][0]["resolved"])
+
+    def fail(self, *_a, **_kw):
+        raise AssertionError("retry must not be called")

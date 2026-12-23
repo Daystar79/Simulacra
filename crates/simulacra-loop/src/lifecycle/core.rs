@@ -138,7 +138,23 @@ pub fn render_presentation(presentation: &Json) -> Result<String> {
         .map(str::trim_end)
         .collect::<Vec<_>>()
         .join("\n");
-    let says = BLANK_LINE_RUN.replace_all(&normalized, "\n\n").trim().to_string();
+    // The runtime owns marked beat lines ("*...*" / "_..._"); models sometimes
+    // emit them inside `says`. Drop whole marked lines so the rendered reply
+    // keeps only clean spoken dialogue and stays within stage-placement rules.
+    let without_marked_lines = normalized
+        .split('\n')
+        .filter(|line| {
+            let t = line.trim();
+            let marked = (t.starts_with('*') && t.ends_with('*') && t.len() > 1)
+                || (t.starts_with('_') && t.ends_with('_') && t.len() > 1);
+            !marked
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let says = BLANK_LINE_RUN
+        .replace_all(&without_marked_lines, "\n\n")
+        .trim()
+        .to_string();
     if !says.is_empty() {
         if !lines.is_empty() {
             lines.push(String::new());
@@ -1226,5 +1242,28 @@ mod tests {
             "*She turns toward the door.*\n\nHello."
         );
         assert!(render_presentation(&json!({"emotion": 5})).is_err());
+    }
+
+    #[test]
+    fn render_presentation_strips_marked_lines_from_says() {
+        // Models sometimes emit marked beat lines inside `says`; the runtime
+        // owns beat formatting, so they are dropped and only clean speech
+        // remains (otherwise stage_placement would reject the rendered reply).
+        let rendered = render_presentation(&json!({
+            "does": "She turns toward you.",
+            "emotion": "interest",
+            "tell": "Her pulse sits a little higher than usual.",
+            "says": "*She turns toward you.*\n\"Good evening.\""
+        }))
+        .unwrap();
+        assert_eq!(
+            rendered,
+            "*She turns toward you.*\n*interest*\n*Her pulse sits a little higher than usual.*\n\n\"Good evening.\""
+        );
+        // A says made only of marked lines leaves no speech, not stray beats.
+        assert_eq!(
+            render_presentation(&json!({"does": "nods", "says": "*nods back*"})).unwrap(),
+            "*nods*"
+        );
     }
 }

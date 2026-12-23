@@ -55,13 +55,20 @@ stdout (see `Framework/LLM_SLM_CONTRACT.md` §4–5).
 
 ## Gaps requiring new code / submodules
 
-1. **SLM inference adapter** — nothing in the repo runs a local model and
-   returns contract-valid decision JSON. Needed for `setup_slm.sh` to do real
-   inference. Contract and `--split-cache` packet are ready for it.
+These segments are intentionally **not** built here; they are owned by the
+Threshhold / Rust Layer projects. This repo stays scoped to the deterministic
+runtime and host wiring.
+
+1. **SLM inference adapter** — nothing in this repo runs a local model and
+   returns contract-valid decision JSON. Handled in the Rust Layer. Until it
+   lands, `setup_slm.sh` proves the loop with a mock decider and
+   `--decide-cmd '<adapter>'` is the plug-in point; contract and
+   `--split-cache` packet are ready (`Framework/LLM_SLM_CONTRACT.md` §5).
 2. **Mobile host adapter (Android)** — message intake, delivery dedupe, and
-   wakelock-aware scheduling on Termux. The deterministic loop itself runs.
+   wakelock-aware scheduling on Termux. Handled in Threshhold. The
+   deterministic loop itself runs on-device.
 3. **iOS deployment** — no long-running Python runtime; requires a native app
-   or a companion server (`setup_vm.sh`) with network delivery.
+   (Threshhold) or a companion server (`setup_vm.sh`) with network delivery.
 4. **Muse.AI / GrokBot one-shot automation** — today these targets receive
    docs/prompts, not a scripted install; the bot performs the install using
-   `SETUP.md` phases. A scripted remote installer would be a new submodule.
+   `SETUP.md` phases.

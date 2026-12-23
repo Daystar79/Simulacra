@@ -518,7 +518,7 @@ pub fn decision_context(request: &Json) -> Json {
     }
     let catalog = crate::stages::psychology::realm_psychology_catalog(None);
     for key in [
-        "character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives", "world", "attention",
+        "character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives", "world", "attention", "initiative_result",
         "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "decision_residue",
         "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "body_echo",
         "expectations", "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations",
@@ -614,6 +614,32 @@ pub fn decision_context(request: &Json) -> Json {
             _ => "For an action using a world tool, select its branch and include behavior.tool_call with id and arguments. Wait for the host result before reporting progress.".to_string(),
         };
         context.insert("goal_guidance".to_string(), json!(combined));
+    }
+    let append_guidance = |context: &mut Map<String, Json>, sentence: &str| {
+        let combined = match context.get("goal_guidance").and_then(|g| g.as_str()) {
+            Some(existing) if !existing.is_empty() => format!("{existing} {sentence}"),
+            _ => sentence.to_string(),
+        };
+        context.insert("goal_guidance".to_string(), json!(combined));
+    };
+    let opportunities = context
+        .get("behavior_context")
+        .and_then(|b| b.get("opportunities"))
+        .and_then(|o| o.as_array())
+        .cloned()
+        .unwrap_or_default();
+    if !opportunities.is_empty() {
+        append_guidance(&mut context, "Consider whether a concrete step would serve something you want now. Weigh the possible gain, the cost, and what waiting might cost. You can take a small step, wait, keep doing what you were doing, or let it pass. If you choose a listed step, give its ID in behavior.opportunity and optionally describe what you expect with behavior.expectation benefit, cost, and wait_cost. Keep your own manner and respect the people involved.");
+        // A listed step may touch on someone the character has feelings about
+        // (Simulacra 4b79214); the offer confers no permission.
+        if opportunities.iter().any(|o| get_s(o, "branch") == Some("contact")) {
+            append_guidance(&mut context, "A listed step may touch on someone you have feelings about — missing them, wanting them close, or something sitting wrong between you. Act on it only if it is genuinely yours to act on; the other person is free to answer or decline, and their bond with you sets what is welcome.");
+        }
+    }
+    if request.get("initiative_result_confirmed").and_then(|v| v.as_bool()) == Some(true) {
+        append_guidance(&mut context, "Consider how the actual outcome bears on what you wanted. If useful, record its experienced benefit and cost.");
+    } else if request.get("initiative_result").is_some() && request["event"].get("activity_due").is_some() {
+        append_guidance(&mut context, "If you finish or interrupt the activity, you can record its experienced benefit and cost.");
     }
     // Obligations sit right after the event so a host meets the instruction
     // before the load it governs.

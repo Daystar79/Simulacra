@@ -884,11 +884,28 @@ pub fn apply_appraisal(
     if let Some(experience) = experience {
         if experience.get("benefit").is_some() || experience.get("cost").is_some() {
             let observed = Value::Object(scores(experience)?);
-            let topic = topic_key(&experience.get("topic").cloned().or_else(|| event.get("topic").cloned()).unwrap_or(Json::Null))?;
-            if event.get("topic").is_some() && topic != topic_key(&event["topic"])? {
+            // A pursuit (initiative_result) supplies its own assessment topic,
+            // dimensions, and chosen forecast (Simulacra 0ad12bc).
+            let pursuit = request.get("initiative_result").cloned();
+            let pursuit_topic = pursuit.as_ref().map(|p| crate::initiative::assessment_topic(p)).transpose()?;
+            let expected_topic = pursuit_topic.clone().or_else(|| event.get("topic").and_then(|t| t.as_str()).map(String::from));
+            let topic = topic_key(&experience
+                .get("topic")
+                .cloned()
+                .or_else(|| expected_topic.clone().map(Json::String))
+                .unwrap_or(Json::Null))?;
+            let assessing_pursuit = pursuit.is_some() && pursuit_topic.as_deref() == Some(topic.as_str());
+            if event.get("topic").is_some() && !assessing_pursuit && topic != topic_key(&event["topic"])? {
                 return Err(LoopError::invalid("Experience must refer to the event topic"));
             }
-            let mut dimensions = expectation_dimensions(&event, Some(experience))?;
+            if assessing_pursuit && request.get("initiative_result_confirmed").and_then(|v| v.as_bool()) != Some(true) {
+                return Err(LoopError::invalid("The outcome is unconfirmed. Wait for an observed result before appraising it."));
+            }
+            let mut dimensions = if assessing_pursuit {
+                crate::initiative::dimensions(pursuit.as_ref().unwrap())
+            } else {
+                expectation_dimensions(&event, Some(experience))?
+            };
             if let Some(target) = &target {
                 let mut rel = state.pointer("/relationship_state/values").cloned().unwrap_or(Json::Object(Map::new()));
                 if let Some(rel_obj) = rel.as_object_mut() {
@@ -896,10 +913,20 @@ pub fn apply_appraisal(
                 }
                 dimensions.as_object_mut().unwrap().insert("relationship".to_string(), rel);
             }
-            let forecast = event.get("expectation").cloned()
+            let chosen_forecast = if assessing_pursuit {
+                pursuit.as_ref().and_then(|p| p.get("expected")).cloned()
+            } else {
+                None
+            };
+            let forecast = chosen_forecast
+                .or_else(|| event.get("expectation").cloned())
                 .or_else(|| request.pointer("/situational_expectations").and_then(|s| s.get(&topic)).cloned())
                 .or_else(|| contextual_forecast(&config, &topic, &dimensions));
-            let prior = config.get("expectations").and_then(|e| e.get(&topic)).cloned().or_else(|| forecast.clone());
+            let prior = if assessing_pursuit {
+                config.get("expectations").and_then(|e| e.get(&topic)).cloned()
+            } else {
+                config.get("expectations").and_then(|e| e.get(&topic)).cloned().or_else(|| forecast.clone())
+            };
             let next = next_expectation(prior.as_ref(), &observed);
             let contextual = record_contextual_expectation(&mut config, &topic, &dimensions, &observed, get_s(request, "at").unwrap_or(""));
             config

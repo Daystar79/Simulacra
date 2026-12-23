@@ -85,7 +85,7 @@ pub fn select(config: &Json, request: &Json, decision: &Json) -> Result<Option<J
     let call = &choice_obj["tool_call"];
     let call_keys: BTreeSet<&str> = call.as_object().map(|o| o.keys().map(|k| k.as_str()).collect()).unwrap_or_default();
     let choice_keys: BTreeSet<&str> = choice_obj.keys().map(|k| k.as_str()).collect();
-    let allowed_choice_keys: BTreeSet<&str> = ["branch", "choice", "reason", "tool_call"].into_iter().collect();
+    let allowed_choice_keys: BTreeSet<&str> = ["branch", "choice", "reason", "tool_call", "opportunity", "expectation"].into_iter().collect();
     if get_s(&choice, "choice") != Some("select")
         || get_s(&request["tick"]["next_history"], "activity") == Some("sleeping")
         || choice_keys.difference(&allowed_choice_keys).next().is_some()

@@ -269,6 +269,7 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
     }
 
     let choice = crate::behavior::validate_choice(decision, &request)?;
+    let pursuit = crate::initiative::selected(&request, choice.as_ref(), decision)?;
     if get_s(&request["event"], "trigger") == Some("behavior_timer") && choice.is_none() {
         let has_report = ["action", "outcome"]
             .iter()
@@ -289,8 +290,11 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
     let mut resolution: Option<Json> = None;
     if let Some(choice) = &choice {
         let speaker = resolve_relationship_target(&request["event"], None);
-        let res = crate::world::select(&config, &request, decision)?
+        let mut res = crate::world::select(&config, &request, decision)?
             .unwrap_or(crate::behavior::record_choice(conn, &config, &request, choice, speaker.as_deref(), now)?);
+        if let Some(pursuit) = &pursuit {
+            res.as_object_mut().unwrap().insert("initiative".to_string(), pursuit.clone());
+        }
         request.as_object_mut().unwrap().insert("behavior_resolution".to_string(), res.clone());
         resolution = Some(res);
     }
@@ -419,6 +423,16 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
             }
             activity_transition = Some(apply_activity_decision(conn, &act, &event_id, get_s(&request, "at").unwrap_or(""))?);
         }
+    }
+    if request.get("initiative_result").is_some()
+        && request["event"].get("activity_due").is_some()
+        && activity_transition
+            .as_ref()
+            .and_then(|t| get_s(t, "op"))
+            .map(|op| ["complete", "interrupt"].contains(&op))
+            .unwrap_or(false)
+    {
+        request.as_object_mut().unwrap().insert("initiative_result_confirmed".to_string(), json!(true));
     }
     if get_s(&config["history"], "activity") != Some("sleeping")
         && is_tuck_in(&request["event"])

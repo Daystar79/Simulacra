@@ -270,6 +270,9 @@ pub fn plain_world_result(entry: &Json) -> Json {
     if let Some(result) = entry.get("result") {
         plain.insert("observed_world_result".to_string(), result.clone());
     }
+    if let Some(expected) = entry.pointer("/initiative/expected") {
+        plain.insert("what_you_expected".to_string(), expected.clone());
+    }
     Json::Object(plain)
 }
 

@@ -114,7 +114,7 @@ UPDATE_FILES = [
     "scripts/golem_loop_modules/__init__.py",
     *(f"scripts/golem_loop_modules/{name}.py" for name in (
         "db", "activities", "behavior", "projection", "cache", "dreams", "recall", "learning", "lifecycle", "host_notes",
-        "decision_packet", "drives", "focus", "reading", "residue", "world",
+        "decision_packet", "drives", "focus", "initiative", "reading", "residue", "world",
     )),
     "scripts/golem_paths.py",
     "scripts/golem_focus.py",

@@ -18,7 +18,7 @@ import golem_time  # noqa: E402
 import golem_voice  # noqa: E402
 import goal_evolution  # noqa: E402
 import relationship_memory  # noqa: E402
-from golem_loop_modules import behavior, db as db_mod, dreams, drives, focus, reading, recall, residue, world
+from golem_loop_modules import behavior, db as db_mod, dreams, drives, focus, initiative, reading, recall, residue, world
 from golem_loop_modules.decision_packet import BODY_STIMULUS_FIELDS, PacketError
 from golem_loop_modules.activities import (  # noqa: E402
     active_activity, apply_activity_decision, missed_activity_completion, recover_missed_activity_completion,
@@ -584,19 +584,26 @@ def apply_appraisal(connection, request, appraisal, experience=None, *, decision
     request["body_response"] = {"before": initial, "after": final}
     if experience is not None and ("benefit" in experience or "cost" in experience):
         observed = scores(experience)
-        topic = topic_key(experience.get("topic", event.get("topic")))
-        if "topic" in event and topic != topic_key(event["topic"]):
+        pursuit = request.get("initiative_result")
+        pursuit_topic = initiative.assessment_topic(pursuit) if pursuit else None
+        expected_topic = pursuit_topic or event.get("topic")
+        topic = topic_key(experience.get("topic", expected_topic))
+        assessing_pursuit = pursuit is not None and topic == pursuit_topic
+        if event.get("topic") and not assessing_pursuit and topic != topic_key(event["topic"]):
             raise ValueError("Experience must refer to the event topic")
+        if assessing_pursuit and not request.get("initiative_result_confirmed"):
+            raise PacketError("The outcome is unconfirmed. Wait for an observed result before appraising it.")
         estimates = config.setdefault("expectations", {})
-        dimensions = expectation_dimensions(event, experience)
+        dimensions = initiative.dimensions(pursuit) if assessing_pursuit else expectation_dimensions(event, experience)
         if target:
             dimensions["relationship"] = {**state["relationship_state"]["values"], "target": target}
-        forecast = event.get("expectation") or request.get("situational_expectations", {}).get(topic)
+        chosen_forecast = (pursuit.get("expected") or {}) if assessing_pursuit else {}
+        forecast = chosen_forecast or event.get("expectation") or request.get("situational_expectations", {}).get(topic)
         if forecast is None:
             forecast = contextual_forecast(config, topic, dimensions, request["at"])
         # Preserve legacy topic aggregates as broad fallbacks, while learning
         # situation-specific evidence independently from current relationship cues.
-        prior = estimates.get(topic, forecast)
+        prior = estimates.get(topic) if assessing_pursuit else estimates.get(topic, forecast)
         estimates[topic] = next_expectation(prior, observed)
         contextual = record_contextual_expectation(config, topic, dimensions, observed, request["at"])
         activity_data = (request.get("activity") or {}).get("data", {}) if event.get("activity_due") else {}
@@ -770,6 +777,7 @@ def resolve(connection, decision, history, now):
         raise PacketError(f"Move misplaced stimulus fields to {paths}")
     request = json.loads(row["request"])
     choice = behavior.validate_choice(decision, request)
+    pursuit = initiative.selected(request, choice, decision)
     if request["event"].get("trigger") == "behavior_timer" and choice is None:
         has_report = any(decision.get(key, "").strip() for key in ("action", "outcome")) or any(
             decision.get(key) for key in (
@@ -784,6 +792,8 @@ def resolve(connection, decision, history, now):
     if choice is not None:
         resolution = world.select(config, request, decision) or behavior.record_choice(
             connection, config, request, choice, resolve_relationship_target(request["event"]), now)
+        if pursuit:
+            resolution["initiative"] = pursuit
         request["behavior_resolution"] = resolution
     original_decision = decision
     if resolution and resolution["status"] in ("blocked", "unavailable"):
@@ -840,6 +850,9 @@ def resolve(connection, decision, history, now):
         if activity.get("op") == "start" and decision.get("action") and isinstance(activity.get("data", {}), dict):
             activity = {**activity, "data": {"action": decision["action"], **activity.get("data", {})}}
         activity_transition = apply_activity_decision(connection, activity, event_id, request["at"])
+        if (request.get("initiative_result") and request["event"].get("activity_due")
+                and activity_transition["op"] in ("complete", "interrupt")):
+            request["initiative_result_confirmed"] = True
     if (config["history"].get("activity") != "sleeping" and is_tuck_in(request["event"])
             and states_sleep_onset(decision)
             and (activity_transition or {}).get("state") != "sleeping"):
@@ -1510,7 +1523,13 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True, 
                 available["results"] = results
             request["world"] = available
         drives.advance(config, request, tick["psychosomatic_snapshot"], observations=observations)
-    focus.prepare(config, request, world.outstanding(connection, config))
+    outstanding = world.outstanding(connection, config)
+    focus.prepare(config, request, outstanding)
+    initiative.prepare(config, request, outstanding)
+    pursuit_result, confirmed = initiative.result(connection, event, request.get("activity"))
+    if pursuit_result:
+        request["initiative_result"] = pursuit_result
+        request["initiative_result_confirmed"] = confirmed
     surfaced = residue.relevant_for_event(
         connection, event, request.get("current_goals") or {}, request["at"],
     )

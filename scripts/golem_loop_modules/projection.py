@@ -1348,7 +1348,9 @@ def _plain_world(world):
 
 def _plain_world_result(entry):
     return {"how_it_came_out": _WORLD_OUTCOMES[entry["status"]],
-            **({"observed_world_result": entry["result"]} if entry.get("result") else {})}
+            **({"observed_world_result": entry["result"]} if entry.get("result") else {}),
+            **({"what_you_expected": entry["initiative"].get("expected")}
+               if (entry.get("initiative") or {}).get("expected") else {})}
 
 
 _REGISTER_PLAIN = {
@@ -2063,7 +2065,7 @@ def decision_context(request):
             and impulse != (snapshot.get("psychology") or {}).get("impulse")
             and (snapshot.get("autonomic_state") or {}).get("cognitive_regime") != "reactive"):
         context["urge_plain"] = impulse
-    for key in ("character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives", "world", "attention",
+    for key in ("character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives", "world", "attention", "initiative_result",
                 "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "decision_residue", "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "pressing_needs", "body_echo", "expectations",
                 "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations", "relationship_state", "reply_guidance", "expression_guidance", "voice_guidance", "app_render"):
         if request.get(key):
@@ -2160,6 +2162,24 @@ def decision_context(request):
             context.get("goal_guidance"),
             "For an action using a world tool, select its branch and include behavior.tool_call with id and arguments. "
             "Wait for the host result before reporting progress.",
+        )))
+    if (context.get("behavior_context") or {}).get("opportunities"):
+        context["goal_guidance"] = " ".join(filter(None, (
+            context.get("goal_guidance"),
+            "Consider whether a concrete step would serve something you want now. Weigh the possible gain, the cost, "
+            "and what waiting might cost. You can take a small step, wait, keep doing what you were doing, or let it pass. "
+            "If you choose a listed step, give its ID in behavior.opportunity and optionally describe what you expect "
+            "with behavior.expectation benefit, cost, and wait_cost. Keep your own manner and respect the people involved.",
+        )))
+    if request.get("initiative_result_confirmed"):
+        context["goal_guidance"] = " ".join(filter(None, (
+            context.get("goal_guidance"),
+            "Consider how the actual outcome bears on what you wanted. If useful, record its experienced benefit and cost.",
+        )))
+    elif context.get("initiative_result") and event.get("activity_due"):
+        context["goal_guidance"] = " ".join(filter(None, (
+            context.get("goal_guidance"),
+            "If you finish or interrupt the activity, you can record its experienced benefit and cost.",
         )))
     tiers = build_packet_tiers(request, context)
     # Obligations shouldn't sit at the far end of a packet a host may need

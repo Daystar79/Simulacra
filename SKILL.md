@@ -60,6 +60,8 @@ The host owns any scheduler/heartbeat. A plan only runs when `wake_character` or
 
 For a host with tools, poll the environment when preparing a decision. Forward observations and tool results as they occur. Pass in the authorized inventory and execute the selected tool through the action claim and result contract. [Host world and Golem drives](Framework/Endogenous_Behavior.md#act-in-the-host-environment)
 
+When `behavior_context.opportunities` is present, consider whether a grounded next step serves a want the character has. If they pursue a listed opportunity, carry its ID and any chosen forecast through the decision. [Wants, opportunities, and outcomes](Framework/Endogenous_Behavior.md#pursue-a-want-when-an-opportunity-arises)
+
 Use the prepared turn's `goal_guidance`, available resources, and the character's priorities to choose how they spend their time. Leisure, rest, goal progress, and private reflection are all valid choices. Record private activity in `action` and `outcome`. Return `reply` only when the character has a reason to share something.
 
 During daytime downtime, the body can remain awake or resting. If the character chooses to sleep or nap, start an `activity` in `sleeping` state with a duration. Resolve its due turn even when the prepared body still reads `sleeping`. Completion wakes the character at the event timestamp. To keep sleeping, return `extend`.

@@ -419,6 +419,113 @@ class TestEndogenousBehavior(unittest.TestCase):
         self.assertEqual(self.turn(later, choose, world_snapshot=inventory)["id"], later["id"])
         self.assertEqual(self.operation("behavior-metrics")["timer_evaluations"], 0)
 
+    def test_initiative_links_an_available_step_to_a_want_and_learns_from_its_receipt(self):
+        self.card.write_text("name: Mira\ngoals:\n  verse: {objective: Draft a verse}\n", encoding="utf-8")
+        inventory = {"tools": [{"id": "draft", "branch": "write", "description": "Save a private verse draft"}]}
+        inventory_path = self.root / "world.json"
+        inventory_path.write_text(json.dumps(inventory))
+
+        def pursue(request):
+            option, = request["behavior_context"]["opportunities"]
+            self.assertEqual((option["want"], option["tool"]), ("goal:verse", "draft"))
+            self.assertNotIn("from_similar_experiences", option)
+            return {"behavior": {"choice": "select", "branch": "write", "opportunity": option["id"],
+                                "expectation": {"benefit": 75, "cost": 15, "wait_cost": 25},
+                                "tool_call": {"id": "draft", "arguments": {"text": "A rough verse."}}}}
+
+        started = self.turn(self.event("notes", 0, context="The verse notes are ready."), pursue,
+                            world_snapshot=inventory)
+        self.assertEqual(started["behavior_status"], "tool_pending")
+        self.assertFalse(loop.check_character_wake(self.db, character_id="mira")["wake"])
+        action = self.operation("world-claim", inventory=inventory_path)["action"]
+        artifact = self.root / "draft.md"
+        artifact.write_text(action["arguments"]["text"])
+        receipt_path = self.root / "result.json"
+        receipt_path.write_text(json.dumps({"id": action["id"], "status": "completed", "result": "Draft saved."}))
+        self.operation("world-result", result=receipt_path)
+
+        def reflect(request):
+            receipt = request["initiative_result"]
+            self.assertEqual(receipt["what_happened"], "Draft saved.")
+            self.assertEqual(receipt["expected"]["wait_cost"], 25)
+            return self.resolve(request, experience={"benefit": 55, "cost": 5})
+
+        evaluated, = loop.wake_character(self.db, reflect, max_events=1, world_snapshot=inventory)["events"]
+        with loop.transaction(self.db) as conn:
+            snapshot = json.loads(conn.execute("SELECT request FROM events WHERE id=?", (evaluated["id"],)).fetchone()[0])
+            self.assertEqual(snapshot["assessment"]["forecast_error"], {"benefit": -20, "cost": -10})
+
+        def reconsider(request):
+            option, = request["behavior_context"]["opportunities"]
+            self.assertEqual(option["from_similar_experiences"], {"benefit": 55, "cost": 5})
+            return self.resolve(request, behavior={"choice": "inactive"})
+
+        at = datetime.now(timezone.utc) + timedelta(hours=1)
+        with loop.transaction(self.db) as conn:
+            loop.advance(conn, loop.runtime_config(conn), at, world_snapshot=inventory)
+            pending = loop.pending_request(conn)
+            self.assertEqual(loop.resolve(conn, reconsider(loop.decision_context(pending)),
+                             pending["tick"]["next_history"], at)["behavior_status"], "inactive")
+
+    def test_considering_contact_does_not_change_a_polite_reply_or_enqueue_contact(self):
+        self.card.write_text("name: Mira\ngoals:\n  visit: {objective: Invite Ari to share a cup of tea}\n", encoding="utf-8")
+
+        def consider(request):
+            option, = request["behavior_context"]["opportunities"]
+            self.assertEqual(option["recipient"], "ari")
+            self.assertEqual(request["body"]["activity"], "awake")
+            self.assertNotIn("Don't concede", json.dumps(request["packet_tiers"]["must_respect"]))
+            return {"reply": "Thank you. I'd like that.", "behavior": {"choice": "inactive"}}
+
+        result = self.turn(self.event("hello", 0, kind="incoming", text="Good to see you."), consider)
+        self.assertEqual(result["reply"], "Thank you. I'd like that.")
+        self.assertEqual(self.operation("behavior-claim"), {"delivery": None})
+
+    def test_timed_pursuit_uses_its_own_forecast_at_completion(self):
+        self.card.write_text("name: Mira\ngoals:\n  verse: {objective: Draft a verse}\n", encoding="utf-8")
+        self.turn(self.event("notebook", 0), lambda request: {
+            "behavior": {"choice": "select", "branch": "write",
+                         "opportunity": request["behavior_context"]["opportunities"][0]["id"],
+                         "expectation": {"benefit": 45, "cost": 15}},
+            "activity": {"op": "start", "id": "write-verse", "kind": "writing", "state": "awake",
+                         "duration_seconds": 30, "data": {"topic": "verse"}},
+        })
+        due = self.start + timedelta(seconds=30)
+        with loop.transaction(self.db) as conn:
+            loop.advance(conn, loop.runtime_config(conn), due)
+            request = loop.pending_request(conn)
+            self.assertEqual(request["event"]["activity_due"], "write-verse")
+            loop.resolve(conn, self.resolve(request, activity={"op": "complete", "id": "write-verse"},
+                         experience={"benefit": 60, "cost": 20}), request["tick"]["next_history"], due)
+            row = conn.execute("SELECT request FROM events WHERE id=?", (request["event"]["id"],)).fetchone()
+            assessment = json.loads(row["request"])["assessment"]
+            self.assertEqual(assessment["forecast_error"], {"benefit": 15, "cost": 5})
+
+    def test_sent_invitation_is_not_a_successful_interaction_and_decline_can_be_warm(self):
+        self.card.write_text("name: Mira\ngoals:\n  visit: {objective: Invite Ari to share a cup of tea}\n", encoding="utf-8")
+        first = self.event("tea-ready", 0, context="The kettle has boiled.")
+        self.turn(first, lambda request: {"behavior": {
+            "choice": "select", "branch": "contact", "recipient": "ari", "message": "Tea if you'd like some?",
+            "opportunity": request["behavior_context"]["opportunities"][0]["id"],
+            "expectation": {"benefit": 60, "cost": 20},
+        }})
+        delivery = self.operation("behavior-claim")["delivery"]
+        result_path = self.root / "delivery.json"
+        result_path.write_text(json.dumps({"id": delivery["id"], "status": "sent"}))
+        self.operation("behavior-result", result=result_path)
+        with loop.transaction(self.db) as conn:
+            self.assertFalse(loop.runtime_config(conn).get("expectations"))
+
+        def answer(request):
+            self.assertEqual(request["initiative_result"]["what_happened"], "They declined.")
+            self.assertEqual(request["relational_vectors"]["ari"]["resentment_friction"], 0)
+            return {"reply": "Of course. Another time.", "experience": {"benefit": 10, "cost": 5}}
+
+        response = self.event("tea-declined", 1, kind="incoming", text="Thanks, I'm heading out.",
+                              relationship_target="ari", related_delivery_id=delivery["id"],
+                              interpersonal_response="declined")
+        self.assertEqual(self.turn(response, answer)["reply"], "Of course. Another time.")
+
     def test_bodily_capture_shifts_one_focus_without_clearing_feelings_or_ongoing_work(self):
         self.turn(self.event("opens-book", 0), lambda _: {
             "activity": {"op": "start", "id": "book", "kind": "reading", "state": "awake", "duration_seconds": 600},

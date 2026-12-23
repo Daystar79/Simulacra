@@ -103,6 +103,14 @@ Golem can pull focus to the strongest eligible sudden perception, a sharp rise i
 
 Simulacra can set `focus` to one ID from `attention.available`, pick the activity it just started, or send `null` to release focus. Omit the field to keep the current focus. A character can redirect focus immediately after noticing a bodily interruption. The IDs refer to known activities, goals, unfinished books, work, bodily perceptions, or the current event. Focus grants no tool permission. Hosts keep these readings private and deliver only the accepted public reply or authorized outbound communication.
 
+## Pursue a want when an opportunity arises
+
+Use existing goals and motivations for wants that carry across events. Simulacra can add, revise, or let go of them through the existing goal and motivation contracts. When there is a matching available step, `behavior_context.opportunities` offers up to two possibilities drawn from the current tools, authorized contact routes, unfinished books, and simulated activities. Foreground focus and fresh observations can make a possibility more relevant. Historical benefit and cost appear only when there is evidence from a previous appraisal.
+
+Simulacra weighs the gain, cost, uncertainty, and cost of waiting in context. It can use an offered step, choose something else, wait, continue what it was doing, or leave the moment quiet. The offer confers no permission and does not set the character's manner toward anyone. A contact offer uses an existing authorized route, and the recipient remains free to decline.
+
+To attach a forecast to a chosen step, select the matching branch and include its event-scoped `behavior.opportunity` ID. Optionally provide `behavior.expectation` with `benefit` and `cost`, plus `wait_cost` when useful. Each score is an integer from 0 to 100. The prior expectation stays with the action. On a verified tool result, linked recipient response, or completed activity, Simulacra can report the actual `experience.benefit` and `experience.cost`. The runtime compares them with the recorded expectation and learns from the observed result. Sending a message records delivery. The response establishes what the recipient did.
+
 ## Privacy and verification
 
 Publish only the host delivery payload required by the destination. Keep prepared turns, diagnostic results, `status`, `timeline`, and `behavior-metrics` on operator routes. A private thought, emotion, or unexecuted intention stays private unless the character chooses to express it. Host adapters must apply that boundary to notifications, exports, user logs, and any user-facing API. Administrators with database or inference-host access can inspect private records.

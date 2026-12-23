@@ -44,7 +44,7 @@ def select(config, request, decision):
         return None
     call = choice["tool_call"]
     if (choice.get("choice") != "select" or request["tick"]["next_history"]["activity"] == "sleeping"
-            or choice.keys() - {"choice", "branch", "reason", "tool_call"}
+            or choice.keys() - {"choice", "branch", "reason", "tool_call", "opportunity", "expectation"}
             or not isinstance(call, dict) or call.keys() != {"id", "arguments"}
             or not isinstance(call.get("id"), str) or not isinstance(call.get("arguments"), dict)):
         raise PacketError("While awake, select an available world tool using its branch, ID, and arguments")

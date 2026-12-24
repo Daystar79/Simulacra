@@ -194,6 +194,19 @@ def build_identity_anchor(card, state):
                     "pleasure_sources", "physical_pleasure_sources", "co_residents")
         if key in card
     }
+    # Birthday and age are identity facts, not memories: a character should
+    # not have to recall them by cue. Carry them in the anchor so every
+    # packet states them outright (added 2026-12-24 at Robert's direction —
+    # without this, Talia's 2001-11-30 birthday sat in her card where no
+    # turn could ever see it).
+    birthday = card.get("birthday")
+    if isinstance(birthday, str) and birthday.strip():
+        anchor["birthday"] = birthday.strip()
+    age = state.get("age") if isinstance(state, dict) else None
+    if not (type(age) is int and age > 0):
+        age = golem.card_age(card)
+    if type(age) is int and age > 0:
+        anchor["age"] = age
     boundaries = card.get("intimacy_boundaries")
     if isinstance(boundaries, list):
         boundaries = [item for item in boundaries if isinstance(item, str) and item.strip()]

@@ -153,6 +153,17 @@ class TestRealmPsychology(unittest.TestCase):
         self.assertEqual(build_identity_anchor({"name": "Synthetic"}, state)["latent_anchors"],
                          [{"realm": "VI", "weight": 20}])
 
+    def test_identity_anchor_carries_birthday_and_age(self):
+        card = {"name": "Synthetic", "birthday": "2001-11-30", "age": 25}
+        state = synthetic("Realm III — Identity")
+        anchor = build_identity_anchor(card, state)
+        self.assertEqual(anchor["birthday"], "2001-11-30")
+        self.assertEqual(anchor["age"], 25)
+        # A card without them stays silent — no invented birthday or age.
+        anchor = build_identity_anchor({"name": "Synthetic"}, state)
+        self.assertNotIn("birthday", anchor)
+        self.assertNotIn("age", anchor)
+
     def test_older_hosts_passing_realm_data_keep_working(self):
         # The argument stays so old calls don't break, but a supplied
         # somatic catalog can't smuggle its tells back into the packet.

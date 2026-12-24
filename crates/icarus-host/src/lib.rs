@@ -10,6 +10,7 @@
 pub mod config;
 pub mod contract;
 pub mod decision;
+pub mod host_api;
 pub mod loop_host;
 pub mod slm_client;
 pub mod stream;

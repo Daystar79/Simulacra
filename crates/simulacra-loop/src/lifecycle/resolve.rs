@@ -293,7 +293,9 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         let mut res = crate::world::select(&config, &request, decision)?
             .unwrap_or(crate::behavior::record_choice(conn, &config, &request, choice, speaker.as_deref(), now)?);
         if let Some(pursuit) = &pursuit {
-            res.as_object_mut().unwrap().insert("initiative".to_string(), pursuit.clone());
+            if let Some(res_obj) = res.as_object_mut() {
+                res_obj.insert("initiative".to_string(), pursuit.clone());
+            }
         }
         request.as_object_mut().unwrap().insert("behavior_resolution".to_string(), res.clone());
         resolution = Some(res);
@@ -422,6 +424,15 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
                 }
             }
             activity_transition = Some(apply_activity_decision(conn, &act, &event_id, get_s(&request, "at").unwrap_or(""))?);
+            if request.get("initiative_result").is_some()
+                && get_s(&request["event"], "activity_due").is_some()
+                && matches!(activity_transition.as_ref().and_then(|t| get_s(t, "op")), Some("complete") | Some("interrupt"))
+            {
+                request
+                    .as_object_mut()
+                    .unwrap()
+                    .insert("initiative_result_confirmed".to_string(), json!(true));
+            }
         }
     }
     if request.get("initiative_result").is_some()

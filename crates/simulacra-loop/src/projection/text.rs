@@ -262,6 +262,17 @@ pub fn repeated_reply_pattern(events: &[Json], window: usize) -> Json {
         let overlap: HashSet<&String> = user_words.iter().filter(|w| reply_head.contains(w)).collect();
         echoing = (overlap.len() as f64 / user_words.len() as f64) >= 0.6;
     }
+    lazy_static! {
+        static ref VOICE_LABEL: Regex = Regex::new(
+            r"(?i)^(?:her|his|their|my|your) voice (?:is|sounds|stays|comes out)\b"
+        ).unwrap();
+    }
+    let repeated_voice_label = replies.len() >= 2 && {
+        let last_two: Vec<&String> = replies.iter().rev().take(2).map(|(r, _)| r).collect();
+        last_two.iter().all(|reply| {
+            simulacra_voice::stage_spans(reply).iter().any(|(_, _, beat)| VOICE_LABEL.is_match(beat))
+        })
+    };
     out.insert("repeated_opener".to_string(), json!(count >= 2));
     out.insert("consecutive_count".to_string(), json!(if count >= 2 { count } else { 0 }));
     if count >= 2 {

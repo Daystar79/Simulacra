@@ -825,13 +825,18 @@ pub fn advance(
     let actions = crate::world::outstanding(conn, config)?;
     crate::focus::prepare(config, &mut request, &actions);
     crate::initiative::prepare(config, &mut request, &actions);
-    let pursuit = crate::initiative::result(conn, &event, request.get("activity"))?;
+    if let (Some(pursuit_result), confirmed) = crate::initiative::result(conn, &event, request.get("activity"))? {
+        request
+            .as_object_mut()
+            .unwrap()
+            .insert("initiative_result".to_string(), pursuit_result);
+        request
+            .as_object_mut()
+            .unwrap()
+            .insert("initiative_result_confirmed".to_string(), json!(confirmed));
+    }
     let request_map = request.as_object().cloned().unwrap_or_default();
     let mut request = request_map;
-    if let Some((pursuit_result, confirmed)) = pursuit {
-        request.insert("initiative_result".to_string(), pursuit_result);
-        request.insert("initiative_result_confirmed".to_string(), json!(confirmed));
-    }
     if let Some(surfaced) = residue::relevant_for_event(
         conn,
         &event,

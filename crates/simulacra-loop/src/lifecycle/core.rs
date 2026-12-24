@@ -32,8 +32,7 @@ pub const SYSTEM_TERMS: [&str; 25] = [
 ];
 
 lazy_static! {
-    /// Calm concession markers that a character under acute pressure cannot produce,
-    /// anchored to sentence starts in spoken text (Simulacra e29e2b7).
+    /// Calm concession markers that a character under acute pressure cannot produce.
     pub static ref CONCESSION_PATTERNS: Vec<Regex> = [
         r"\byou(?:'re| are) right\b", r"\bi was wrong\b", r"\bfair enough\b", r"\bi concede\b",
         r"\byou convinced me\b", r"\bi see your point\b", r"\bthat makes sense\b",
@@ -41,12 +40,25 @@ lazy_static! {
         r"\bi'?ll change my mind\b",
     ]
     .iter()
-    .map(|p| Regex::new(&format!(r#"(?:^|[.!?]\s+|\n)\s*["“]?{p}"#)).unwrap())
+    .map(|p| Regex::new(p).unwrap())
     .collect();
+    pub static ref EMOTION_ASSERTIONS: Vec<(&'static str, Vec<Regex>)> = vec![
+        ("joy", vec![
+            Regex::new(r"\bi(?:'m| am) (?:overjoyed|ecstatic|delighted|thrilled|over the moon)\b").unwrap(),
+            Regex::new(r"\bwhat a (?:joy|great day|wonderful surprise)\b").unwrap(),
+        ]),
+        ("sadness", vec![
+            Regex::new(r"\bi(?:'m| am) (?:devastated|heartbroken|crushed|gutted)\b").unwrap(),
+        ]),
+    ];
     pub static ref SLEEP_ONSET: Regex =
         Regex::new(r"(?i)(?:I |she |he |they )?(?:falls? asleep|drifts? off(?: to sleep)?|go(?:es)? to sleep)[.!]?").unwrap();
     static ref BLANK_LINE_RUN: Regex = Regex::new(r"\n{3,}").unwrap();
 }
+
+pub const OPPOSING_EMOTIONS: [(&str, &str); 3] = [("joy", "sadness"), ("joy", "alarm"), ("joy", "fear")];
+/// CognitivePipeline.md §9 anti-sycophancy floor.
+pub const REACTIVE_STRESS: i64 = 40;
 
 pub const BODY_STIMULUS_FIELDS: [&str; 25] = [
     "food_intake", "exertion", "physical_pain", "pain", "emotional_distress",
@@ -467,27 +479,61 @@ pub fn states_sleep_onset(decision: &Json) -> bool {
 }
 
 /// Return a rule id when rendered text contradicts what the character would think, feel, or say.
-/// Felt emotion never vetoes word choice (Simulacra e29e2b7).
 pub fn character_consistency_violation(request: &Json, text: &str, card: Option<&Json>) -> Result<Option<String>> {
     let snapshot = &request["tick"]["psychosomatic_snapshot"];
     let body = snapshot.get("autonomic_state").cloned().unwrap_or(Json::Object(Map::new()));
+    let affect = snapshot.get("affective_state").cloned().unwrap_or(Json::Object(Map::new()));
     let lowered = text.to_lowercase();
     for term in SYSTEM_TERMS {
         if lowered.contains(term) {
             return Ok(Some("off_page_matrix".to_string()));
         }
     }
-    let body_obj = body.as_object().cloned().unwrap_or_default();
-    // Only acute pressure blocks concession; the constrained band keeps
-    // expressive choice (golem_voice.pressure_is_acute, Simulacra cb4e725).
-    let acute = simulacra_voice::pressure_is_acute(&body_obj);
-    if acute {
-        // Concession is judged on spoken words at sentence starts only, so
-        // stage directions and mid-sentence clauses stay the character's choice.
-        let spoken = simulacra_voice::split_reply_segments(text).spoken.to_lowercase();
+    let stress = body.get("stress").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let arousal = body.get("arousal").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let reactive = get_s(&body, "cognitive_regime") == Some("reactive")
+        || body.get("autonomic_surge").and_then(b).unwrap_or(false)
+        || stress >= REACTIVE_STRESS as f64
+        || arousal >= REACTIVE_STRESS as f64;
+    if reactive {
         for pattern in CONCESSION_PATTERNS.iter() {
-            if pattern.is_match(&spoken) {
+            if pattern.is_match(&lowered) {
                 return Ok(Some("reactive_anti_concession".to_string()));
+            }
+        }
+    }
+    let mut emotions = affect.get("emotions").cloned();
+    let emotions_empty = emotions
+        .as_ref()
+        .map(|e| e.as_object().map(|o| o.is_empty()).unwrap_or(true))
+        .unwrap_or(true);
+    if emotions.is_none() || emotions_empty {
+        let mut fallback = Map::new();
+        if let Some(primary) = affect.get("primary_emotion").and_then(|v| v.as_str()) {
+            fallback.insert(primary.to_string(), affect.get("emotional_intensity").cloned().unwrap_or(json!(0)));
+        }
+        emotions = Some(Json::Object(fallback));
+    }
+    let emotions_obj = emotions.as_ref().and_then(|e| e.as_object()).cloned().unwrap_or_default();
+    let dominant = emotions_obj
+        .iter()
+        .max_by(|a, b| a.1.as_f64().unwrap_or(0.0).partial_cmp(&b.1.as_f64().unwrap_or(0.0)).unwrap_or(std::cmp::Ordering::Equal));
+    if let Some((dominant, intensity)) = dominant {
+        let intensity = intensity.as_f64().unwrap_or(0.0);
+        if intensity >= 70.0 {
+            for (name, patterns) in EMOTION_ASSERTIONS.iter() {
+                if *name == dominant {
+                    for (other, other_patterns) in EMOTION_ASSERTIONS.iter() {
+                        if OPPOSING_EMOTIONS.contains(&(dominant.as_str(), other)) || OPPOSING_EMOTIONS.contains(&(other, dominant.as_str())) {
+                            for pattern in other_patterns {
+                                if pattern.is_match(&lowered) {
+                                    return Ok(Some("emotion_contradiction".to_string()));
+                                }
+                            }
+                        }
+                    }
+                    let _ = patterns;
+                }
             }
         }
     }
@@ -508,6 +554,12 @@ pub fn require_consistent_reply(tick: &Json, reply: &str, request: Option<&Json>
     if violation == "reactive_anti_concession" {
         return Err(LoopError::invalid(
             "Draft reply concedes under acute pressure (reactive_anti_concession). Render the character's raw reflex, refusal, or silence instead."
+                .to_string(),
+        ));
+    }
+    if violation == "emotion_contradiction" {
+        return Err(LoopError::invalid(
+            "Draft reply asserts a feeling that contradicts the character's dominant emotion (emotion_contradiction). Render what the body actually feels."
                 .to_string(),
         ));
     }
@@ -884,25 +936,23 @@ pub fn apply_appraisal(
     if let Some(experience) = experience {
         if experience.get("benefit").is_some() || experience.get("cost").is_some() {
             let observed = Value::Object(scores(experience)?);
-            // A pursuit (initiative_result) supplies its own assessment topic,
-            // dimensions, and chosen forecast (Simulacra 0ad12bc).
-            let pursuit = request.get("initiative_result").cloned();
-            let pursuit_topic = pursuit.as_ref().map(|p| crate::initiative::assessment_topic(p)).transpose()?;
-            let expected_topic = pursuit_topic.clone().or_else(|| event.get("topic").and_then(|t| t.as_str()).map(String::from));
-            let topic = topic_key(&experience
-                .get("topic")
-                .cloned()
-                .or_else(|| expected_topic.clone().map(Json::String))
-                .unwrap_or(Json::Null))?;
-            let assessing_pursuit = pursuit.is_some() && pursuit_topic.as_deref() == Some(topic.as_str());
+            let pursuit = request.get("initiative_result");
+            let pursuit_topic: Option<String> = pursuit.map(|p| crate::initiative::assessment_topic(p));
+            let expected_topic: Json = experience.get("topic").cloned()
+                .or_else(|| event.get("topic").cloned())
+                .unwrap_or(Json::Null);
+            let topic = topic_key(&expected_topic)?;
+            let assessing_pursuit = pursuit_topic.as_ref().is_some_and(|pt| *pt == topic);
             if event.get("topic").is_some() && !assessing_pursuit && topic != topic_key(&event["topic"])? {
                 return Err(LoopError::invalid("Experience must refer to the event topic"));
             }
-            if assessing_pursuit && request.get("initiative_result_confirmed").and_then(|v| v.as_bool()) != Some(true) {
-                return Err(LoopError::invalid("The outcome is unconfirmed. Wait for an observed result before appraising it."));
+            if assessing_pursuit && !request.get("initiative_result_confirmed").and_then(|v| v.as_bool()).unwrap_or(false) {
+                return Err(LoopError::invalid(
+                    "The outcome is unconfirmed. Wait for an observed result before appraising it.",
+                ));
             }
             let mut dimensions = if assessing_pursuit {
-                crate::initiative::dimensions(pursuit.as_ref().unwrap())
+                crate::initiative::dimensions(pursuit.unwrap())
             } else {
                 expectation_dimensions(&event, Some(experience))?
             };
@@ -913,15 +963,17 @@ pub fn apply_appraisal(
                 }
                 dimensions.as_object_mut().unwrap().insert("relationship".to_string(), rel);
             }
-            let chosen_forecast = if assessing_pursuit {
-                pursuit.as_ref().and_then(|p| p.get("expected")).cloned()
+            let chosen_forecast: Option<Json> = if assessing_pursuit {
+                pursuit.and_then(|p| p.get("expected")).cloned()
             } else {
                 None
             };
-            let forecast = chosen_forecast
-                .or_else(|| event.get("expectation").cloned())
-                .or_else(|| request.pointer("/situational_expectations").and_then(|s| s.get(&topic)).cloned())
-                .or_else(|| contextual_forecast(&config, &topic, &dimensions));
+            let forecast = match chosen_forecast {
+                Some(f) if !f.as_object().map(|o| o.is_empty()).unwrap_or(true) => Some(f),
+                _ => event.get("expectation").cloned()
+                    .or_else(|| request.pointer("/situational_expectations").and_then(|s| s.get(&topic)).cloned())
+                    .or_else(|| contextual_forecast(&config, &topic, &dimensions)),
+            };
             let prior = if assessing_pursuit {
                 config.get("expectations").and_then(|e| e.get(&topic)).cloned()
             } else {
@@ -1133,12 +1185,12 @@ mod tests {
         }}});
         assert_eq!(character_consistency_violation(&request, "the polyvagal state shows", None).unwrap(), Some("off_page_matrix".to_string()));
         assert_eq!(character_consistency_violation(&request, "You're right, I was wrong", None).unwrap(), Some("reactive_anti_concession".to_string()));
-        // Felt emotion never vetoes word choice (Simulacra e29e2b7).
+        // dominant joy >= 70 + sadness assertion -> contradiction
         let request = json!({"tick": {"psychosomatic_snapshot": {
             "autonomic_state": {"cognitive_regime": "deliberative", "stress": 10, "arousal": 10},
             "affective_state": {"emotions": {"joy": 90}, "primary_emotion": "joy", "emotional_intensity": 90},
         }}});
-        assert_eq!(character_consistency_violation(&request, "I am devastated", None).unwrap(), None);
+        assert_eq!(character_consistency_violation(&request, "I am devastated", None).unwrap(), Some("emotion_contradiction".to_string()));
         assert_eq!(character_consistency_violation(&request, "*smiles* That is nice.", None).unwrap(), None);
     }
 

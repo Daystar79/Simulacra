@@ -10,7 +10,7 @@
 use serde_json::{json, Map};
 
 use super::text::inactive_idle;
-use crate::{arr, b, get_s, s, Json};
+use crate::{arr, b, get_b, get_s, obj, s, Json};
 
 pub fn words(identifier: &str) -> String {
     identifier.replace(['_', '-'], " ").trim().to_string()
@@ -22,20 +22,19 @@ pub const THINKING_PLAIN_REACTIVE: &str = "Your body has taken the lead. Deliber
 
 /// Packet label for the circuit (stored snapshot keeps deliberative|reactive).
 pub fn host_cognitive_regime(body: &Json) -> String {
-    let regime = get_s(body, "cognitive_regime").unwrap_or("deliberative");
-    let band = get_s(body, "pressure_band");
-    let empty = Map::new();
-    let obj = body.as_object().unwrap_or(&empty);
-    if simulacra_voice::pressure_is_acute(obj) {
+    let body_obj = obj(body);
+    if simulacra_voice::pressure_is_acute(body_obj) {
         return "reactive".to_string();
     }
-    if simulacra_voice::pressure_is_constrained(obj) {
+    if simulacra_voice::pressure_is_constrained(body_obj) {
         return "constrained_deliberative".to_string();
     }
+    let band = get_s(body, "pressure_band");
     if band == Some("open") {
+        let regime = get_s(body, "cognitive_regime").unwrap_or("deliberative");
         return if regime != "reactive" { "deliberative".to_string() } else { regime.to_string() };
     }
-    regime.to_string()
+    get_s(body, "cognitive_regime").unwrap_or("deliberative").to_string()
 }
 
 /// One sentence for the circuit and the pressure band together.

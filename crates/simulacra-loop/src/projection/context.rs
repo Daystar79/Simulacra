@@ -3,7 +3,7 @@
 
 use super::guidance::{expression_guidance, intimacy_render, BODY_FEEDBACK_GUIDANCE, HUNGER_GUIDANCE, VOICE_DISCIPLINE_GUIDANCE};
 use super::text::{compact_recent_events, is_tuck_in, resolve_relationship_target};
-use crate::{arr, get_b, get_s, s, Json, LoopError, Result};
+use crate::{arr, b, get_b, get_i, get_s, obj, s, Json, LoopError, Result};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use std::path::Path;

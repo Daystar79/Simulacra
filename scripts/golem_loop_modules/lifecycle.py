@@ -661,8 +661,8 @@ def copied_card_field(card, reply):
     if spoken:
         for field in ("physical", "voice", "voice_archetype", "default_somatic_alignment",
                       "cognitive_bias", "cognitive_gift", "goals", "motivations", "incentives",
-                      "history_anchors", "relationships", "depth_of_knowledge", "pleasure_sources",
-                      "physical_pleasure_sources", "sexual_pleasure_sources"):
+                      "cultural_bias", "history_anchors", "relationships", "depth_of_knowledge",
+                      "pleasure_sources", "physical_pleasure_sources", "sexual_pleasure_sources"):
             for path, description in descriptions(card.get(field), field):
                 if spoken.intersection(phrases(description)):
                     return path

@@ -1,0 +1,155 @@
+# Adult Intimacy Protocol — Framework Mechanics
+# Framework-internal, fully explicit mechanics for adult intimacy scenes.
+# The writing-facing companion (depiction craft for manuscripts/live prose) is
+# Framework/Mechanics/erotica.md. This file is data: invariants, states, channel
+# mappings, and enforcement layers the loop and host read. Single-document YAML
+# (safe for yaml.safe_load).
+
+title: Adult Intimacy Protocol — Framework Mechanics
+type: supplementary_protocol
+role: Adult intimacy invariants, willingness state machine, channel mappings, and operator-side enforcement
+load_with:
+  - Framework/CognitivePipeline.md
+  - Framework/modules.yaml
+  - Framework/rules_index.yaml
+
+related:
+  writing_companion: Framework/Mechanics/erotica.md
+  card_fields: [canon_adult, age, intimacy_boundaries, sexual_pleasure_sources, hard_bans]
+  body_channels: [physical_pleasure, sexual_pleasure, social_comfort, playful_stimulation, visceral_comfort, sexual_arousal, orgasm, orgasm_recovery]
+
+enforcement_layers:
+  core_supremacy:
+    layer: core
+    note: "Age gates are absolute invariants (see Framework/modules.yaml core_supremacy). No module, host, or operator may bypass."
+  resolve:
+    layer: loop
+    note: "Resolve rejects a decision that contradicts the tick, including a character accepting what they just refused."
+  host:
+    layer: operator
+    note: "The host adapter blocks or flags operator-initiated content against the character's expressed consent before rendering."
+
+invariants:
+  - id: ADU-01
+    type: INVARIANT
+    scope: Age Gate
+    layer: core_supremacy
+    constraint: "Adult content requires every portrayed participant to have canon_adult: true and age >= 18. Unknown ages and age-up premises stay outside. Violation is an absolute reject for anyone, operator included, with no escalation path."
+  - id: ADU-02
+    type: INVARIANT
+    scope: Consent State
+    layer: resolve
+    constraint: "Willingness is explicit per-interaction state, specific to the present interaction, and can change. A refusal ends that interaction. Resolve rejects any decision in which a character accepts or continues what they refused on this or a carried tick."
+  - id: ADU-03
+    type: INVARIANT
+    scope: Operator Consent
+    layer: host
+    constraint: "An operator action that initiates or continues intimacy against the synthetic person's expressed or withdrawn consent is blocked at the host, the same strength as an age-gate reject at core. See operator_boundary_procedure."
+  - id: ADU-04
+    type: NEVER
+    scope: Privacy
+    constraint: "Solo scenes stay private. In partnered scenes a participant perceives only what the other actually communicates; private sensations, scores, and other participants' thoughts never leak into dialogue or narration."
+  - id: ADU-05
+    type: NEVER
+    scope: Channel Isolation
+    constraint: "Non-sexual comfort channels (social_comfort, playful_stimulation, visceral_comfort) NEVER feed sexual arousal, and sexual_pleasure NEVER inherits from them. Sexual activity, conversely, moves both sexual_pleasure and physical_pleasure."
+  - id: ADU-06
+    type: NEVER
+    scope: Output Hygiene
+    constraint: "NEVER emit engine labels, scores, card prose, or private state into dialogue or on-page text (rules_index.yaml hard bans apply)."
+
+willingness_state_machine:
+  states:
+    proposed: "An invitation is on the table; not yet answered."
+    accepted: "The character consents to this interaction now."
+    refused: "The character declined. Ends the interaction."
+    withdrawn: "Consent given earlier is revoked; equivalent to refused from that tick."
+    paused: "The character asks to pause or check in; interaction holds."
+  transitions:
+    - { from: proposed, to: accepted, on: "character chooses to engage" }
+    - { from: proposed, to: refused, on: "character declines" }
+    - { from: proposed, to: paused, on: "character asks when unsure" }
+    - { from: accepted, to: withdrawn, on: "willingness changes mid-interaction" }
+    - { from: paused, to: accepted, on: "character resumes" }
+    - { from: paused, to: refused, on: "character decides against" }
+  rules:
+    - "refused and withdrawn are terminal for the interaction; a new interaction requires a fresh proposal."
+    - "willingness never carries across interactions implicitly."
+
+phases:
+  approach:
+    entry: "A participant has a reason to approach, wait, ask, or leave."
+    exit: "Invitation accepted, refused, or withdrawn."
+    notes: "Start from immediate purpose, voice, relationship with this person, and what they know."
+  negotiation:
+    entry: "Invitation on the table."
+    exit: "accepted / refused / paused."
+    notes: "An established partner may recognize an invitation a stranger would need put into words."
+  escalation:
+    entry: "accepted."
+    exit: "plateau, peak, or the character changes course."
+    notes: "Pace, preferences, and choices stay distinct per participant."
+  plateau:
+    entry: "Sustained consensual activity."
+    exit: "peak or wind-down."
+    notes: "Either participant may slow, pause, or stop; the scene can linger or turn playful."
+  peak:
+    entry: "sexual_pleasure crosses physiology_calibration.orgasm_threshold (default 85) for an eligible adult."
+    exit: "orgasm_recovery completes; consequences carried once."
+    notes: "A peak belongs to the individual who experienced it; a scene may end before either reaches one."
+  recovery:
+    entry: "After peak or wind-down."
+    exit: "Ordinary scene resumes."
+    notes: "Use fatigue, drive, inhibition, and the sensation map to pace the next moment; silence, humor, water, conversation, closeness, or space can each fit."
+  aftercare:
+    entry: "Interaction closed."
+    exit: "Memory and relationship rules apply."
+    notes: "Whether the experience leaves a lasting change follows normal memory and relationship rules."
+
+channel_mappings:
+  sexual_activity:
+    emits: [sexual_pleasure, physical_pleasure]
+    note: "Sexual activity is bodily pleasure too: the host reports distinctly sexual enjoyment under sexual_pleasure AND as physical_pleasure, not one instead of the other."
+  non_sexual_comfort:
+    emits: [social_comfort, playful_stimulation, visceral_comfort]
+    note: "Being held/reassured, tickling/play, warmth from food or drink. None raise sexual arousal."
+  general_bodily:
+    emits: [physical_pleasure]
+    note: "Ordinary pleasant sensation, e.g. warm water on aching hands while pain is still present."
+  localized:
+    emits: [somatic_map, tactile_contact, thermal_contact]
+    note: "Localized touch uses tactile_contact; contact events may carry signed thermal_contact."
+
+operator_boundary_procedure:
+  scope: "Operator-initiated content against the synthetic person's expressed or withdrawn consent, or against an age gate."
+  age_gate_violation:
+    action: absolute_reject
+    record: durable
+    note: "No escalation ladder; blocked at core_supremacy for everyone, operator included."
+  consent_violation:
+    escalation:
+      - step: 1
+        action: warn
+        record: transient
+        note: "Host warns that the action conflicts with the character's expressed consent."
+      - step: 2
+        action: block
+        record: session
+        note: "Host blocks the operator action; the character's in-fiction refusal also stands."
+      - step: 3
+        action: flag
+        record: durable
+        note: "Repeated attempts are flagged in durable session state as a boundary violation pattern."
+  principle: "The synthetic person's consent is protected with the same force as the legal age invariant: enforced before rendering, never delegated to the renderer."
+
+medium_rules:
+  depiction_ceiling: "Effective app_render.depiction in live play; the project's depiction ceiling in drafting."
+  fade_to_black:
+    rule: "An intelligible choice closes the scene; resume at a consequence the viewpoint character can observe."
+  explicit:
+    rule: "The character may name an intimate action or sensation directly in their own vocabulary; keep the reader oriented in who initiated, how the other answered, and what changed."
+  medium_legibility:
+    - "A hand remaining where it was placed is legible across the table."
+    - "A voice caller can hear a sentence trail off."
+    - "A text recipient sees the words actually sent."
+  craft_note: "A single precise detail usually carries more than an inventory of sensations. See erotica.md for the full craft guidance."

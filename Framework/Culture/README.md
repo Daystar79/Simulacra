@@ -1,11 +1,14 @@
 # Cultural Templates
 
 Data-only era/region templates that supply the "shared years" a character grew up in —
-the compressed chronicle the forward-only Golem engine cannot simulate. No engine
-change is required: each template fills fields that already exist on the character
-card (`Characters/_template.yaml`): `cultural_bias` (including temporal tracking),
-`depth_of_knowledge`, `history_anchors`, and voice `lexicon_terms` / `anachronisms`
-(mapped to `hard_bans` / banned vocabulary).
+the compressed chronicle the forward-only Golem engine cannot simulate. Each template
+fills fields that already exist on the character card (`Characters/_template.yaml`):
+`cultural_bias` (including temporal tracking), `depth_of_knowledge`, `history_anchors`,
+and voice `lexicon_terms` / `anachronisms` (mapped to `hard_bans` / banned vocabulary).
+The loop runtime references these card fields directly: `build_identity_anchor` carries
+`cultural_bias`, `depth_of_knowledge`, and `history_anchors` into every turn's
+`identity_anchor`, and the resolve leak check watches `cultural_bias` alongside the
+other card-prose fields.
 
 Realm psychology is deliberately **not** set here. A character's realm focus,
 latent anchors, and Remnant watches are chosen per character (see

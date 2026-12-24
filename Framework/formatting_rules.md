@@ -18,7 +18,7 @@ You made it.
 
 Hosts preserve the accepted reply's line breaks. The runtime also accepts a legacy single opening beat on the same line as speech.
 
-Live hosts can request `presentation.does` for action, `presentation.feels` for visible emotion, `presentation.tell` for an observable bodily detail, and `presentation.says` for dialogue. Each field is optional. The runtime formats the supplied fields. Let vocal changes come through in the spoken words when they matter. Private internal feelings stay in structured decision data.
+Live hosts can request `presentation.does` for action, `presentation.emotion` for visible emotion, `presentation.tell` for an observable bodily detail, and `presentation.says` for dialogue. Each field is optional. The runtime formats the supplied fields. Let vocal changes come through in the spoken words when they matter. Private internal feelings stay in structured decision data.
 
 ---
 

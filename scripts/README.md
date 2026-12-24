@@ -223,11 +223,11 @@ For hosts that support a correction call, use `wake_character(db_path, decide, r
 The existing developer tools also support manual inspection and running the loop from the repository root:
 
 ```bash
-python3 scripts/run.py golem loop --db character.sqlite3 init --card character.yaml --log character_log.yaml
+python3 scripts/run.py golem loop --db character.sqlite3 init --card character.yaml
 python3 scripts/run.py golem loop --db character.sqlite3 run
 ```
 
-`--log` is optional and legacy: when given, the YAML log is imported once into the database `durable_state` row and never read or written again. Use `--import-history old-history.json` to seed the database from a previous CLI session. For an untimestamped import, `--history-at` can supply the known last event time. Otherwise the clock starts at initialization. Keep the database in persistent VM storage. `--idle-seconds` sets the quiet interval at initialization and defaults to 900. `run --once` provides the same processing for a host with its own scheduler.
+`--log` is optional and legacy: add `--log character_log.yaml` only to import a legacy YAML log once into the database `durable_state` row; it is never read or written again. Use `--import-history old-history.json` to seed the database from a previous CLI session. For an untimestamped import, `--history-at` can supply the known last event time. Otherwise the clock starts at initialization. Keep the database in persistent VM storage. `--idle-seconds` sets the quiet interval at initialization and defaults to 900. `run --once` provides the same processing for a host with its own scheduler.
 
 - **Queue an event.** Run `golem loop --db character.sqlite3 enqueue event.json`. An event contains a stable `id`, a `kind` of `incoming`, `world`, or `plan`, optional textual `context`, and optional Golem `stimulus`. For instance, `{"id":"chat-27","kind":"incoming","context":"The guest comes back from work."}`. Use a timezone-aware `at` for scheduled or explicitly timed events. Plans require it. Due events run in timestamp order, with insertion order breaking ties.
 - **Wake the host.** The runner emits an event ID when a new decision is pending. On startup or reconnect the host can also read `golem loop --db character.sqlite3 pending`. The request contains the event, the current Golem tick, goals and motivations, and recent resolved episodes. An idle event supplies no topic or appraisal. The host uses the supplied identity anchor to choose an action, a response, or no action. An idle decision can stay private.

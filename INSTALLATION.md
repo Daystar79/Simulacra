@@ -54,10 +54,10 @@ Paths above are examples, not paths supplied by the repository. Use a separate d
 Equivalent manual initialization from the repository root:
 
 ```bash
-python3 scripts/run.py golem loop --db /srv/characters/talia/character.sqlite3 init --card /srv/characters/talia/talia.yaml --log /srv/characters/talia/talia_log.yaml --idle-seconds 3600
+python3 scripts/run.py golem loop --db /srv/characters/talia/character.sqlite3 init --card /srv/characters/talia/talia.yaml --idle-seconds 3600
 ```
 
-Omit `--log` if the character has no legacy YAML log. When given, it is imported once into the database `durable_state` row; afterwards the database is authoritative and the YAML file is not read or written.
+Add `--log /srv/characters/talia/talia_log.yaml` only when importing a legacy YAML log: it is imported once into the database `durable_state` row, and afterwards the database is authoritative and the YAML file is not read or written. Omit `--log` for a new character.
 
 ## Connect the host loop — mandatory
 

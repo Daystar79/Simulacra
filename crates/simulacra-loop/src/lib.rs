@@ -13,6 +13,7 @@
 pub mod activities;
 pub mod behavior;
 pub mod cache;
+pub mod container;
 pub mod db;
 pub mod decision_packet;
 pub mod dreams;
@@ -26,6 +27,7 @@ pub mod operator_queue;
 pub mod projection;
 pub mod reading;
 pub mod stages;
+pub mod timeline;
 pub mod wake;
 pub mod world;
 

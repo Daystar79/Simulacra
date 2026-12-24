@@ -196,7 +196,7 @@ pub fn build_identity_anchor(card: &Json, state: &Json) -> Json {
     for key in [
         "name", "call_name", "character_id", "cognitive_bias", "cognitive_gift", "voice",
         "pleasure_sources", "physical_pleasure_sources", "co_residents",
-        "cultural_bias", "depth_of_knowledge", "history_anchors",
+        "cultural_bias", "depth_of_knowledge", "history_anchors", "physical",
     ] {
         if let Some(v) = card.get(key) {
             anchor.insert(key.to_string(), v.clone());
@@ -444,6 +444,7 @@ mod tests {
             "cultural_bias": "harbor-island covenant frame",
             "depth_of_knowledge": {"general": "broad"},
             "history_anchors": ["ferry winter"],
+            "physical": "tall, sun-browned, pencil behind the ear",
         });
         let state = json!({"canon_adult": true, "age": 20, "active_focus": "Realm X", "defense_posture": "none", "social_facade": "cool"});
         let anchor = build_identity_anchor(&card, &state);
@@ -453,6 +454,7 @@ mod tests {
         assert_eq!(anchor["active_focus"], json!("Realm X"));
         assert_eq!(anchor["cultural_bias"], json!("harbor-island covenant frame"));
         assert_eq!(anchor["history_anchors"], json!(["ferry winter"]));
+        assert_eq!(anchor["physical"], json!("tall, sun-browned, pencil behind the ear"));
         // Non-adult state drops sexual sources.
         let anchor2 = build_identity_anchor(&card, &json!({"canon_adult": false}));
         assert!(anchor2.get("sexual_pleasure_sources").is_none());

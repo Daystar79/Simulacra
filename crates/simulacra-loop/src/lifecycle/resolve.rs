@@ -978,6 +978,26 @@ mod tests {
     }
 
     #[test]
+    fn resolve_is_idempotent_for_embodied_events() {
+        let conn = test_conn();
+        pending_event(&conn, "e3");
+        let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
+        let decision = json!({"id": "e3", "character_id": "ava", "body_check": {"ate": false, "slept": false, "sensation": "none"}});
+        let first = resolve(&conn, &decision, &json!({"activity": "awake"}), now).unwrap();
+        assert_eq!(first["resolved"], json!(true));
+        let obs_after_first: i64 = conn
+            .query_row("SELECT COUNT(*) FROM observations WHERE event_id='e3'", [], |r| r.get(0))
+            .unwrap();
+        // Re-submitting the same decision must not duplicate physiological effects.
+        let second = resolve(&conn, &decision, &json!({"activity": "awake"}), now).unwrap();
+        assert_eq!(second["resolved"], json!(false));
+        let obs_after_second: i64 = conn
+            .query_row("SELECT COUNT(*) FROM observations WHERE event_id='e3'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(obs_after_first, obs_after_second);
+    }
+
+    #[test]
     fn resolve_timer_turn_needs_choice_or_private_report() {
         let conn = test_conn();
         let event = json!({"id": "idle:1", "kind": "idle", "trigger": "behavior_timer", "stimulus": {}});

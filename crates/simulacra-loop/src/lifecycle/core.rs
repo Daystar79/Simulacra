@@ -1089,8 +1089,9 @@ pub fn copied_card_field(card: &Json, reply: &str) -> Result<Option<String>> {
     if !spoken.is_empty() {
         for field in [
             "physical", "voice", "voice_archetype", "default_somatic_alignment", "cognitive_bias",
-            "cognitive_gift", "goals", "motivations", "incentives", "history_anchors", "relationships",
-            "depth_of_knowledge", "pleasure_sources", "physical_pleasure_sources", "sexual_pleasure_sources",
+            "cognitive_gift", "goals", "motivations", "incentives", "cultural_bias", "history_anchors",
+            "relationships", "depth_of_knowledge", "pleasure_sources", "physical_pleasure_sources",
+            "sexual_pleasure_sources",
         ] {
             let mut found = Vec::new();
             descriptions(&card[field].clone().max_null(), field, &mut found);

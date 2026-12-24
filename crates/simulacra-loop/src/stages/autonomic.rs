@@ -140,14 +140,15 @@ pub fn stage_autonomic(t: &mut TickContext) -> Result<()> {
         "cortisol_decay_half_life_minutes",
         Some("cortisol_rise_half_life_minutes"),
     )?;
-    t.autonomic_surge = t.stress >= 75 || t.threat >= 80.0 || t.adrenaline >= 70.0;
+    // Adrenaline and general activation can rise during exertion or enjoyment.
+    // A hormone spike amplifies an existing load before it can invoke the bypass.
+    t.autonomic_surge = t.stress >= 75 || t.threat >= 80.0 || (t.stress >= 40 && t.adrenaline >= 70.0);
 
     t.involuntary_response = "none".to_string();
+    // Serotonin shifts the stress threshold for the bypass.
     let serotonin_gate = 0.1 * (t.serotonin - 50.0);
     if t.stress as f64 >= 70.0 + serotonin_gate
-        || t.arousal as f64 >= 75.0 + serotonin_gate
         || t.autonomic_surge
-        || t.adrenaline >= 75.0
         || (t.time_pressure == "split_second" && t.stress >= 55)
     {
         t.cognitive_regime = "reactive".to_string();
@@ -155,12 +156,13 @@ pub fn stage_autonomic(t: &mut TickContext) -> Result<()> {
         t.polyvagal_mode = if t.fatigue_load >= 75.0 { "dorsal_freeze" } else { "sympathetic_mobilized" }.to_string();
         t.involuntary_response = if t.polyvagal_mode == "dorsal_freeze" { "freeze" } else { "brace" }.to_string();
         t.rules.push("DUAL_CIRCUIT_REACTIVE_BYPASS".to_string());
-        if t.time_pressure == "split_second" && t.stress < 70 && t.arousal < 75 && !t.autonomic_surge {
+        if t.time_pressure == "split_second" && (t.stress as f64) < 70.0 + serotonin_gate && !t.autonomic_surge {
             t.rules.push("SPLIT_SECOND_REACTIVE_TIP".to_string());
         }
     } else {
         t.cognitive_regime = "deliberative".to_string();
-        if t.stress >= 40 || t.arousal >= 40 {
+        // Intermediate band: still the deliberative circuit, but constrained.
+        if t.stress >= 40 {
             t.pressure_band = "constrained".to_string();
             t.rules.push("PRESSURE_BAND:CONSTRAINED".to_string());
         } else {

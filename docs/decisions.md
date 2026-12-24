@@ -49,3 +49,35 @@ cross-runtime replay and diagnostics validate exact contracts.
   `StreamState`, but `build_messages` does **not** yet read from the stream.
   Wiring it waits on switching compaction from a byte ceiling to a token ceiling
   so compaction past the trigger cannot drop history beyond the state block.
+
+## 2026-12-23 — Simulacra alignment port cb4e725..4b79214 (Vibe)
+
+Ported Python `cb4e725`, `e29e2b7`, `0ad12bc`, `4b79214` (PRs #46-#48 + HEAD).
+Behavioral parity except the standing deviations below; each port commit
+message lists its full scope.
+
+**Deviations kept (Rust intentional):**
+- `presentation` keeps `does`/`emotion`/`tell`/`says`; Python cb4e725 added
+  `tell` beside `feels`, so the field-name disagreement from 2026-12-20
+  narrows to `emotion` vs `feels` only.
+- `build_voice_guidance` carries no `active_mode`/`stance_cue`, so Python's
+  constrained-mode removal and the `pending_request` voice_guidance rebuild
+  have no Rust counterpart.
+- `decision_context` projects repetition patterns raw (flags + opener)
+  rather than through Python's `_plain_pattern` sentences; the new
+  `repeated_voice_label` flag rides the same raw path.
+- `appraisal_effects` lives on `tick.next_history` and `endocrine_state`
+  under `autonomic_state`; `initiative::romantic_wants` reads both snapshot
+  locations so either runtime shape works.
+- `simulacra-core` and `icarus-host` gained a `simulacra-voice` path
+  dependency (for `split_reply_segments` and the pressure predicates),
+  mirroring `lifecycle.py`'s import of `golem_voice`.
+- Python 4b79214's `operator_queue.py` mirrors the existing Rust
+  `simulacra_loop::operator_queue`; schemas and retry/clear/snapshot
+  semantics verified identical, no Rust change.
+- Python 4b79214's `ValueError` -> `PacketError` regeneration change was
+  already Rust behavior (`LoopError::invalid` regenerates in the wake loop).
+
+**Coordinate with Codex:** Rust `render_presentation` (HEAD 2c50a85) drops
+whole marked beat lines inside `says`; if Python needs the same hardening,
+it is a Python-side change.

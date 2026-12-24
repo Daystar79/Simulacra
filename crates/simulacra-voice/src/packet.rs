@@ -19,7 +19,7 @@ pub fn build_voice_contract(card: &Value) -> Value {
     );
     contract.insert(
         "action_before_words".to_string(),
-        json!("Open reply with separate optional *marked lines* for an observable action, visible emotion, and a bodily tell, in that order. Give each its own line and use only the lines the scene needs. Put dialogue on its own line after them. Keep private thoughts and bodily readings off-page."),
+        json!("Dialogue can stand on its own. For any observable action, visible emotion, or bodily tell you include, give each its own marked opening line in that order. Keep private thoughts and bodily readings off-page."),
     );
     contract.insert(
         "rules_enforced_at_resolve".to_string(),

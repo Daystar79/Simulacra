@@ -195,28 +195,6 @@ pub const CONCESSION_PATTERNS: &[&str] = &[
     r"\bi'?ll change my mind\b",
 ];
 
-/// First-person assertions checked against the dominant felt emotion.
-pub const EMOTION_ASSERTION_PATTERNS: &[(&str, &[&str])] = &[
-    (
-        "joy",
-        &[
-            r"\bi(?:'m| am) (?:overjoyed|ecstatic|delighted|thrilled|over the moon)\b",
-            r"\bwhat a (?:joy|great day|wonderful surprise)\b",
-        ],
-    ),
-    (
-        "sadness",
-        &[r"\bi(?:'m| am) (?:devastated|heartbroken|crushed|gutted)\b"],
-    ),
-];
-
-/// Emotion pairs that may not contradict each other in one reply.
-pub const OPPOSING_EMOTIONS: &[(&str, &str)] =
-    &[("joy", "sadness"), ("joy", "alarm"), ("joy", "fear")];
-
-/// CognitivePipeline §9 anti-sycophancy floor (`lifecycle.REACTIVE_STRESS`).
-pub const REACTIVE_STRESS: f64 = 40.0;
-
 lazy_static! {
     pub static ref BANNED_PROSE_JARGON_RE: Vec<Regex> = BANNED_PROSE_JARGON
         .iter()
@@ -224,12 +202,9 @@ lazy_static! {
         .collect();
     static ref CONCESSION_RE: Vec<Regex> = CONCESSION_PATTERNS
         .iter()
-        .map(|pat| Regex::new(pat).expect("concession regex compiles"))
-        .collect();
-    static ref EMOTION_ASSERTION_RE: Vec<(&'static str, Vec<Regex>)> = EMOTION_ASSERTION_PATTERNS
-        .iter()
-        .map(|(emotion, pats)| {
-            (*emotion, pats.iter().map(|p| Regex::new(p).expect("emotion regex compiles")).collect())
+        .map(|pat| {
+            // Sentence-start anchoring on spoken text (Simulacra e29e2b7).
+            Regex::new(&format!(r#"(?:^|[.!?]\s+|\n)\s*["“]?{pat}"#)).expect("concession regex compiles")
         })
         .collect();
     static ref IDENTIFIER_RE: Regex =
@@ -741,8 +716,9 @@ pub fn check_reply_jargon(reply: &str) -> Vec<String> {
 
 /// Returns a rule id when rendered text contradicts what the character would
 /// think, feel, or say (`lifecycle.character_consistency_violation`, minus the
-/// voice-profile layer owned by `golem_voice`): `off_page_matrix`,
-/// `reactive_anti_concession`, or `emotion_contradiction`.
+/// voice-profile layer owned by `golem_voice`): `off_page_matrix` or
+/// `reactive_anti_concession`. Felt emotion never vetoes word choice
+/// (Simulacra e29e2b7).
 pub fn character_consistency_violation(request: &Value, text: &str) -> Option<&'static str> {
     let lowered = text.to_lowercase();
     for term in SYSTEM_TERMS {
@@ -756,57 +732,30 @@ pub fn character_consistency_violation(request: &Value, text: &str) -> Option<&'
         .unwrap_or_else(|| request.clone());
     let body = snapshot.get("autonomic_state").cloned().unwrap_or(Value::Object(Map::new()));
     let body_obj = body.as_object();
-    let stress = body_obj
-        .and_then(|b| b.get("stress"))
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0);
-    let arousal = body_obj
-        .and_then(|b| b.get("arousal"))
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0);
-    let reactive = body_obj
+    // Mirrors golem_voice.pressure_is_acute: only acute pressure blocks concession;
+    // the constrained band keeps expressive choice (Simulacra cb4e725).
+    let acute = body_obj
         .and_then(|b| b.get("cognitive_regime"))
         .and_then(Value::as_str)
         == Some("reactive")
         || body_obj
+            .and_then(|b| b.get("pressure_band"))
+            .and_then(Value::as_str)
+            == Some("reactive")
+        || body_obj
+            .and_then(|b| b.get("involuntary_response"))
+            .and_then(Value::as_str)
+            == Some("freeze")
+        || body_obj
             .and_then(|b| b.get("autonomic_surge"))
             .and_then(Value::as_bool)
-            .unwrap_or(false)
-        || stress >= REACTIVE_STRESS
-        || arousal >= REACTIVE_STRESS;
-    if reactive && CONCESSION_RE.iter().any(|re| re.is_match(&lowered)) {
-        return Some("reactive_anti_concession");
-    }
-    let affect = snapshot.get("affective_state").cloned().unwrap_or(Value::Object(Map::new()));
-    let affect_obj = affect.as_object();
-    let emotions: Map<String, Value> = affect_obj
-        .and_then(|a| a.get("emotions"))
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_else(|| {
-            let mut m = Map::new();
-            if let (Some(name), Some(intensity)) = (
-                affect_obj.and_then(|a| a.get("primary_emotion")).and_then(Value::as_str),
-                affect_obj.and_then(|a| a.get("emotional_intensity")).cloned(),
-            ) {
-                m.insert(name.to_string(), intensity);
-            }
-            m
-        });
-    let dominant = emotions
-        .iter()
-        .filter_map(|(k, v)| v.as_f64().map(|n| (k.as_str(), n)))
-        .max_by(|a, b| a.1.total_cmp(&b.1));
-    if let Some((emotion, intensity)) = dominant {
-        if intensity >= 70.0 {
-            for (other, patterns) in EMOTION_ASSERTION_RE.iter() {
-                let opposed = OPPOSING_EMOTIONS
-                    .iter()
-                    .any(|(a, b)| (*a == emotion && *b == *other) || (*b == emotion && *a == *other));
-                if opposed && patterns.iter().any(|re| re.is_match(&lowered)) {
-                    return Some("emotion_contradiction");
-                }
-            }
+            .unwrap_or(false);
+    if acute {
+        // Concession is judged on spoken words at sentence starts only, so
+        // stage directions and mid-sentence clauses stay the character's choice.
+        let spoken = simulacra_voice::split_reply_segments(text).spoken.to_lowercase();
+        if CONCESSION_RE.iter().any(|re| re.is_match(&spoken)) {
+            return Some("reactive_anti_concession");
         }
     }
     None
@@ -1257,13 +1206,18 @@ mod tests {
     #[test]
     fn consistency_violation_reactive_anti_concession() {
         let request = json!({"tick": {"psychosomatic_snapshot": {
-            "autonomic_state": {"stress": 55, "arousal": 10},
+            "autonomic_state": {"cognitive_regime": "reactive", "stress": 55, "arousal": 10},
             "affective_state": {"emotions": {"anger": 80}}}}});
         assert_eq!(
             character_consistency_violation(&request, "You're right, I was wrong."),
             Some("reactive_anti_concession")
         );
-        // Below the reactive floor the concession is allowed.
+        // Moderate pressure keeps expressive choice: a constrained band may concede (cb4e725).
+        let constrained = json!({"tick": {"psychosomatic_snapshot": {
+            "autonomic_state": {"pressure_band": "constrained", "stress": 55, "arousal": 10},
+            "affective_state": {"emotions": {"anger": 80}}}}});
+        assert_eq!(character_consistency_violation(&constrained, "You're right, I was wrong."), None);
+        // Below the acute floor the concession is allowed.
         let calm = json!({"tick": {"psychosomatic_snapshot": {
             "autonomic_state": {"stress": 10, "arousal": 5},
             "affective_state": {"emotions": {"calm": 60}}}}});
@@ -1271,19 +1225,13 @@ mod tests {
     }
 
     #[test]
-    fn consistency_violation_emotion_contradiction() {
+    fn felt_emotion_never_vetoes_word_choice() {
+        // Simulacra e29e2b7: bodily signals stay separate from character choices,
+        // so asserting a feeling against the dominant emotion is allowed.
         let request = json!({"tick": {"psychosomatic_snapshot": {
             "autonomic_state": {"stress": 0, "arousal": 0},
             "affective_state": {"emotions": {"joy": 90}}}}});
-        assert_eq!(
-            character_consistency_violation(&request, "I'm devastated, heartbroken."),
-            Some("emotion_contradiction")
-        );
-        // Low intensity dominant emotion: no contradiction enforced.
-        let weak = json!({"tick": {"psychosomatic_snapshot": {
-            "autonomic_state": {"stress": 0, "arousal": 0},
-            "affective_state": {"emotions": {"joy": 50}}}}});
-        assert_eq!(character_consistency_violation(&weak, "I'm devastated."), None);
+        assert_eq!(character_consistency_violation(&request, "I'm devastated, heartbroken."), None);
     }
 
     #[test]

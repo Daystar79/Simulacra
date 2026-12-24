@@ -13,6 +13,7 @@ lazy_static! {
     static ref NONWORD: Regex = Regex::new(r"\W+").unwrap();
     static ref NOTEBOOK: Regex = Regex::new(r"(?i)\b(?:notebook|journal)\b").unwrap();
     static ref STAGE: Regex = Regex::new(r"^\*([^*]+)\*").unwrap();
+    static ref VOICE_LABEL: Regex = Regex::new(r"(?i)^(?:her|his|their|my|your) voice (?:is|sounds|stays|comes out)\b").unwrap();
     static ref WORDS: Regex = Regex::new(r"[a-z0-9']+").unwrap();
 }
 
@@ -243,6 +244,11 @@ pub fn repeated_reply_pattern(events: &[Json], window: usize) -> Json {
         }
     }
     let (latest_reply, latest_event) = replies.last().unwrap();
+    // Describing the voice outright ("Her voice is ...") across the last two
+    // replies is its own echo pattern (Simulacra cb4e725).
+    let repeated_voice_label = replies.len() >= 2 && replies[replies.len() - 2..].iter().all(|(reply, _)| {
+        simulacra_voice::stage_spans(reply).iter().any(|(_, _, inner)| VOICE_LABEL.is_match(inner))
+    });
     let user_text = message_text(latest_event);
     let user_words: HashSet<String> = WORDS
         .find_iter(&user_text.to_lowercase())
@@ -339,6 +345,25 @@ mod tests {
         let pattern = repeated_reply_pattern(&replies, 5);
         assert_eq!(pattern["repeated_opener"], json!(false)); // "smiles" vs "nods" differ
         assert_eq!(pattern["echoing_user"], json!(true));
+    }
+
+    #[test]
+    fn repeated_voice_label_detected_with_different_actions() {
+        let replies = vec![
+            json!({"event": {"kind": "incoming"}, "decision": {"reply": "*She sets the mug down.*\n*Her voice is soft.*\n\nCome sit."}}),
+            json!({"event": {"kind": "incoming"}, "decision": {"reply": "*She stretches out her hand.*\n*Her voice sounds tired.*\n\nI missed you."}}),
+        ];
+        let pattern = repeated_reply_pattern(&replies, 5);
+        assert_eq!(pattern["repeated_opener"], json!(false));
+        assert_eq!(pattern["repeated_voice_label"], json!(true));
+        // A single labeled reply, or labels on only one of the last two, is not a pattern.
+        let single = vec![replies[0].clone()];
+        assert!(repeated_reply_pattern(&single, 5).get("repeated_voice_label").is_none());
+        let mixed = vec![
+            json!({"event": {"kind": "incoming"}, "decision": {"reply": "*She shrugs.*\n\nCome sit."}}),
+            replies[1].clone(),
+        ];
+        assert!(repeated_reply_pattern(&mixed, 5).get("repeated_voice_label").is_none());
     }
 
     #[test]

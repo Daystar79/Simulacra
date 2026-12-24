@@ -95,7 +95,7 @@ pub const FACADE_PLAIN: &[(&str, &str)] = &[
 ];
 
 pub fn plain_facade(value: &str) -> Option<String> {
-    if value.trim().is_empty() {
+    if value.trim().is_empty() || value == "none" {
         return None;
     }
     if let Some((_, text)) = FACADE_PLAIN.iter().find(|(k, _)| *k == value) {
@@ -268,6 +268,9 @@ pub fn plain_world_result(entry: &Json) -> Json {
     }
     if let Some(result) = entry.get("result") {
         plain.insert("observed_world_result".to_string(), result.clone());
+    }
+    if let Some(expected) = entry.pointer("/initiative/expected") {
+        plain.insert("what_you_expected".to_string(), expected.clone());
     }
     Json::Object(plain)
 }
@@ -954,9 +957,9 @@ pub fn plain_conversation_intent(intent: &Json) -> Json {
                 _ => "something here doesn't sit right",
             };
             json!(if brief {
-                format!("You have reason to push back, because {what}. Keep it brief; pressure doesn't leave room for a speech.")
+                format!("This matters because {what}. You can decide how to respond. Keep it brief; pressure doesn't leave room for a speech.")
             } else {
-                format!("You have reason to push back, because {what}. Say it as fully as the moment warrants.")
+                format!("This matters because {what}. You can decide how to respond. Say it as fully as the moment warrants.")
             })
         }
         Some("ask") => json!(format!(

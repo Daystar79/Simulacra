@@ -74,7 +74,8 @@ pub fn finalize_tick(t: &mut TickContext) -> Result<Json> {
         &t.stimulus.get("conversation").cloned().unwrap_or(Json::Object(Map::new())),
         t.interest,
         guarded,
-        guarded || t.arousal >= 40,
+        // Brief delivery only under acute pressure, not mere activation (e29e2b7).
+        t.cognitive_regime == "reactive",
         &t.target,
         &inquiry_pairs,
     )?;

@@ -82,36 +82,42 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         Some(id) => id.to_string(),
         None => return Err(LoopError::invalid("Decision requires an event id")),
     };
-    let rendered_decision;
-    let decision = if let Some(presentation) = decision.get("presentation") {
-        let rendered = render_presentation(presentation)?;
-        if decision.get("reply").is_some() {
+    let mut decision_owned = decision.clone();
+    if let Some(presentation) = decision_owned.get("presentation").cloned() {
+        let rendered = render_presentation(&presentation)?;
+        if decision_owned.get("reply").is_some() {
             return Err(LoopError::invalid("Return presentation or legacy reply, not both"));
         }
-        let mut copy = decision.clone();
-        copy.as_object_mut().unwrap().insert("reply".to_string(), json!(rendered));
-        rendered_decision = copy;
-        &rendered_decision
-    } else {
-        decision
-    };
+        // An empty presentation renders no reply at all (Simulacra e29e2b7).
+        if !rendered.is_empty() {
+            decision_owned.as_object_mut().unwrap().insert("reply".to_string(), json!(rendered));
+        }
+    }
     for key in ["action", "outcome"] {
-        if let Some(v) = decision.get(key) {
+        if let Some(v) = decision_owned.get(key) {
             if !v.is_string() {
                 return Err(LoopError::invalid("Decision action and outcome must be text"));
             }
         }
     }
-    if let Some(focus) = decision.get("focus") {
+    if let Some(focus) = decision_owned.get("focus") {
         if !focus.is_null() && !focus.is_string() {
             return Err(LoopError::invalid("Supply one focus ID or null"));
         }
     }
-    if let Some(reply) = decision.get("reply") {
-        if !reply.is_string() {
-            return Err(LoopError::invalid("Character reply must be text"));
+    let blank_reply = match decision_owned.get("reply") {
+        Some(reply) => {
+            if !reply.is_string() {
+                return Err(LoopError::invalid("Character reply must be text"));
+            }
+            reply.as_str().map(|r| r.trim().is_empty()).unwrap_or(false)
         }
+        None => false,
+    };
+    if blank_reply {
+        decision_owned.as_object_mut().unwrap().remove("reply");
     }
+    let decision = &decision_owned;
     let plans_val = decision.get("plans").cloned().unwrap_or(Json::Array(vec![]));
     if !plans_val.is_array() || arr(&plans_val).iter().any(|p| !p.is_object()) {
         return Err(LoopError::invalid("Decision plans must be an array of event objects"));
@@ -207,6 +213,10 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
     if let Some((status, saved_decision, _)) = &row {
         if status == "resolved" {
             let mut accepted: Json = serde_json::from_str(saved_decision.as_deref().unwrap_or("null"))?;
+            // A blank stored reply is not part of the decision identity (e29e2b7).
+            if accepted.get("reply").and_then(|r| r.as_str()).map(|r| r.trim().is_empty()).unwrap_or(false) {
+                accepted.as_object_mut().unwrap().remove("reply");
+            }
             if let Some(owner) = &owner {
                 accepted
                     .as_object_mut()
@@ -425,6 +435,16 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
             }
         }
     }
+    if request.get("initiative_result").is_some()
+        && request["event"].get("activity_due").is_some()
+        && activity_transition
+            .as_ref()
+            .and_then(|t| get_s(t, "op"))
+            .map(|op| ["complete", "interrupt"].contains(&op))
+            .unwrap_or(false)
+    {
+        request.as_object_mut().unwrap().insert("initiative_result_confirmed".to_string(), json!(true));
+    }
     if get_s(&config["history"], "activity") != Some("sleeping")
         && is_tuck_in(&request["event"])
         && states_sleep_onset(&decision)
@@ -520,13 +540,20 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
                 }
                 _ => {}
             }
-            if t.get("effects").and_then(|e| e.get("food_intake")).is_some() {
-                addressed.insert("hunger".to_string());
-            }
         }
-        if let Some(exp) = decision.get("experience").filter(|e| e.is_object()) {
-            let stim = exp.get("stimulus").cloned().unwrap_or(Json::Object(Map::new()));
-            if stim.get("food_intake").is_some() {
+        // Hunger is addressed by actual or planned intake, not by merely naming
+        // the field (Simulacra e29e2b7).
+        let positive_int = |v: Option<&Json>| v.and_then(|v| v.as_i64()).map(|n| n > 0).unwrap_or(false);
+        let intake = experience_fields.get("food_intake").or_else(|| observed_fields.get("food_intake"));
+        if arr(&pressing).iter().any(|item| get_s(item, "need") == Some("hunger")) {
+            let ongoing = if activity_transition.is_some() {
+                active_activity(conn)?.unwrap_or(Json::Null)
+            } else {
+                request.get("activity").cloned().unwrap_or(Json::Null)
+            };
+            let planned_intake = ongoing.pointer("/data/effects/food_intake");
+            let completed_intake = activity_transition.as_ref().and_then(|t| t.pointer("/effects/food_intake"));
+            if positive_int(intake) || positive_int(planned_intake) || positive_int(completed_intake) {
                 addressed.insert("hunger".to_string());
             }
         }
@@ -1135,7 +1162,7 @@ mod tests {
     }
 
     #[test]
-    fn resolve_enforces_reactive_overflow_only() {
+    fn resolve_enforces_reactive_overflow_but_not_constrained() {
         let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
         let card = "  register: plain\n  max_words_reactive: 10\n";
         // Reactive: cognitive_regime reactive, 30-word reply over the 10-word cap.
@@ -1143,7 +1170,8 @@ mod tests {
         let long = "word ".repeat(30);
         let err = resolve(&conn, &voice_decision(&long), &json!({"activity": "awake"}), now).unwrap_err();
         assert_rejected_stays_pending(&conn, &err, "reactive_speech_overflow");
-        // Constrained band no longer enforces a separate speech overflow cap.
+        // Constrained: moderate pressure keeps expressive choice, so the same
+        // long reply resolves instead of overflowing (Simulacra cb4e725).
         let conn = voice_conn(
             "constr",
             card,
@@ -1152,8 +1180,8 @@ mod tests {
             "hi",
         );
         let long = "word ".repeat(40);
-        let result = resolve(&conn, &voice_decision(&long), &json!({"activity": "awake"}), now);
-        assert!(result.is_ok(), "constrained band should not reject on length: {:?}", result.err());
+        let out = resolve(&conn, &voice_decision(&long), &json!({"activity": "awake"}), now).unwrap();
+        assert_eq!(out["resolved"], json!(true));
     }
 
     #[test]

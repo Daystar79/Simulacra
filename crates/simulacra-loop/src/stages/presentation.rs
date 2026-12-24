@@ -171,7 +171,7 @@ pub fn stage_presentation(t: &mut TickContext) -> Result<()> {
     }
     let active_focus = get_s(&t.state, "active_focus").unwrap_or("").to_string();
     t.rationalization = format!("I am addressing what is in front of me through {active_focus}.");
-    if t.closed_account {
+    if t.closed_account && t.bias_state == "DEFENSIVE_ACTIVE" {
         t.visceral_truth = "Account stays closed; others' hesitation is read as leverage or weakness.".to_string();
         t.rationalization = "I am simply naming what is obvious and keeping the room moving.".to_string();
     } else if t.bias_state == "DEFENSIVE_ACTIVE" {
@@ -373,7 +373,7 @@ pub fn stage_presentation(t: &mut TickContext) -> Result<()> {
             "attraction_emotional": t.emot_attr,
             "respect_competence": phys::clamp_i(t.bond.get("respect_competence").and_then(|v| v.as_f64()).unwrap_or(0.0)),
             "status_dynamic": t.status_dynamic,
-            "resentment_friction": phys::clamp_i(t.bond.get("resentment_friction").and_then(|v| v.as_i64()).unwrap_or(0) as f64 + (0.3 * t.threat) as i64 as f64),
+            "resentment_friction": phys::clamp_i(t.bond.get("resentment_friction").and_then(|v| v.as_i64()).unwrap_or(0) as f64),
             "relational_momentum": t.momentum,
         }),
     );

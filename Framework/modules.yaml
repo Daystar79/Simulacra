@@ -66,6 +66,12 @@ modules:
     hooks:
       - app_render
     compatibility: "Eligible scenes within the host or project depiction ceiling"
+  - name: Adult intimacy mechanics
+    path: Framework/Mechanics/erotica.yaml
+    status: ENABLED
+    hooks:
+      - app_render
+    compatibility: "Framework-internal mechanics (invariants, willingness state, channel mappings, operator boundary procedure); age gates and consent enforcement stay at core_supremacy/resolve/host layers and are never delegated to the renderer"
 
 adding_a_module:
   - "Author the module file (e.g. Framework/Mechanics/mystery.md or Modules/my_app_tuning.md in the book folder)."

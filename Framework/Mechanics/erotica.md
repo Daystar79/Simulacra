@@ -1,5 +1,7 @@
 # Adult intimacy and erotic expression
 
+> Writing-facing companion. The framework-internal mechanics (invariants, willingness state machine, channel mappings, operator-side consent enforcement) live in [erotica.yaml](erotica.yaml).
+
 This optional `app_render` guide applies to live character expression and manuscript drafting. Use it when the scene calls for intimacy and every portrayed participant’s card establishes `canon_adult: true` and age 18 or older. Unknown ages and age-up premises stay outside the guide. In live play, use the effective `app_render.depiction` from the prepared request. In drafting, apply the project’s depiction ceiling and check the cards named in the brief.
 
 ## Character choices
@@ -18,6 +20,8 @@ Solo scenes can stay private. In partnered or group scenes, keep each person’s
 | Lingering arousal | Attention can move on while the body settles. A new listener enters with their own relationship history. |
 | Orgasm on this tick | A brief involuntary change can interrupt breath, speech or movement. A peak belongs to the individual who experienced it. A scene may also end before either person reaches one. |
 | Recovery | Use the current fatigue, drive, inhibition and sensation map to pace the next moment. Silence, humor, water, ordinary conversation, closeness or space can each fit. |
+
+Sexual activity usually moves both pleasure rows at once: a confirmed adult's sexual enjoyment also registers as physical pleasure, so report both scores rather than treating them as either/or.
 
 ## Depicting the scene
 

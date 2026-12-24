@@ -31,11 +31,12 @@ small model drops under pressure; giving it its own field protects it.
 `TurnStats.repairs`. `simulacra-loop::lifecycle::resolve` stays strict so
 cross-runtime replay and diagnostics validate exact contracts.
 
-**Remaining disagreement (separate repo, `Simulacra` at `f6123cb`):**
-- `Simulacra/scripts/golem_loop_modules/lifecycle.py:129-141` (`render_presentation`)
-  still accepts only `{"does", "feels", "says"}` and rejects `emotion` / `tell`.
-  Until that separate repo is updated to match Rob's Step 0 decision, a Rust
-  decision using `emotion` or `tell` cannot replay verbatim through Python.
+**Parity status (separate repo, `Simulacra` PR #51):**
+- `Simulacra/scripts/golem_loop_modules/lifecycle.py` `render_presentation`
+  now accepts `does` / `emotion` / `tell` / `says` with legacy `feels`, matching
+  this crate field-for-field (same rejection message, same render order, same
+  `none`/`n/a`/`null` skip), so a Rust decision using `emotion` or `tell`
+  replays verbatim through Python once PR #51 merges.
 
 ## 2026-12-20 — Cache and stream status (Step 7)
 
@@ -57,9 +58,9 @@ Behavioral parity except the standing deviations below; each port commit
 message lists its full scope.
 
 **Deviations kept (Rust intentional):**
-- `presentation` keeps `does`/`emotion`/`tell`/`says`; Python cb4e725 added
-  `tell` beside `feels`, so the field-name disagreement from 2026-12-20
-  narrows to `emotion` vs `feels` only.
+- `presentation` keeps `does`/`emotion`/`tell`/`says`; the 2026-12-20
+  `emotion` vs `feels` disagreement with Python is resolved by Simulacra
+  PR #51, which ports the same split.
 - `build_voice_guidance` carries no `active_mode`/`stance_cue`, so Python's
   constrained-mode removal and the `pending_request` voice_guidance rebuild
   have no Rust counterpart.

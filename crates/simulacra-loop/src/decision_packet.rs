@@ -455,7 +455,7 @@ fn clean_inline(value: &mut Value, path: &[String]) -> Result<(), PacketError> {
         }
         Value::String(s) if s.contains(INLINE) => {
             let allowed = matches!(path, [a] if a == "reply")
-                || matches!(path, [a, b] if a == "presentation" && matches!(b.as_str(), "does" | "feels" | "says"));
+                || matches!(path, [a, b] if a == "presentation" && matches!(b.as_str(), "does" | "emotion" | "tell" | "feels" | "says"));
             if !allowed {
                 return Err(PacketError("Keep private blocks outside structured values."));
             }

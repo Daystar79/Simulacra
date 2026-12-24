@@ -15,7 +15,7 @@ class TestRenderPresentation(unittest.TestCase):
     def test_speech_keeps_paragraph_breaks(self):
         rendered = render_presentation({
             "does": "She sets her mug down.",
-            "feels": "Her eyes stay on him.",
+            "emotion": "Her eyes stay on him.",
             "says": "First thought.\n\nSecond thought, after a breath.\n\nThird.",
         })
         self.assertEqual(
@@ -23,6 +23,14 @@ class TestRenderPresentation(unittest.TestCase):
             "*She sets her mug down.*\n*Her eyes stay on him.*\n\n"
             "First thought.\n\nSecond thought, after a breath.\n\nThird.",
         )
+
+    def test_legacy_feels_alias_still_renders(self):
+        rendered = render_presentation({"feels": "Her eyes stay on him.", "says": "Hi."})
+        self.assertEqual(rendered, "*Her eyes stay on him.*\n\nHi.")
+
+    def test_unknown_presentation_field_is_rejected(self):
+        with self.assertRaises(ValueError):
+            render_presentation({"mood": "Happy."})
 
     def test_speech_spacing_is_normalized_not_flattened(self):
         rendered = render_presentation({

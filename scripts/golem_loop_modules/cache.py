@@ -198,7 +198,7 @@ def build_identity_anchor(card, state):
     # should not have to recall them by cue. Carry them in the anchor so every
     # packet states them outright (they previously sat in the card where no
     # turn could see them, and only the leak detector referenced them).
-    for key in ("cultural_bias", "depth_of_knowledge", "history_anchors"):
+    for key in ("cultural_bias", "depth_of_knowledge", "history_anchors", "physical"):
         if key in card:
             anchor[key] = card[key]
     # Birthday and age are identity facts, not memories: a character should

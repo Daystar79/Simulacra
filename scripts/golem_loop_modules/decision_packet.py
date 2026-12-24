@@ -88,7 +88,8 @@ def _clean_inline(value, path=()):
             _clean_inline(child, path + ("[]",))
     elif isinstance(value, str) and _INLINE in value:
         if path not in (("reply",), ("presentation", "does"),
-                        ("presentation", "feels"), ("presentation", "says")):
+                        ("presentation", "emotion"), ("presentation", "feels"),
+                        ("presentation", "says")):
             raise PacketError("Keep private blocks outside structured values.")
         return value.replace(_INLINE, "")
     return value

@@ -112,18 +112,21 @@ OPERATOR_FLAG_AFTER_HOURS = 6.0
 
 def render_presentation(presentation):
     """Render structured character choices into the canonical live reply layout."""
-    opening_fields = ("does", "feels", "tell")
+    # Canonical fields match the Rust runtime (icarus-host contract):
+    # does / emotion / tell / says, with legacy `feels` accepted and rendered
+    # as its own marked line after `tell`.
+    opening_fields = ("does", "emotion", "tell", "feels")
     if not isinstance(presentation, dict):
-        raise PacketError("presentation must be an object with optional does, feels, tell, and says text")
+        raise PacketError("presentation must be an object with optional does, emotion, tell, and says text")
     if set(presentation) - {*opening_fields, "says"}:
-        raise PacketError("presentation accepts only does, feels, tell, and says")
+        raise PacketError("presentation accepts only does, emotion, tell, and says (legacy: feels)")
     lines = []
     for key in opening_fields:
         value = presentation.get(key, "")
         if not isinstance(value, str):
             raise PacketError(f"presentation.{key} must be text")
         value = value.strip().strip("*_ ")
-        if value:
+        if value and value.lower() not in ("none", "n/a", "null"):
             if "\n" in value or "\r" in value:
                 raise PacketError(f"presentation.{key} must be one line; the runtime owns line breaks")
             lines.append(f"*{value}*")

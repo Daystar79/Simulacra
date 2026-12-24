@@ -53,7 +53,9 @@ pub fn stage_intake(t: &mut TickContext) -> Result<()> {
     t.physical_pain_tolerance = t.state.get("physical_pain_tolerance").and_then(|v| v.as_f64()).unwrap_or(50.0);
     t.emotional_distress_tolerance = t.state.get("emotional_distress_tolerance").and_then(|v| v.as_f64()).unwrap_or(50.0);
     t.realm_hits = t.stimulus.get("realm_hits").cloned().unwrap_or(Json::Object(Map::new()));
-    t.context = get_s(&t.stimulus, "context").unwrap_or("broadcast").to_string();
+    // No context in the stimulus means none (Python None), not an implicit
+    // broadcast (Simulacra e29e2b7).
+    t.context = get_s(&t.stimulus, "context").unwrap_or("").to_string();
     t.target = get_s(&t.stimulus, "caller_or_target").unwrap_or("caller").to_string();
     t.bond = t
         .state

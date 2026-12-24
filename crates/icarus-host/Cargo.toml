@@ -18,4 +18,5 @@ tokio.workspace = true
 reqwest.workspace = true
 simulacra-loop = { path = "../simulacra-loop" }
 simulacra-core = { path = "../simulacra-core" }
+simulacra-voice = { path = "../simulacra-voice" }
 mfp = { path = "../mfp" }

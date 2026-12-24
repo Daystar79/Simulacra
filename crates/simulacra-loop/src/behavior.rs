@@ -379,7 +379,7 @@ pub fn validate_choice(decision: &Json, request: &Json) -> Result<Option<Json>> 
         return Err(LoopError::invalid("Configure behavioral evaluation before sending a behavior decision"));
     }
     let choice_obj = choice.as_object().cloned().unwrap_or_default();
-    let allowed = ["choice", "branch", "reason", "discovery", "recipient", "message", "delivery_id", "request_choice", "tool_call"];
+    let allowed = ["choice", "branch", "reason", "discovery", "recipient", "message", "delivery_id", "request_choice", "tool_call", "opportunity", "expectation"];
     if choice_obj.keys().any(|k| !allowed.contains(&k.as_str())) {
         return Err(LoopError::invalid("Invalid behavior decision fields"));
     }

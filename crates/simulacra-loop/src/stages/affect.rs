@@ -53,7 +53,6 @@ pub fn stage_affect(t: &mut TickContext) -> Result<()> {
         t.threat,
         t.latent_hit_bonus,
         t.unease,
-        t.stress,
         t.interest,
         t.release["reward"].as_f64().unwrap_or(0.0),
         t.release["settling"].as_f64().unwrap_or(0.0),
@@ -62,7 +61,7 @@ pub fn stage_affect(t: &mut TickContext) -> Result<()> {
         &t.realm_hits,
     )
     .to_string();
-    t.psychology_mode = psychology_mode(&t.bias_state, &t.cognitive_regime).to_string();
+    t.psychology_mode = psychology_mode(&t.bias_state).to_string();
     if let Some(profile) = &t.psychology_profile {
         if t.cognitive_regime != "reactive" {
             // Dormant claims no pull; borrowing the passage impulse for a

@@ -10,7 +10,7 @@ use std::path::Path;
 
 pub const HUNGER_GUIDANCE: &str = "Treat low hunger as background state. Bring it into speech or action only if it is salient to the current scene or fits an independent reason to eat. Use current_cues for what the character feels. A maintenance evaluation is a reason to consider the need in context. Check available food and recent meals before choosing another one.";
 pub const BODY_FEEDBACK_GUIDANCE: &str = "Before sending the decision, check what actually happened to the character's body this turn. Report food eaten in experience.stimulus.food_intake unless a timed activity already applies it. If the character chooses to fall asleep now, start an activity with state=sleeping and duration_seconds. Report new bodily sensations in experience.stimulus, using physical_pleasure for pleasant sensations, sexual_pleasure for a confirmed adult's distinctly felt sexual enjoyment, and somatic_map for localized observations. Non-sexual comfort has its own channels: social_comfort (being held or reassured), playful_stimulation (tickling, light play), and visceral_comfort (warmth from food or drink); none of them raise sexual arousal. Localized touch uses tactile_contact, a contact event can carry thermal_contact as a signed delta (-100 to 100), and physical strain uses musculoskeletal_soreness, ocular_fatigue, or headache. Use senses for direct sight, hearing, smell, taste, and touch observations. Choose scores from what the character experienced. Omit body input on a turn with no new bodily effect. Send these fields even when the character has no outward reply. Every decision must include body_check: {\"ate\": true or false, \"slept\": true or false, \"sensation\": \"none\" or \"felt\"} - asserted from what actually happened to the character's body this turn, even when all negative. Resolve rejects a decision without it.";
-pub const VOICE_DISCIPLINE_GUIDANCE: &str = "Return character presentation as separate choices in presentation: does (observable action, optional), emotion (visible feeling, optional), tell (bodily tell, optional), and says (spoken words, optional). Do not format or combine these into reply text; deterministic runtime code renders them. Keep private feelings in the structured decision rather than presentation. Translate Golem body and telemetry fields into lived plain speech; never echo field names, clinical psychology labels, or systems/corporate jargon in spoken dialogue. Obey voice_contract and voice_guidance (how your voice sits, register, forbidden openers/phrases, contractions, and reactive brevity). Resolve rejects rendered replies with off-page/Golem terminology, banned dialogue markers, markdown/bracketed tells, card-banned openers/phrases, or technical/clinical dialect bleed.";
+pub const VOICE_DISCIPLINE_GUIDANCE: &str = "In presentation, use does for observable action, emotion for visible feeling, tell for a bodily detail, and says for spoken words. Every field is optional. Include what the listener would notice and leave the rest out. Let vocal changes show in how the words come out. The runtime lays out the reply. Keep private feelings in the structured decision rather than presentation. Turn body readings into lived plain speech; never echo field names, clinical psychology labels, or systems/corporate jargon in spoken dialogue. Obey voice_contract and voice_guidance (how your voice sits right now, how it changes for this person, forbidden openers/phrases, and contractions). A rendered reply gets rejected if machinery terms leak into it, along with banned dialogue markers, markdown/bracketed tells, card-banned openers/phrases, or technical/clinical dialect bleed.";
 
 /// Grade a 0-100 body value into faint (1-19), present (20-39), strong (40+).
 pub fn cue_band(value: &Json) -> Option<&'static str> {
@@ -198,16 +198,6 @@ pub fn expression_guidance(snapshot: &Json, medium: Option<&str>) -> Option<Stri
     if body.get("lingering_arousal").and_then(b).unwrap_or(false) {
         cue += " Carryover can outlast its original cue or listener. Let the current relationship and purpose guide the reply.";
     }
-    let stress = body.get("stress").and_then(|v| v.as_f64()).unwrap_or(0.0);
-    let arousal = body.get("arousal").and_then(|v| v.as_f64()).unwrap_or(0.0);
-    if get_s(body, "pressure_band") == Some("constrained")
-        || (get_s(body, "cognitive_regime") != Some("reactive")
-            && !body.get("autonomic_surge").and_then(b).unwrap_or(false)
-            && (stress >= 40.0 || arousal >= 40.0)
-            && get_s(body, "pressure_band") != Some("open"))
-    {
-        cue += " Constrained deliberation: do not concede, keep the spoken reply short, and use at most two optional marked lines. Secondary goals stay visible but weigh less than the winning drive.";
-    }
     Some(cue + " Choose at most one salient bodily tell, or leave it private. Use only cues the listener could perceive. Decide what the character would say or leave unsaid. For welcome flirting or affection, let a particular action carry the subtext. Use a pet name only when established for this speaker and listener. Choose any intimate action from the character’s values, commitments and present willingness with the specific people involved. Each participant's willingness must be established in the scene. A bodily response alone establishes neither intent nor consent.")
 }
 
@@ -325,8 +315,9 @@ mod tests {
 
     #[test]
     fn voice_discipline_guidance_uses_emotion_and_tell() {
-        assert!(!VOICE_DISCIPLINE_GUIDANCE.contains("feels ("));
-        assert!(VOICE_DISCIPLINE_GUIDANCE.contains("emotion (visible feeling, optional)"));
-        assert!(VOICE_DISCIPLINE_GUIDANCE.contains("tell (bodily tell, optional)"));
+        assert!(!VOICE_DISCIPLINE_GUIDANCE.contains("feels"));
+        assert!(VOICE_DISCIPLINE_GUIDANCE.contains("emotion for visible feeling"));
+        assert!(VOICE_DISCIPLINE_GUIDANCE.contains("tell for a bodily detail"));
+        assert!(!VOICE_DISCIPLINE_GUIDANCE.contains("reactive brevity"));
     }
 }

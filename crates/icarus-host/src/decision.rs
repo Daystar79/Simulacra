@@ -80,7 +80,8 @@ lazy_static! {
         .collect();
     static ref CONCESSION_RES: Vec<Regex> = CONCESSION_PATTERNS
         .iter()
-        .map(|p| Regex::new(&format!("(?i){p}")).unwrap())
+        // Sentence-start anchoring on spoken text (Simulacra e29e2b7).
+        .map(|p| Regex::new(&format!(r#"(?i)(?:^|[.!?]\s+|\n)\s*["“]?{p}"#)).unwrap())
         .collect();
     static ref FENCE_RE: Regex =
         Regex::new(r"(?s)```(?:json)?\s*(\{.*?\})\s*```").unwrap();
@@ -138,26 +139,6 @@ pub const CONCESSION_PATTERNS: &[&str] = &[
     r"\bi'?ll go along with (?:it|you|that)\b",
     r"\bi'?ll change my mind\b",
 ];
-
-pub const EMOTION_ASSERTIONS: &[(&str, &[&str])] = &[
-    (
-        "joy",
-        &[
-            r"\bi(?:'m| am) (?:overjoyed|ecstatic|delighted|thrilled|over the moon)\b",
-            r"\bwhat a (?:joy|great day|wonderful surprise)\b",
-        ],
-    ),
-    (
-        "sadness",
-        &[r"\bi(?:'m| am) (?:devastated|heartbroken|crushed|gutted)\b"],
-    ),
-];
-
-/// (emotion A, emotion B) pairs that contradict each other.
-pub const OPPOSING_EMOTIONS: &[(&str, &str)] =
-    &[("joy", "sadness"), ("joy", "alarm"), ("joy", "fear")];
-
-pub const REACTIVE_STRESS: f64 = 40.0;
 
 /// Strips static guidance boilerplate for faster SLM/mobile prefill while keeping live state.
 /// B7: clinical/telemetry field names that must never reach model-facing text.
@@ -596,7 +577,8 @@ pub fn extract_body_and_affect(payload: &Value) -> (Map<String, Value>, Map<Stri
 
 /// Mirrors golem_loop.character_consistency_violation() across all request payload shapes.
 ///
-/// Returns one of `off_page_matrix`, `reactive_anti_concession`, `emotion_contradiction`, or None.
+/// Returns one of `off_page_matrix`, `reactive_anti_concession`, or None. Felt emotion
+/// never vetoes word choice (Simulacra e29e2b7).
 pub fn check_character_consistency(payload: &Value, reply: &str) -> Option<&'static str> {
     let lowered = reply.to_lowercase();
     for term in SYSTEM_TERMS.iter() {
@@ -605,50 +587,19 @@ pub fn check_character_consistency(payload: &Value, reply: &str) -> Option<&'sta
         }
     }
 
-    let (body, emotions) = extract_body_and_affect(payload);
-    let stress = body.get("stress").and_then(Value::as_f64).unwrap_or(0.0);
-    let arousal = body.get("arousal").and_then(Value::as_f64).unwrap_or(0.0);
-    let cognitive_regime = body.get("cognitive_regime").and_then(Value::as_str);
-    let pressure_band = body.get("pressure_band").and_then(Value::as_str);
-    let reactive = cognitive_regime == Some("reactive")
-        || cognitive_regime == Some("constrained_deliberative")
-        || pressure_band == Some("constrained")
-        || pressure_band == Some("reactive")
-        || body
-            .get("autonomic_surge")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-        || stress >= REACTIVE_STRESS
-        || arousal >= REACTIVE_STRESS;
-    if reactive {
+    let (body, _emotions) = extract_body_and_affect(payload);
+    // Mirrors golem_voice.pressure_is_acute: only acute pressure blocks concession;
+    // the constrained band keeps expressive choice (Simulacra cb4e725).
+    let acute = body.get("cognitive_regime").and_then(Value::as_str) == Some("reactive")
+        || body.get("pressure_band").and_then(Value::as_str) == Some("reactive")
+        || body.get("involuntary_response").and_then(Value::as_str) == Some("freeze")
+        || body.get("autonomic_surge").and_then(Value::as_bool).unwrap_or(false);
+    if acute {
+        // Concession is judged on spoken words at sentence starts only.
+        let spoken = simulacra_voice::split_reply_segments(reply).spoken.to_lowercase();
         for re in CONCESSION_RES.iter() {
-            if re.is_match(&lowered) {
+            if re.is_match(&spoken) {
                 return Some("reactive_anti_concession");
-            }
-        }
-    }
-
-    let numeric_emotions: Vec<(&str, f64)> = emotions
-        .iter()
-        .filter_map(|(k, v)| v.as_f64().map(|n| (k.as_str(), n)))
-        .collect();
-    if !numeric_emotions.is_empty() {
-        let (dominant, intensity) = numeric_emotions
-            .iter()
-            .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
-            .unwrap();
-        if *intensity >= 70.0 {
-            for &(other_name, other_patterns) in EMOTION_ASSERTIONS {
-                if OPPOSING_EMOTIONS.contains(&(*dominant, other_name))
-                    || OPPOSING_EMOTIONS.contains(&(other_name, *dominant))
-                {
-                    for pat in other_patterns {
-                        let re = Regex::new(&format!("(?i){pat}")).unwrap();
-                        if re.is_match(&lowered) {
-                            return Some("emotion_contradiction");
-                        }
-                    }
-                }
             }
         }
     }
@@ -1825,10 +1776,6 @@ fn parse_decision_inner(
                     "reply concedes under acute pressure (reactive_anti_concession); render the character's raw reflex, refusal, or silence instead"
                         .to_string(),
                 ),
-                Some("emotion_contradiction") => issues.push(
-                    "reply asserts a feeling contradicting the dominant emotion (emotion_contradiction); render what the body actually feels"
-                        .to_string(),
-                ),
                 Some("off_page_matrix") if !opts.check_jargon => issues.push(
                     "reply leaks framework terminology (off_page_matrix)".to_string(),
                 ),
@@ -2062,20 +2009,22 @@ mod tests {
 
     #[test]
     fn character_consistency_checks() {
-        let payload = json!({"body": {"stress": 80}, "emotions": {}});
+        let payload = json!({"body": {"cognitive_regime": "reactive", "stress": 80}, "emotions": {}});
         assert_eq!(
             check_character_consistency(&payload, "You are right, I was wrong."),
             Some("reactive_anti_concession")
         );
+        // Moderate pressure keeps expressive choice: stress alone no longer blocks
+        // concession (Simulacra cb4e725).
+        let constrained = json!({"body": {"pressure_band": "constrained", "stress": 80}, "emotions": {}});
+        assert!(check_character_consistency(&constrained, "You are right, I was wrong.").is_none());
         assert_eq!(
             check_character_consistency(&payload, "I need to think about polyvagal theory"),
             Some("off_page_matrix")
         );
         let calm = json!({"body": {"stress": 10}, "emotions": {"joy": 90}});
-        assert_eq!(
-            check_character_consistency(&calm, "I am devastated and heartbroken"),
-            Some("emotion_contradiction")
-        );
+        // Felt emotion never vetoes word choice (Simulacra e29e2b7).
+        assert!(check_character_consistency(&calm, "I am devastated and heartbroken").is_none());
         assert!(check_character_consistency(&calm, "What a wonderful surprise!").is_none());
     }
 

@@ -1247,7 +1247,10 @@ class TestGolemLoop(unittest.TestCase):
                 for table in ("events", "observations", "activities", "request_archive"):
                     self.assertEqual(connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)
                 # Old versions could already have marked an installation deleted.
-                connection.execute("INSERT INTO request_archive VALUES ('old-private', X'00')")
+                # FK pragma cannot change inside a transaction; use a separate connection.
+            with sqlite3.connect(db) as fk_off:
+                fk_off.execute("PRAGMA foreign_keys=OFF")
+                fk_off.execute("INSERT INTO request_archive VALUES ('old-private', X'00')")
             self.assertEqual(golem_loop.wake_character(db, self.fail)["status"], "deleted")
             with golem_loop.transaction(db) as connection:
                 self.assertEqual(connection.execute("SELECT count(*) FROM request_archive").fetchone()[0], 0)

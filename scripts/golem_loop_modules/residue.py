@@ -41,6 +41,45 @@ def ensure_schema(connection) -> None:
     connection.execute(
         "CREATE INDEX IF NOT EXISTS decision_residue_at ON decision_residue(at)"
     )
+    connection.execute("""CREATE TABLE IF NOT EXISTS rejection_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_id TEXT,
+        at TEXT NOT NULL,
+        gate TEXT NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        detail TEXT NOT NULL DEFAULT ''
+    )""")
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS rejection_log_at ON rejection_log(at)"
+    )
+
+
+def record_rejection(connection, event_id, gate, reason, detail="", at=None) -> None:
+    """Record a gate rejection or annulled choice in a queryable log."""
+    ensure_schema(connection)
+    stamp = at or datetime.now(timezone.utc).isoformat()
+    connection.execute(
+        "INSERT INTO rejection_log (event_id, at, gate, reason, detail) VALUES (?, ?, ?, ?, ?)",
+        (event_id, stamp, gate, reason, detail),
+    )
+
+
+def rejection_summary(connection, limit=100) -> dict:
+    """Aggregate rejection log for host review."""
+    ensure_schema(connection)
+    rows = connection.execute(
+        "SELECT gate, reason, count(*) as n FROM rejection_log GROUP BY gate, reason ORDER BY n DESC"
+    ).fetchall()
+    recent = connection.execute(
+        "SELECT event_id, at, gate, reason, detail FROM rejection_log ORDER BY id DESC LIMIT ?",
+        (max(1, limit),),
+    ).fetchall()
+    total = connection.execute("SELECT count(*) FROM rejection_log").fetchone()[0]
+    return {
+        "total_rejections": total,
+        "by_gate": [{"gate": r[0], "reason": r[1], "count": r[2]} for r in rows],
+        "recent": [dict(r) for r in recent],
+    }
 
 
 def _clip(text, limit=400) -> str:

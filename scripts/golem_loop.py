@@ -36,7 +36,7 @@ else:
     import relationship_memory
 
 from golem_logs import mirror_memories  # legacy YAML mirror (one-shot CLI)
-from golem_loop_modules import behavior, host_notes, reading, recall, world
+from golem_loop_modules import behavior, host_notes, operator_queue, reading, recall, world
 from golem_loop_modules.decision_packet import PacketError
 from golem_loop_modules.activities import (  # noqa: E402, F401
     active_activity,
@@ -130,6 +130,7 @@ def _runtime_connection(db: Path):
     connection.execute("PRAGMA journal_mode=WAL")
     connection.execute("PRAGMA synchronous=NORMAL")
     connection.execute("PRAGMA busy_timeout=5000")
+    connection.execute("PRAGMA foreign_keys=ON")
     return connection
 
 
@@ -260,6 +261,12 @@ def execute(db, args):
                                     require_profile=bool(getattr(args, "characters_dir", None)))
     if args.command == "maintenance":
         return maintain_character(db, character_id=getattr(args, "character_id", None))
+    if args.command == "integrity-check":
+        from recover_characters import integrity_check
+        return integrity_check(Path(db))
+    if args.command == "rebuild-state":
+        from recover_characters import rebuild_state_from_ledger
+        return rebuild_state_from_ledger(Path(db))
     with transaction(db, mirror=args.command not in {
         "context-notes", "configure-behavior", "configure-reading", "behavior-claim", "behavior-result", "behavior-deliveries", "behavior-metrics",
         "world-claim", "world-result", "world-actions",
@@ -309,6 +316,19 @@ def execute(db, args):
             return advance(connection, config, now)
         if args.command == "recalculate-expectations":
             return recalculate_expectations(connection, config)
+        if args.command == "drift-report":
+            from golem_loop_modules import drift
+            return {**tag, **drift.drift_report(connection, config, window=getattr(args, "window", 200))}
+        if args.command == "rejection-summary":
+            from golem_loop_modules import residue
+            return {**tag, **residue.rejection_summary(connection, getattr(args, "limit", 100))}
+        if args.command == "identity-update":
+            from golem_loop_modules.cache import authorize_identity_update, load_cached_character
+            _, card, _ = load_cached_character(config, connection)
+            return {**tag, **authorize_identity_update(
+                connection, config, card,
+                actor=getattr(args, "actor", "operator"),
+                reason=args.reason)}
         if args.command == "compact-history":
             return compact_event_requests(connection, apply=args.apply)
         if args.command == "migrate":
@@ -329,6 +349,9 @@ def execute(db, args):
             }}
         if args.command == "compress-memories":
             return {**tag, **recall.compress_old_memories(connection, at=now.isoformat())}
+        if args.command == "reconcile-stores":
+            from golem_loop_modules.db import reconcile_memory_stores
+            return {**tag, **reconcile_memory_stores(connection)}
         if args.command == "enqueue" or (args.command == "prepare" and args.event is not None):
             event = read_object(args.event)
             if event.get("kind") == "incoming" and config.get("owned_files"):
@@ -350,7 +373,19 @@ def execute(db, args):
             return result
         if args.command == "resolve":
             decision = read_decision(args.decision)
-            result = resolve(connection, decision, config["history"], now)
+            try:
+                result = resolve(connection, decision, config["history"], now)
+            except ValueError as exc:
+                event_id = decision.get("id", "")
+                with closing(_runtime_connection(db)) as err_conn:
+                    with staged_transaction(err_conn):
+                        cfg = runtime_config(err_conn)
+                        park_limit = int(cfg.get("operator_park_limit", 3))
+                        operator_queue.record_failure(
+                            err_conn, event_id, "resolve", str(exc),
+                            job_id=f"cli:{event_id}", park_limit=park_limit,
+                        )
+                raise
             if getattr(args, "receipt", False):
                 receipt = {**tag, **completed_event(connection, decision["id"])}
                 if getattr(args, "body_feedback", False):
@@ -365,6 +400,14 @@ def execute(db, args):
                         receipt["body_response"] = feedback
                 return receipt
             return result
+        if args.command == "operator-queue":
+            return {**tag, **operator_queue.snapshot(connection, getattr(args, "limit", 50))}
+        if args.command == "operator-retry":
+            return {**tag, **operator_queue.retry_event(
+                connection, args.event_id, getattr(args, "actor", "cli"), args.reason)}
+        if args.command == "operator-clear":
+            return {**tag, **operator_queue.clear_parked(
+                connection, getattr(args, "event_id", None), getattr(args, "actor", "cli"), args.reason)}
         if args.command == "pending":
             return pending_request(connection)
         if args.command == "timeline":
@@ -386,6 +429,7 @@ def execute(db, args):
             return {**tag, "memory_saved": saved}
         activities = [dict(row) | {"data": json.loads(row["data"])} for row in connection.execute(
             "SELECT * FROM activities ORDER BY started_at")]
+        from golem_loop_modules import residue as _residue
         return {"history": config["history"], "expectations": config.get("expectations", {}),
                 "foreground_focus": config.get("foreground_focus"),
                 "activities": activities, "pending": pending_request(connection),
@@ -393,6 +437,7 @@ def execute(db, args):
                 "need_deferrals": config.get("need_deferrals", []),
                 "body_check_stats": config.get("body_check_stats", {}),
                 "voice_drift_stats": config.get("voice_drift_stats", {}),
+                "rejection_summary": _residue.rejection_summary(connection, limit=20),
                 "recent": recent_events(connection)}
 
 
@@ -742,19 +787,32 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
                         raise PacketError("Include the pending event ID in id.")
                     if decision.get("id") != event_id:
                         raise ValueError("Host must return a decision matching the pending event ID")
-                    with staged_transaction(connection):
-                        config = runtime_config(connection, character_id)
-                        if config.get("lifecycle"):
-                            return {"status": config["lifecycle"]}
-                        verify_host_context(config, context_file)
-                        result = resolve(connection, decision, config["history"], datetime.now(timezone.utc))
-                        if result["resolved"] and request["event"].get("trigger") == "behavior_timer":
-                            elapsed_ms = round(model_seconds * 1000)
-                            connection.execute("UPDATE events SET request=json_set(request, '$.behavior_model_ms', ?) WHERE id=?",
-                                               (elapsed_ms, event_id))
+                    try:
+                        with staged_transaction(connection):
+                            config = runtime_config(connection, character_id)
+                            if config.get("lifecycle"):
+                                return {"status": config["lifecycle"]}
+                            verify_host_context(config, context_file)
+                            result = resolve(connection, decision, config["history"], datetime.now(timezone.utc))
+                            if result["resolved"] and request["event"].get("trigger") == "behavior_timer":
+                                elapsed_ms = round(model_seconds * 1000)
+                                connection.execute("UPDATE events SET request=json_set(request, '$.behavior_model_ms', ?) WHERE id=?",
+                                                   (elapsed_ms, event_id))
+                    except ValueError as exc:
+                        with staged_transaction(connection):
+                            cfg = runtime_config(connection)
+                            park_limit = int(cfg.get("operator_park_limit", 3))
+                            operator_queue.record_failure(
+                                connection, event_id, "resolve", str(exc),
+                                job_id=f"wake:{event_id}", park_limit=park_limit,
+                            )
+                        raise
                     break
                 except PacketError as exc:
                     if attempt == retries:
+                        from golem_loop_modules import residue as _residue
+                        with staged_transaction(connection):
+                            _residue.record_rejection(connection, event_id, "packet_gate", str(exc)[:200])
                         raise
                     correction = f"{exc} Return one complete corrected decision for the same event."
             if result.get("remembered"):
@@ -812,12 +870,32 @@ def main(argv):
     list_notes.add_argument("kind", choices=host_notes.KINDS)
     list_notes.add_argument("--limit", type=int, default=20)
     commands.add_parser("pending")
+    commands.add_parser("integrity-check", help="Run SQLite integrity_check, FK audit, and ledger sanity")
+    commands.add_parser("rebuild-state", help="Reconstruct memories from resolved event decisions in the ledger")
+    op_queue = commands.add_parser("operator-queue", help="Show operator queue state and recent actions")
+    op_queue.add_argument("--limit", type=int, default=50)
+    op_retry = commands.add_parser("operator-retry", help="Unpark a pending event for retry")
+    op_retry.add_argument("event_id")
+    op_retry.add_argument("--actor", default="cli")
+    op_retry.add_argument("--reason", default="manual retry")
+    op_clear = commands.add_parser("operator-clear", help="Clear parked tracking for one event or all")
+    op_clear.add_argument("--event-id", default=None)
+    op_clear.add_argument("--actor", default="cli")
+    op_clear.add_argument("--reason", default="manual clear")
     commands.add_parser("status")
     commands.add_parser("recalculate-expectations", help="Refresh current estimates from recorded outcomes")
+    drift_cmd = commands.add_parser("drift-report", help="Measurable drift report from ledger data, scored against identity anchor")
+    drift_cmd.add_argument("--window", type=int, default=200)
+    rej_cmd = commands.add_parser("rejection-summary", help="Aggregate gate rejections and annulments for host review")
+    rej_cmd.add_argument("--limit", type=int, default=100)
+    id_cmd = commands.add_parser("identity-update", help="Authorize a legitimate identity-core change (sanctioned growth path)")
+    id_cmd.add_argument("--actor", default="operator")
+    id_cmd.add_argument("--reason", required=True, help="Why this identity change is legitimate (e.g. trauma, growth)")
     compact = commands.add_parser("compact-history", help="Losslessly compress completed event requests")
     compact.add_argument("--apply", action="store_true", help="Archive completed requests (default is preview)")
     commands.add_parser("migrate", help="Apply schema, recall-index, and behavior-default migrations to an existing database")
     commands.add_parser("compress-memories", help="Gist old low-strength memories into key points; full text is archived losslessly")
+    commands.add_parser("reconcile-stores", help="Detect and repair memories vs durable_state divergence")
     commands.add_parser("timeline").add_argument("--limit", type=int, default=100)
     commands.add_parser("learned").add_argument("topic")
     commands.add_parser("remember", help="Save an approved memory in this character's log").add_argument(
@@ -866,3 +944,7 @@ def main(argv):
         return 0
     except (OSError, ValueError, sqlite3.Error) as exc:
         parser.exit(1, f"{exc}\n")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

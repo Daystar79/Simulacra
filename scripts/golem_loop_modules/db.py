@@ -18,6 +18,30 @@ from typing import Any
 from golem_loop_modules import behavior
 from golem_loop_modules.decision_packet import parse_decision_packet
 
+# Ledger contract: the events table is the append-mostly source of truth.
+# Cross-table references to events(id) are by convention (not enforced FKs)
+# except request_archive.event_id. Status/request/decision update in place;
+# request compaction rewrites events.request in place (original preserved in
+# request_archive.compressed). Deletion paths exist for lifecycle transitions.
+LEDGER_CONTRACT = {
+    "events": {
+        "role": "append-mostly ledger; status/request/decision update in place",
+        "references_from": [
+            "observations.event_id",
+            "memories.event_id",
+            "activities.start_event_id",
+            "activities.due_event_id",
+            "activities.end_event_id",
+            "notebook.event_id",
+            "decision_residue.event_id",
+            "request_archive.event_id (enforced FK)",
+        ],
+    },
+    "request_archive": {
+        "role": "zlib-compressed originals of compacted events.request; append-only",
+    },
+}
+
 
 @contextmanager
 def file_lock(lock_path: Path):
@@ -129,6 +153,8 @@ def ensure_activity_schema(connection):
     host_notes.initialize(connection)
     behavior.ensure_schema(connection)
     ensure_durable_schema(connection)
+    from golem_loop_modules import operator_queue as _opq
+    _opq.initialize(connection)
     # Additive only: a new table for decision residue. Existing tables stay as they are.
     from golem_loop_modules import residue
     residue.ensure_schema(connection)
@@ -199,6 +225,59 @@ def mirror_memories_durable(connection, entries, character_id=None) -> bool:
         # add_memory already bumps revision and updated_at on the durable dict.
         save_durable(connection, durable)
     return changed
+
+
+def reconcile_memory_stores(connection) -> dict[str, Any]:
+    """Detect and repair divergence between the memories table and durable_state.
+
+    The memories table is the ledger-backed store; durable_state.memories is the
+    mirrored copy. This returns counts of missing/extra entries and repairs by
+    syncing memories into durable_state.
+    """
+    from golem_memory import add_memory
+
+    durable = load_durable(connection)
+    if durable is None:
+        durable = {"schema_version": 2, "revision": 0, "memories": {}}
+    durable_memories = durable.get("memories", {})
+
+    table_rows = connection.execute(
+        "SELECT id, kind, summary, reason, cues, created_at FROM memories"
+    ).fetchall()
+    table_ids = {row["id"] for row in table_rows}
+
+    durable_ids = set()
+    for kind_list in durable_memories.values():
+        if isinstance(kind_list, list):
+            for entry in kind_list:
+                if isinstance(entry, dict) and entry.get("id"):
+                    durable_ids.add(entry["id"])
+
+    missing_in_durable = table_ids - durable_ids
+    missing_in_table = durable_ids - table_ids
+
+    repaired = 0
+    for row in table_rows:
+        if row["id"] in missing_in_durable:
+            entry = {
+                "id": row["id"], "kind": row["kind"], "summary": row["summary"],
+                "reason": row["reason"],
+                "cues": json.loads(row["cues"]) if row["cues"] else [],
+                "at": row["created_at"],
+            }
+            if add_memory(durable, entry):
+                repaired += 1
+    if repaired:
+        save_durable(connection, durable)
+
+    return {
+        "table_entries": len(table_ids),
+        "durable_entries": len(durable_ids),
+        "missing_in_durable": len(missing_in_durable),
+        "missing_in_table": len(missing_in_table),
+        "repaired": repaired,
+        "in_sync": len(missing_in_durable) == 0 and len(missing_in_table) == 0,
+    }
 
 
 def merge_goal_updates_durable(connection, changes, character_id=None) -> bool:

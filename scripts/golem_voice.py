@@ -224,20 +224,27 @@ _RULES_CACHE: dict[str, Any] | None = None
 
 
 def load_rules_index(path: Path = RULES_INDEX_PATH) -> dict[str, Any]:
-    """Load canonical bans from Framework/rules_index.yaml (cached for default path)."""
+    """Load canonical bans from Framework/rules_index.yaml (cached for default path).
+
+    A missing file or unreadable YAML is a hard failure: voice enforcement must
+    never silently disarm because the rules file is broken.
+    """
     global _RULES_CACHE
     if path == RULES_INDEX_PATH and _RULES_CACHE is not None:
         return _RULES_CACHE
-    if yaml is None or not path.is_file():
-        return {}
+    if yaml is None:
+        raise RuntimeError("PyYAML is required for voice enforcement but is not installed")
+    if not path.is_file():
+        raise FileNotFoundError(f"Voice enforcement rules file not found: {path}")
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        parsed = data if isinstance(data, dict) else {}
-    except Exception:
-        parsed = {}
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Voice enforcement rules file failed to parse: {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"Voice enforcement rules file must contain a YAML mapping: {path}")
     if path == RULES_INDEX_PATH:
-        _RULES_CACHE = parsed
-    return parsed
+        _RULES_CACHE = data
+    return data
 
 
 @lru_cache(maxsize=4096)

@@ -18,7 +18,7 @@ import golem_time  # noqa: E402
 import golem_voice  # noqa: E402
 import goal_evolution  # noqa: E402
 import relationship_memory  # noqa: E402
-from golem_loop_modules import behavior, db as db_mod, dreams, drives, focus, initiative, reading, recall, residue, world
+from golem_loop_modules import behavior, db as db_mod, dreams, drives, focus, initiative, operator_queue, reading, recall, residue, world
 from golem_loop_modules.decision_packet import BODY_STIMULUS_FIELDS, PacketError
 from golem_loop_modules.activities import (  # noqa: E402
     active_activity, apply_activity_decision, missed_activity_completion, recover_missed_activity_completion,
@@ -800,6 +800,8 @@ def resolve(connection, decision, history, now):
         request["behavior_resolution"] = resolution
     original_decision = decision
     if resolution and resolution["status"] in ("blocked", "unavailable"):
+        residue.record_rejection(connection, event_id, "behavior_gate", resolution["status"],
+                                 f"choice={choice.get('id', '') if choice else ''}")
         # Keep the attempted choice in the ledger. Its claimed consequences
         # cannot change the body or persist as accomplished work.
         decision = {key: value for key, value in decision.items() if key not in (
@@ -878,11 +880,21 @@ def resolve(connection, decision, history, now):
         body_check = validated_body_check(decision)
     if meal_recorded and body_check["ate"] is False:
         raise PacketError("Food intake is recorded this turn; body_check.ate contradicts the record")
+    if body_check["ate"] is True and not meal_recorded:
+        raise PacketError("body_check.ate is asserted without food intake this turn")
     sleeping_now = (activity_transition or {}).get("state") == "sleeping" or slept_during_tick
     if body_check["slept"] and not sleeping_now:
         raise PacketError("body_check.slept is asserted without a sleeping activity this turn")
     if body_check["sensation"] == "felt" and not (BODY_STIMULUS_FIELDS & observed_fields.keys()):
         raise PacketError('body_check.sensation is "felt" without a bodily field in experience.stimulus')
+    # Verification contract (documented per finish-list item 8):
+    # - ate=False with recorded food: rejected (above)
+    # - ate=True without food: rejected (above)
+    # - slept=True without sleeping activity: rejected (above)
+    # - sensation="felt" without bodily stimulus: rejected (above)
+    # - slept=False during sleep and sensation="none" with bodily stimulus are
+    #   NOT rejected: the host may legitimately override these, and the body
+    #   tick already integrates stimulus independently of the assertion.
     pressing = request.get("pressing_needs") or []
     if pressing and request["event"].get("kind") == "idle":
         deferral = decision.get("need_deferral")
@@ -1099,7 +1111,16 @@ def resolve(connection, decision, history, now):
         connection, request, original_decision,
         blocked=bool(resolution and resolution["status"] in ("blocked", "unavailable")),
     )
+    operator_queue.record_success(connection, event_id)
     return result
+
+
+def has_unparked_pending(connection):
+    """True when a pending event is not parked by the operator queue."""
+    for row in connection.execute("SELECT id FROM events WHERE status = 'pending'").fetchall():
+        if not operator_queue.is_parked(connection, row["id"]):
+            return True
+    return False
 
 
 def next_queued_event(connection, now):
@@ -1131,7 +1152,7 @@ def wake_status(connection, config, now):
     dispatch = {"delivery_due": delivery_due}
     if world.pending(connection, config):
         dispatch["world_action_due"] = True
-    if connection.execute("SELECT 1 FROM events WHERE status='pending' LIMIT 1").fetchone():
+    if has_unparked_pending(connection):
         return {"status": "ready", "wake": True, "reason": "pending_decision", **dispatch}
     if (config.get("character_id") and "behavior_settings" not in config
             and not config.get("behavior_opt_out")):
@@ -1166,7 +1187,7 @@ def wake_status(connection, config, now):
 
 def scheduled_sleep_maintenance(connection, config, now):
     """Check whether a sleep completion can run before the next character decision."""
-    if connection.execute("SELECT 1 FROM events WHERE status='pending'").fetchone():
+    if has_unparked_pending(connection):
         return "waiting_for_host", None, None
     sleep = active_activity(connection)
     if (config["history"].get("activity") != "sleeping" or not sleep
@@ -1217,7 +1238,7 @@ def maintain_scheduled_sleep(connection, config, now):
 
 def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True, world_snapshot=None):
 
-    if connection.execute("SELECT 1 FROM events WHERE status = 'pending'").fetchone():
+    if has_unparked_pending(connection):
         return {"status": "waiting_for_host"}
     recover_missed_activity_completion(connection, config["history"])
     row = next_queued_event(connection, now)

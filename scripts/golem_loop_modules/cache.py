@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import sys
@@ -130,6 +131,8 @@ def load_cached_character(config, connection=None):
         if entry is not None:
             return entry["state"], entry["card"], entry["durable"]
     card = golem.load_character(card_path, config.get("slug"))
+    if config.get("profile"):
+        verify_identity_core(config, card)
     if durable is not None:
         state = golem.overlay_durable(card, durable, goal_changes=config.get("goal_changes") or {})
     else:
@@ -184,6 +187,92 @@ def migrate_runtime_row(connection, config):
                        (json.dumps({"key": list(key), "entry": stored}, separators=(",", ":"), default=str),))
     connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     return config
+
+
+IDENTITY_SEED_FIELDS = (
+    "name", "call_name", "birthday",
+)
+
+IDENTITY_EVOLVABLE_FIELDS = (
+    "cognitive_bias", "cognitive_gift", "voice", "cultural_bias",
+    "depth_of_knowledge", "history_anchors", "physical",
+    "pleasure_sources", "physical_pleasure_sources", "sexual_pleasure_sources",
+    "intimacy_boundaries", "co_residents",
+)
+
+IDENTITY_CORE_FIELDS = IDENTITY_SEED_FIELDS + IDENTITY_EVOLVABLE_FIELDS
+
+
+def _hash_fields(card: dict, fields: tuple) -> str:
+    core = {key: card[key] for key in fields if key in card}
+    blob = json.dumps(core, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def identity_seed_hash(card: dict) -> str:
+    """Hash of the immutable seed fields. Never changes after creation."""
+    return _hash_fields(card, IDENTITY_SEED_FIELDS)
+
+
+def identity_core_hash(card: dict) -> str:
+    """Hash of all identity-core fields. May be updated via the sanctioned path."""
+    return _hash_fields(card, IDENTITY_CORE_FIELDS)
+
+
+def verify_identity_core(config: dict, card: dict) -> None:
+    """Verify card integrity against stored hashes.
+
+    The seed hash (name, birthday, call_name) must never change — a mismatch
+    means outside tampering with the character's fundamental identity.
+    The core hash may differ if an authorized identity update was recorded
+    (see authorize_identity_update); an unrecorded core-hash change is also
+    tampering.
+    """
+    stored_seed = config.get("identity_seed_hash")
+    if stored_seed is not None and identity_seed_hash(card) != stored_seed:
+        raise ValueError(
+            "Character card seed identity (name, birthday) has changed. "
+            "This cannot be altered through any sanctioned path."
+        )
+    stored_core = config.get("identity_core_hash")
+    if stored_core is None:
+        return
+    current_core = identity_core_hash(card)
+    if current_core != stored_core:
+        authorized = config.get("identity_core_authorized_hashes", [])
+        if current_core not in authorized:
+            raise ValueError(
+                "Character card identity core has changed outside the sanctioned path. "
+                "Use the identity-update command to authorize legitimate identity evolution, "
+                "or restore the original card fields."
+            )
+
+
+def authorize_identity_update(connection, config: dict, card: dict, *, actor: str, reason: str) -> dict:
+    """Sanctioned path for identity evolution: record the new core hash as authorized.
+
+    This is how growth inside the system (shock, trauma, accumulated life) is
+    legitimately reflected in the card: an explicit, audited update rather than
+    silent adoption via mtime rehydrate.
+    """
+    new_core = identity_core_hash(card)
+    new_seed = identity_seed_hash(card)
+    stored_seed = config.get("identity_seed_hash")
+    if stored_seed is not None and new_seed != stored_seed:
+        raise ValueError("Seed identity fields (name, birthday) cannot be changed.")
+    authorized = config.setdefault("identity_core_authorized_hashes", [])
+    if new_core not in authorized:
+        authorized.append(new_core)
+    config["identity_core_hash"] = new_core
+    audit = config.setdefault("identity_update_audit", [])
+    audit.append({
+        "at": datetime.now(timezone.utc).isoformat(),
+        "actor": actor,
+        "reason": reason,
+        "core_hash": new_core,
+    })
+    connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+    return {"authorized": True, "core_hash": new_core, "audit_entries": len(audit)}
 
 
 def build_identity_anchor(card, state):
@@ -289,6 +378,19 @@ def runtime_config(connection, character_id=None):
         connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     if behavior.ensure_default(config, datetime.now(timezone.utc)) or behavior.ensure_default_capabilities(config):
         connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+    if not config.get("lifecycle") and "identity_seed_hash" not in config:
+        card_path = Path(config["card"])
+        if card_path.is_file():
+            loaded = golem.load_character(card_path, config.get("slug"))
+            config["identity_seed_hash"] = identity_seed_hash(loaded)
+            config["identity_core_hash"] = identity_core_hash(loaded)
+            config["identity_core_authorized_hashes"] = [config["identity_core_hash"]]
+            connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+    elif (not config.get("lifecycle") and config.get("identity_seed_hash")
+          and config.get("profile")):
+        card_path = Path(config["card"])
+        if card_path.is_file():
+            verify_identity_core(config, golem.load_character(card_path, config.get("slug")))
     return config
 
 
@@ -325,6 +427,10 @@ def setup(connection, args, now):
         "idle_at": (now + timedelta(seconds=args.idle_seconds)).timestamp(),
     }
     behavior.ensure_default(config, now)
+    loaded_card = golem.load_character(card, slug)
+    config["identity_seed_hash"] = identity_seed_hash(loaded_card)
+    config["identity_core_hash"] = identity_core_hash(loaded_card)
+    config["identity_core_authorized_hashes"] = [config["identity_core_hash"]]
     load_cached_character(config, connection)
     connection.execute("CREATE TABLE runtime (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)")
     connection.execute("""

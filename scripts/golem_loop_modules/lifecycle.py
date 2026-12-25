@@ -1324,6 +1324,13 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True, 
         "subjective_elapsed": golem_time.human_duration(elapsed_seconds * time_scale),
         "time_scale": time_scale,
     }
+    # A wall clock, when the character's home timezone is known (runtime
+    # config wins over the card, so a host can relocate a character without
+    # editing her card). Gaps alone collapse a rapid batch of messages
+    # describing hours of scenes into "moments" with no time of day.
+    timezone_name = config.get("timezone") or card.get("timezone")
+    if timezone_name:
+        scene_time.update(golem_time.local_clock(at, timezone_name))
     if last_contact:
         gap = at.timestamp() - last_contact["due"]
         scene_time["seconds_since_last_incoming"] = gap

@@ -263,6 +263,52 @@ class TestGoalEvolution(unittest.TestCase):
         anonymous = turn("anonymous", 122, "incoming")
         self.assertNotIn("last_time_with_this_person", anonymous["scene_time"])
 
+    def test_card_timezone_puts_a_local_wall_clock_in_scene_time(self):
+        # 2026-12-25T02:27:46Z is Thursday 6:27 PM in Los Angeles. Gaps
+        # alone read "moments" for a rapid batch; the packet must also say
+        # what time of day it is where the character lives.
+        card = self.card.with_name("clock-card.yaml")
+        card.write_text("name: Rowan\ntimezone: America/Los_Angeles\n")
+        db = self.db.with_name("clock.sqlite")
+        start = datetime(2026, 12, 25, 2, 27, 46, tzinfo=timezone.utc)
+        loop.initialize_character(db, card, history_at=start.isoformat())
+
+        def turn(event_id, seconds):
+            seen = []
+
+            def decide(packet):
+                seen.append(packet["dynamic_turn"])
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none"},
+                        "id": event_id}
+
+            loop.wake_character(
+                db, decide, max_events=1, split_cache=True,
+                event={"id": event_id, "kind": "incoming",
+                       "at": (start + timedelta(seconds=seconds)).isoformat(),
+                       "text": "A photo of the tree."})
+            return seen[0]
+
+        first = turn("tree-photo", 0)
+        self.assertEqual(first["scene_time"]["now_where_you_are"],
+                         "2026-12-24T18:27:46-08:00")
+        self.assertEqual(first["scene_time"]["weekday"], "Thursday")
+        self.assertEqual(first["scene_time"]["date"], "2026-12-24")
+        self.assertEqual(first["scene_time"]["time"], "6:27 PM")
+        self.assertEqual(first["scene_time"]["timezone"], "America/Los_Angeles")
+        self.assertEqual(first["scene_time"]["part_of_day"], "evening")
+        self.assertIn("depict an earlier moment", first["reply_guidance"]["clock"])
+
+        rapid = turn("desk-photo", 38)
+        self.assertEqual(rapid["scene_time"]["time"], "6:28 PM")
+        self.assertEqual(rapid["scene_time"]["part_of_day"], "evening")
+        self.assertEqual(rapid["scene_time"]["since_someone_last_spoke"], "moments")
+
+    def test_unknown_card_timezone_fails_loudly_instead_of_dropping_the_clock(self):
+        from scripts import golem_time
+        with self.assertRaisesRegex(ValueError, "unknown timezone"):
+            golem_time.local_clock(
+                datetime(2026, 12, 25, tzinfo=timezone.utc), "Not/A_Zone")
+
     def test_remember_entry_repaired_through_real_wake(self):
         # Alias keys and unknown keys in a remember entry are repaired by the
         # loop; the memory lands with canonical fields.

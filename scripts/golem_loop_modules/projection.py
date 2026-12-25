@@ -504,6 +504,16 @@ def pending_request(connection):
                 "positive duration_seconds in the same decision as the reply. Choose a duration that fits "
                 "their plans and the scene. Being tucked in or saying good night can leave them awake."
             )
+        if request.get("scene_time", {}).get("now_local"):
+            request["reply_guidance"]["clock"] = (
+                "scene_time.now_where_you_are, weekday, date, time and part_of_day are the wall clock "
+                "where you live; trust them for what time of day it is and how much of the day remains. "
+                "A message or photo arriving now may depict an earlier moment: the moment it was sent "
+                "is not automatically the moment it shows, and a depicted scene is not the last one "
+                "unless the sender says so. Messages arriving minutes apart are minutes apart, even "
+                "when the scenes they describe span hours; do not close the day, or reopen it, on the "
+                "strength of a single arrival."
+            )
         if request.get("scene_time", {}).get("previous_contact"):
             request["reply_guidance"]["continuity"] = (
                 "Use scene_time.last_time_with_this_person to judge the pause with this person: elapsed is the plain "
@@ -1634,6 +1644,10 @@ def _plain_scene_time(scene_time):
         "subjective_since_last_incoming": "how_long_that_felt",
         "subjective_elapsed": "how_long_it_felt",
         "time_scale": "how_time_is_moving_for_you",
+        "now_local": "now_where_you_are",
+        "local_weekday": "weekday",
+        "local_date": "date",
+        "local_time": "time",
     }
     plain = {}
     for key, value in scene_time.items():

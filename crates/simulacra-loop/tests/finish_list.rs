@@ -1,7 +1,7 @@
 //! Tests for the 11 finish-list repair items (Rust port).
 
 use rusqlite::{params, Connection};
-use serde_json::{json, Value as Json};
+use serde_json::json;
 use simulacra_loop::db;
 use simulacra_loop::lifecycle::advance::has_unparked_pending;
 use simulacra_loop::operator_queue;

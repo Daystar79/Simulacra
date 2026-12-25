@@ -488,7 +488,10 @@ impl Default for WakeOptions<'_> {
 /// host prompt needs, without the full tick internals that remain stored in
 /// SQLite. Pass `split_cache` for a KV-cache-ready split.
 pub fn wake_character(db: &Path, decide: &mut dyn FnMut(&Json) -> Result<Json>, options: &mut WakeOptions) -> Result<Json> {
-    let mut adapter = |payload: &Json, _feedback: Option<&str>, _budget: &mut usize| decide(payload);
+    let mut adapter = |payload: &Json, _feedback: Option<&str>, budget: &mut usize| {
+        *budget = budget.saturating_sub(1);
+        decide(payload)
+    };
     wake_character_with_feedback(db, &mut adapter, options, 0)
 }
 

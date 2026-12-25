@@ -2,7 +2,6 @@
 //! `golem_loop_modules/focus.py`, Simulacra@4ffa0a6). Work and feelings live
 //! separately.
 
-use crate::projection::text::message_text;
 use crate::{arr, get_s, Json, LoopError, Result};
 use serde_json::{json, Map};
 use std::collections::BTreeMap;

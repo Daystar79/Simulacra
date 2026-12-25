@@ -244,11 +244,6 @@ pub fn repeated_reply_pattern(events: &[Json], window: usize) -> Json {
         }
     }
     let (latest_reply, latest_event) = replies.last().unwrap();
-    // Describing the voice outright ("Her voice is ...") across the last two
-    // replies is its own echo pattern (Simulacra cb4e725).
-    let repeated_voice_label = replies.len() >= 2 && replies[replies.len() - 2..].iter().all(|(reply, _)| {
-        simulacra_voice::stage_spans(reply).iter().any(|(_, _, inner)| VOICE_LABEL.is_match(inner))
-    });
     let user_text = message_text(latest_event);
     let user_words: HashSet<String> = WORDS
         .find_iter(&user_text.to_lowercase())

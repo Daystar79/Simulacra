@@ -183,7 +183,6 @@ pub fn stage_intake(t: &mut TickContext) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stages::*;
     use serde_json::json;
 
     #[test]

@@ -20,7 +20,7 @@ use simulacra_memory::learning::{
 use simulacra_memory::recall::{physical_intensity, RECENT_MEMORY_DAYS};
 use simulacra_memory::residue;
 use simulacra_goals::goal_evolution as goals;
-use crate::{arr, get, get_b, get_f, get_s, human_duration, parse_event_time_str, s, subjective_time_scale, Json, LoopError, Result};
+use crate::{arr, get_b, get_f, get_s, human_duration, parse_event_time_str, s, subjective_time_scale, Json, LoopError, Result};
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
@@ -168,7 +168,7 @@ pub fn wake_status(conn: &Connection, config: &Json, now: DateTime<Utc>) -> Resu
         }
         return Ok(result);
     }
-    let next_wake = DateTime::<Utc>::from_timestamp_micros(((deadline * 1_000_000.0).round() as i64))
+    let next_wake = DateTime::<Utc>::from_timestamp_micros((deadline * 1_000_000.0).round() as i64)
         .map(|d| crate::py_isoformat(d))
         .unwrap_or_default();
     let mut result = json!({"status": "idle", "wake": false, "next_wake_at": next_wake});
@@ -278,7 +278,7 @@ pub fn advance(
         && (row_due.is_none()
             || (queued_event.as_ref().and_then(|e| e.get("kind")).and_then(|k| k.as_str()) == Some("incoming")
                 && deadline.unwrap() <= row_due.unwrap()));
-    let (event, at) = if let Some(row) = &row {
+    let (event, at) = if let Some(_row) = &row {
         if !autonomous {
             let event: Json = queued_event.clone().unwrap_or_else(|| json!({}));
             let at = DateTime::<Utc>::from_timestamp_micros((row_due.unwrap_or(0.0) * 1_000_000.0).round() as i64).unwrap_or(now);

@@ -12,7 +12,7 @@ use crate::cache::runtime_config;
 use crate::db;
 use crate::wake::sha256_hex;
 use crate::{Json, LoopError, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::json;
 use std::path::Path;
 
@@ -204,6 +204,7 @@ pub fn import_container_file(db_path: &Path, container_path: &Path) -> Result<Js
 mod tests {
     use super::*;
     use crate::db::transaction;
+    use rusqlite::params;
 
     fn seed_db(path: &Path) {
         transaction(path, false, |c| {

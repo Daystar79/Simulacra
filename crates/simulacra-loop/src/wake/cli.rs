@@ -6,7 +6,7 @@ use crate::cache::{runtime_config, setup, SetupArgs};
 use crate::db::{
     self, character_database, compact_event_requests, completed_event, ensure_activity_schema, load_durable, save_durable,
 };
-use crate::cache::{self, authorize_identity_update};
+use crate::cache;
 use simulacra_memory::residue;
 use crate::host_notes;
 use crate::lifecycle::{advance, enqueue, operator_flags, recent_events, resolve};

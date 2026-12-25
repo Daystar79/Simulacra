@@ -18,7 +18,7 @@ use mfp::provenance::{InMemoryLedger, ToolLedger};
 use mfp::tools::file_io::{FileIoConfig, LocalFileIo};
 use mfp::tools::notifications::{GatedNotifier, NotificationChannel, NotificationReceipt, Priority};
 use mfp::tools::web_search::MockWebSearcher;
-use mfp::{MfpDispatcher, MfpTool};
+use mfp::MfpDispatcher;
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -41,7 +41,7 @@ impl NotificationChannel for BehaviorChannel {
     ) -> Result<NotificationReceipt, mfp::MfpError> {
         let db = self.db.lock().unwrap();
         simulacra_loop::behavior::ensure_schema(&db).map_err(|e| mfp::MfpError::tool_failure(e.to_string()))?;
-        let mut config = simulacra_loop::cache::runtime_config(&db, None).map_err(|e| mfp::MfpError::tool_failure(e.to_string()))?;
+        let config = simulacra_loop::cache::runtime_config(&db, None).map_err(|e| mfp::MfpError::tool_failure(e.to_string()))?;
         let settings = config.get("behavior_settings").cloned().unwrap_or(json!({}));
         let (status, _channel) = simulacra_loop::behavior::delivery_policy(
             &db, &settings, &self.recipient, now, true,

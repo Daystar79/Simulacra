@@ -81,7 +81,6 @@ pub fn expression_guidance(snapshot: &Json, medium: Option<&str>) -> Option<Stri
     if get_s(body, "activity") == Some("sleeping") {
         return Some("Use the sleeping posture and breathing. Deliberate gaze, speech and approach require waking.".to_string());
     }
-    let mut cue = String::new();
     let bond = snapshot
         .get("relational_vectors")
         .and_then(|v| v.as_object())
@@ -90,23 +89,23 @@ pub fn expression_guidance(snapshot: &Json, medium: Option<&str>) -> Option<Stri
         .unwrap_or(Json::Object(Map::new()));
     let get_bond = |k: &str| bond.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
     let tel = |k: &str| telemetry.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
-    if get_s(body, "involuntary_response") == Some("freeze") {
-        cue = "Let stillness or a delayed answer carry the moment.".to_string();
+    let mut cue = if get_s(body, "involuntary_response") == Some("freeze") {
+        "Let stillness or a delayed answer carry the moment.".to_string()
     } else if tel("postural_bracing") >= 40.0 {
-        cue = "Consider a held stance, a delayed step, or the effort it takes to sustain eye contact.".to_string();
+        "Consider a held stance, a delayed step, or the effort it takes to sustain eye contact.".to_string()
     } else if tel("energy_expenditure") >= 40.0 || tel("register_shift") >= 56.0 {
-        cue = "Consider where breath interrupts a phrase or effort shifts the speaker’s usual register.".to_string();
+        "Consider where breath interrupts a phrase or effort shifts the speaker’s usual register.".to_string()
     } else if get_bond("emotional_safety") < 35.0 {
-        cue = "Consider preserving distance, looking back to the task, or letting a question go unanswered.".to_string();
+        "Consider preserving distance, looking back to the task, or letting a question go unanswered.".to_string()
     } else if body.get("lingering_arousal").and_then(b).unwrap_or(false) {
-        cue = "Residual warmth can stay private while attention returns to the current topic or task.".to_string();
+        "Residual warmth can stay private while attention returns to the current topic or task.".to_string()
     } else if tel("peripheral_perfusion") >= 62.0 && get_bond("intimacy") >= 50.0 {
-        cue = "Consider whether the character feels at ease enough to relax their stance or voice.".to_string();
+        "Consider whether the character feels at ease enough to relax their stance or voice.".to_string()
     } else if tel("peripheral_perfusion") >= 62.0 {
-        cue = "Consider whether warmth is felt privately or becomes visible in the scene.".to_string();
+        "Consider whether warmth is felt privately or becomes visible in the scene.".to_string()
     } else {
-        cue = "An ordinary pause or an unremarked movement can be enough.".to_string();
-    }
+        "An ordinary pause or an unremarked movement can be enough.".to_string()
+    };
     if medium == Some("text") {
         if get_s(body, "involuntary_response") == Some("freeze") || tel("postural_bracing") >= 40.0 {
             cue = "In text, pressure might shorten an answer or leave the message unanswered.".to_string();
@@ -259,7 +258,7 @@ pub fn intimacy_render(request: &Json, profile: bool) -> Json {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{TimeZone, Utc};
+    use chrono::Utc;
     use serde_json::json;
 
     #[test]

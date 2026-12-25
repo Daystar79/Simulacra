@@ -202,6 +202,25 @@ pub const IDENTITY_EVOLVABLE_FIELDS: &[&str] = &[
     "intimacy_boundaries", "co_residents",
 ];
 
+fn py_json_dumps(value: &Json) -> String {
+    match value {
+        Json::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            let items: Vec<String> = keys
+                .into_iter()
+                .map(|k| format!("{}: {}", serde_json::to_string(k).unwrap_or_default(), py_json_dumps(&map[k])))
+                .collect();
+            format!("{{{}}}", items.join(", "))
+        }
+        Json::Array(arr) => {
+            let items: Vec<String> = arr.iter().map(py_json_dumps).collect();
+            format!("[{}]", items.join(", "))
+        }
+        _ => serde_json::to_string(value).unwrap_or_default(),
+    }
+}
+
 fn hash_fields(card: &Json, fields: &[&str]) -> String {
     let mut core = Map::new();
     for key in fields {
@@ -209,16 +228,8 @@ fn hash_fields(card: &Json, fields: &[&str]) -> String {
             core.insert(key.to_string(), v.clone());
         }
     }
-    let blob = serde_json::to_string(&Json::Object(core)).unwrap_or_default();
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    blob.hash(&mut hasher);
-    format!("{:016x}{:016x}", hasher.finish(), {
-        let mut h2 = std::collections::hash_map::DefaultHasher::new();
-        blob.len().hash(&mut h2);
-        blob.bytes().rev().collect::<Vec<_>>().hash(&mut h2);
-        h2.finish()
-    })
+    let blob = py_json_dumps(&Json::Object(core));
+    crate::wake::sha256_hex(blob.as_bytes())
 }
 
 /// Hash of the immutable seed fields. Never changes after creation.

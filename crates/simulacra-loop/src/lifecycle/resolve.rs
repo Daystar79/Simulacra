@@ -622,7 +622,7 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         if !feedback_warnings.is_empty() {
             result.as_object_mut().unwrap().insert("body_feedback_warnings".to_string(), json!(feedback_warnings));
         }
-        let mut stimulus_effects = experience.get("stimulus").cloned().unwrap_or(Json::Object(Map::new()));
+        let stimulus_effects = experience.get("stimulus").cloned().unwrap_or(Json::Object(Map::new()));
         if !stimulus_effects.is_object() {
             return Err(LoopError::invalid("Experience stimulus must be an object"));
         }
@@ -654,7 +654,6 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
                     experience.as_object_mut().unwrap().insert(k.clone(), v.clone());
                 }
             }
-            stimulus_effects = experience.get("stimulus").cloned().unwrap_or(Json::Object(Map::new()));
         }
         if decision.get("appraisal").is_some() && experience.get("appraisal").is_some() {
             return Err(LoopError::invalid("Supply the turn appraisal once"));
@@ -873,7 +872,7 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
                 Some(q) => timer.min(q),
                 None => timer,
             };
-            let next_wake = DateTime::<Utc>::from_timestamp_micros(((due * 1_000_000.0).round() as i64))
+            let next_wake = DateTime::<Utc>::from_timestamp_micros((due * 1_000_000.0).round() as i64)
                 .map(|d| crate::py_isoformat(d))
                 .unwrap_or_default();
             res.as_object_mut().unwrap().insert("next_wake_at".to_string(), json!(next_wake));

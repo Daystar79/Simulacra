@@ -10,7 +10,7 @@
 use serde_json::{json, Map};
 
 use super::text::inactive_idle;
-use crate::{arr, b, get_b, get_s, obj, s, Json};
+use crate::{arr, b, get_s, obj, s, Json};
 
 pub fn words(identifier: &str) -> String {
     identifier.replace(['_', '-'], " ").trim().to_string()

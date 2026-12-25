@@ -235,7 +235,7 @@ impl MfpDispatcher {
             None => call.await,
         };
 
-        let mut response = match result {
+        let response = match result {
             Ok(mut value) => {
                 // D2: mock results must be unmistakable — the host can refuse to
                 // present them as observation.
@@ -303,7 +303,7 @@ impl MfpDispatcher {
                 );
             }
         }
-        let mut resp = self.dispatch_inner(request, Some(identity), now, true).await;
+        let resp = self.dispatch_inner(request, Some(identity), now, true).await;
         if resp.ok {
             ledger.mark_executed(resp.request_id);
             // update the queued record to executed with the real response

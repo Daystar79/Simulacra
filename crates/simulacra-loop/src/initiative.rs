@@ -4,7 +4,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use rusqlite::{params, Connection, OptionalExtension};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Map};
 
 use simulacra_memory::learning::{contextual_forecast, scores, topic_key};
 use simulacra_memory::recall::{content_terms, cue_occurs};
@@ -261,7 +261,6 @@ pub fn prepare(config: &Json, request: &mut Json, outstanding: &[Json]) {
     }
     options.sort_by(|a, b| b.0.cmp(&a.0));
     options.truncate(2);
-    let at = get_s(request, "at").unwrap_or("").to_string();
     let mut opportunities = Vec::new();
     for (index, (_, option)) in options.iter().enumerate() {
         let topic = _topic(option);

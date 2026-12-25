@@ -1858,7 +1858,7 @@ pub mod learning {
 /// when a turn resolves.
 pub mod residue {
     use super::*;
-    use rusqlite::Connection;
+    use rusqlite::{params, Connection};
 
     /// Fresh enough to matter on the next few turns; older notes need a real match.
     pub const FRESH_SECONDS: f64 = 30.0 * 60.0;
@@ -1889,7 +1889,66 @@ pub mod residue {
             [],
         )?;
         db.execute("CREATE INDEX IF NOT EXISTS decision_residue_at ON decision_residue(at)", [])?;
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS rejection_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_id TEXT,
+                at TEXT NOT NULL,
+                gate TEXT NOT NULL,
+                reason TEXT NOT NULL DEFAULT '',
+                detail TEXT NOT NULL DEFAULT ''
+            )",
+            [],
+        )?;
+        db.execute("CREATE INDEX IF NOT EXISTS rejection_log_at ON rejection_log(at)", [])?;
         Ok(())
+    }
+
+    /// Record a gate rejection or annulled choice in a queryable log.
+    pub fn record_rejection(db: &Connection, event_id: Option<&str>, gate: &str, reason: &str, detail: &str, at: &str) -> Result<()> {
+        ensure_schema(db)?;
+        db.execute(
+            "INSERT INTO rejection_log (event_id, at, gate, reason, detail) VALUES (?, ?, ?, ?, ?)",
+            params![event_id, at, gate, reason, detail],
+        )?;
+        Ok(())
+    }
+
+    /// Aggregate rejection log for host review.
+    pub fn rejection_summary(db: &Connection, limit: i64) -> Result<Value> {
+        ensure_schema(db)?;
+        let mut stmt = db.prepare(
+            "SELECT gate, reason, count(*) FROM rejection_log GROUP BY gate, reason ORDER BY count(*) DESC",
+        )?;
+        let by_gate: Vec<Value> = stmt
+            .query_map([], |r| {
+                Ok(json!({
+                    "gate": r.get::<_, String>(0)?,
+                    "reason": r.get::<_, String>(1)?,
+                    "count": r.get::<_, i64>(2)?,
+                }))
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut rstmt = db.prepare(
+            "SELECT event_id, at, gate, reason, detail FROM rejection_log ORDER BY id DESC LIMIT ?",
+        )?;
+        let recent: Vec<Value> = rstmt
+            .query_map([limit.max(1)], |r| {
+                Ok(json!({
+                    "event_id": r.get::<_, Option<String>>(0)?,
+                    "at": r.get::<_, String>(1)?,
+                    "gate": r.get::<_, String>(2)?,
+                    "reason": r.get::<_, String>(3)?,
+                    "detail": r.get::<_, String>(4)?,
+                }))
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+        let total: i64 = db.query_row("SELECT count(*) FROM rejection_log", [], |r| r.get(0))?;
+        Ok(json!({
+            "total_rejections": total,
+            "by_gate": by_gate,
+            "recent": recent,
+        }))
     }
 
     fn clip(text: &str, limit: usize) -> String {

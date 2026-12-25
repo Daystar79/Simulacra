@@ -759,8 +759,16 @@ pub fn rules_banned_lists() -> RulesBannedLists {
         ],
     };
     if let Ok(path) = std::env::var("SIMULACRA_RULES_INDEX") {
-        if let Ok(text) = std::fs::read_to_string(path) {
-            if let Ok(rules) = serde_yaml::from_str::<Value>(&text) {
+        // Fail loud: a broken rules file must surface as an error, never
+        // silently disable enforcement by falling back to defaults.
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("SIMULACRA_RULES_INDEX file cannot be read ({path}): {e}"));
+        let rules: Value = serde_yaml::from_str(&text)
+            .unwrap_or_else(|e| panic!("SIMULACRA_RULES_INDEX failed to parse ({path}): {e}"));
+        if !rules.is_object() {
+            panic!("SIMULACRA_RULES_INDEX must contain a YAML mapping ({path})");
+        }
+        {
                 if let Some(hard_bans) = obj(&rules, "system_integrity").and_then(|s| obj_in(s, "hard_bans")) {
                     let labels = clean_str_list(hard_bans.get("psychological_labels").unwrap_or(&Value::Null));
                     if !labels.is_empty() {
@@ -777,7 +785,6 @@ pub fn rules_banned_lists() -> RulesBannedLists {
                         lists.banned_markers = markers;
                     }
                 }
-            }
         }
     }
     lists

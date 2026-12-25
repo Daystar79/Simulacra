@@ -126,6 +126,9 @@ pub fn load_cached_character(
         }
     }
     let card = golem::load_character(&card_path, get_s(config, "slug"))?;
+    if config.get("profile").and_then(b).unwrap_or(false) {
+        verify_identity_core(config, &card)?;
+    }
     let (mut state, durable) = if let Some(durable) = &durable {
         (golem::overlay_durable(&card, Some(durable), config.get("goal_changes"))?, Some(durable.clone()))
     } else {
@@ -186,6 +189,111 @@ pub fn migrate_runtime_row(conn: &Connection, config: &mut Json) -> Result<()> {
     )?;
     conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&*config)?])?;
     Ok(())
+}
+
+/// Seed identity fields: immutable after creation (outside tampering only).
+pub const IDENTITY_SEED_FIELDS: &[&str] = &["name", "call_name", "birthday"];
+
+/// Evolvable identity fields: can change via the sanctioned identity-update path.
+pub const IDENTITY_EVOLVABLE_FIELDS: &[&str] = &[
+    "cognitive_bias", "cognitive_gift", "voice", "cultural_bias",
+    "depth_of_knowledge", "history_anchors", "physical",
+    "pleasure_sources", "physical_pleasure_sources", "sexual_pleasure_sources",
+    "intimacy_boundaries", "co_residents",
+];
+
+fn hash_fields(card: &Json, fields: &[&str]) -> String {
+    let mut core = Map::new();
+    for key in fields {
+        if let Some(v) = card.get(*key) {
+            core.insert(key.to_string(), v.clone());
+        }
+    }
+    let blob = serde_json::to_string(&Json::Object(core)).unwrap_or_default();
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    blob.hash(&mut hasher);
+    format!("{:016x}{:016x}", hasher.finish(), {
+        let mut h2 = std::collections::hash_map::DefaultHasher::new();
+        blob.len().hash(&mut h2);
+        blob.bytes().rev().collect::<Vec<_>>().hash(&mut h2);
+        h2.finish()
+    })
+}
+
+/// Hash of the immutable seed fields. Never changes after creation.
+pub fn identity_seed_hash(card: &Json) -> String {
+    hash_fields(card, IDENTITY_SEED_FIELDS)
+}
+
+/// Hash of all identity-core fields. May be updated via the sanctioned path.
+pub fn identity_core_hash(card: &Json) -> String {
+    let mut all: Vec<&str> = IDENTITY_SEED_FIELDS.to_vec();
+    all.extend_from_slice(IDENTITY_EVOLVABLE_FIELDS);
+    hash_fields(card, &all)
+}
+
+/// Verify card integrity against stored hashes.
+///
+/// The seed hash must never change. The core hash may differ only if an
+/// authorized identity update was recorded (see `authorize_identity_update`).
+pub fn verify_identity_core(config: &Json, card: &Json) -> Result<()> {
+    if let Some(stored_seed) = get_s(config, "identity_seed_hash") {
+        if identity_seed_hash(card) != stored_seed {
+            return Err(LoopError::invalid(
+                "Character card seed identity (name, birthday) has changed. This cannot be altered through any sanctioned path.",
+            ));
+        }
+    }
+    if let Some(stored_core) = get_s(config, "identity_core_hash") {
+        let current_core = identity_core_hash(card);
+        if current_core != stored_core {
+            let authorized = arr(config.get("identity_core_authorized_hashes").unwrap_or(&Json::Null))
+                .iter()
+                .filter_map(|v| v.as_str())
+                .collect::<std::collections::HashSet<_>>();
+            if !authorized.contains(current_core.as_str()) {
+                return Err(LoopError::invalid(
+                    "Character card identity core has changed outside the sanctioned path. Use identity-update to authorize legitimate identity evolution, or restore the original card fields.",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Sanctioned path for identity evolution: record the new core hash as authorized.
+pub fn authorize_identity_update(
+    conn: &Connection, config: &mut Json, card: &Json, actor: &str, reason: &str,
+) -> Result<Json> {
+    let new_core = identity_core_hash(card);
+    let new_seed = identity_seed_hash(card);
+    if let Some(stored_seed) = get_s(config, "identity_seed_hash") {
+        if new_seed != stored_seed {
+            return Err(LoopError::invalid("Seed identity fields (name, birthday) cannot be changed."));
+        }
+    }
+    let obj = config.as_object_mut().ok_or_else(|| LoopError::invalid("config must be an object"))?;
+    let authorized = obj.entry("identity_core_authorized_hashes".to_string()).or_insert(Json::Array(vec![]));
+    if let Some(a) = authorized.as_array_mut() {
+        if !a.iter().any(|v| v.as_str() == Some(new_core.as_str())) {
+            a.push(json!(new_core));
+        }
+    }
+    obj.insert("identity_core_hash".to_string(), json!(new_core));
+    let audit_entry = json!({
+        "at": crate::py_isoformat(chrono::Utc::now()),
+        "actor": actor,
+        "reason": reason,
+        "core_hash": new_core,
+    });
+    let audit = obj.entry("identity_update_audit".to_string()).or_insert(Json::Array(vec![]));
+    if let Some(a) = audit.as_array_mut() {
+        a.push(audit_entry.clone());
+    }
+    let audit_len = audit.as_array().map(|a| a.len()).unwrap_or(0);
+    conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(config)?])?;
+    Ok(json!({"authorized": true, "core_hash": new_core, "audit_entries": audit_len}))
 }
 
 /// Extract core identity and voice constraints without dumping full memories or history.
@@ -308,6 +416,31 @@ pub fn runtime_config(conn: &Connection, character_id: Option<&str>) -> Result<J
     }
     // C3: read paths never seed autonomy. behavior_settings appear only via
     // init (setup) or an explicit `migrate` / configure-behavior.
+    if config.get("lifecycle").is_none() && config.get("identity_seed_hash").is_none() {
+        if let Some(card_path) = get_s(&config, "card") {
+            let path = PathBuf::from(card_path);
+            if path.is_file() {
+                let loaded = golem::load_character(&path, get_s(&config, "slug"))?;
+                let seed = identity_seed_hash(&loaded);
+                let core = identity_core_hash(&loaded);
+                config.as_object_mut().unwrap().insert("identity_seed_hash".to_string(), json!(seed));
+                config.as_object_mut().unwrap().insert("identity_core_hash".to_string(), json!(core));
+                config.as_object_mut().unwrap().insert("identity_core_authorized_hashes".to_string(), json!([core]));
+                conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&config)?])?;
+            }
+        }
+    } else if config.get("lifecycle").is_none()
+        && config.get("identity_seed_hash").is_some()
+        && config.get("profile").and_then(b).unwrap_or(false)
+    {
+        if let Some(card_path) = get_s(&config, "card") {
+            let path = PathBuf::from(card_path);
+            if path.is_file() {
+                let loaded = golem::load_character(&path, get_s(&config, "slug"))?;
+                verify_identity_core(&config, &loaded)?;
+            }
+        }
+    }
     Ok(config)
 }
 
@@ -385,6 +518,12 @@ pub fn setup(conn: &Connection, args: &SetupArgs, now: DateTime<Utc>) -> Result<
     );
     let mut config = Json::Object(config);
     crate::behavior::ensure_default(&mut config, now)?;
+    let loaded_card = golem::load_character(&card, slug.as_deref())?;
+    let seed = identity_seed_hash(&loaded_card);
+    let core = identity_core_hash(&loaded_card);
+    config.as_object_mut().unwrap().insert("identity_seed_hash".to_string(), json!(seed));
+    config.as_object_mut().unwrap().insert("identity_core_hash".to_string(), json!(core));
+    config.as_object_mut().unwrap().insert("identity_core_authorized_hashes".to_string(), json!([core]));
     load_cached_character(&config, Some(conn))?;
     conn.execute("CREATE TABLE runtime (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)", [])?;
     conn.execute(

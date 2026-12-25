@@ -26,6 +26,18 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
+/// True when a pending event is not parked by the operator queue.
+pub fn has_unparked_pending(conn: &Connection) -> Result<bool> {
+    let mut stmt = conn.prepare("SELECT id FROM events WHERE status = 'pending'")?;
+    let ids: Vec<String> = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<std::result::Result<_, _>>()?;
+    for id in ids {
+        if !crate::operator_queue::is_parked(conn, &id)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Next queued event due at or before `now` (incoming first, then rowid).
 pub fn next_queued_event(conn: &Connection, now: DateTime<Utc>) -> Result<Option<Json>> {
     let row = conn
@@ -79,10 +91,7 @@ pub fn wake_status(conn: &Connection, config: &Json, now: DateTime<Utc>) -> Resu
     if crate::world::pending(conn, config)? {
         dispatch.insert("world_action_due".to_string(), json!(true));
     }
-    if conn
-        .query_row("SELECT 1 FROM events WHERE status='pending' LIMIT 1", [], |r| r.get::<_, i64>(0))
-        .is_ok()
-    {
+    if has_unparked_pending(conn)? {
         let mut result = json!({"status": "ready", "wake": true, "reason": "pending_decision"});
         result.as_object_mut().unwrap().extend(dispatch.clone());
         return Ok(result);
@@ -172,10 +181,7 @@ pub fn wake_status(conn: &Connection, config: &Json, now: DateTime<Utc>) -> Resu
 pub fn scheduled_sleep_maintenance(
     conn: &Connection, config: &Json, now: DateTime<Utc>,
 ) -> Result<(String, Option<Json>, Option<DateTime<Utc>>)> {
-    if conn
-        .query_row("SELECT 1 FROM events WHERE status='pending' LIMIT 1", [], |r| r.get::<_, i64>(0))
-        .is_ok()
-    {
+    if has_unparked_pending(conn)? {
         return Ok(("waiting_for_host".to_string(), None, None));
     }
     let sleep = active_activity(conn)?;
@@ -255,10 +261,7 @@ pub fn advance(
     conn: &Connection, config: &mut Json, now: DateTime<Utc>, allow_idle: bool, allow_autonomous: bool,
     world_snapshot: Option<&Json>,
 ) -> Result<Json> {
-    if conn
-        .query_row("SELECT 1 FROM events WHERE status = 'pending' LIMIT 1", [], |r| r.get::<_, i64>(0))
-        .is_ok()
-    {
+    if has_unparked_pending(conn)? {
         return Ok(json!({"status": "waiting_for_host"}));
     }
     recover_missed_activity_completion(conn, &config["history"])?;

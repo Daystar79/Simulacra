@@ -63,7 +63,7 @@ impl Drop for FileLock {
 /// Open a runtime connection with the WAL pragmas the Python loop sets.
 pub fn runtime_connection(db: &Path) -> Result<Connection> {
     let conn = Connection::open(db)?;
-    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;")?;
+    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;")?;
     Ok(conn)
 }
 
@@ -209,6 +209,7 @@ pub fn ensure_activity_schema(conn: &Connection) -> Result<()> {
     behavior::ensure_schema(conn)?;
     ensure_durable_schema(conn)?;
     residue::ensure_schema(conn)?;
+    crate::operator_queue::initialize(conn)?;
     if conn
         .query_row("SELECT 1 FROM sqlite_master WHERE name='events' AND type='table'", [], |r| r.get::<_, i64>(0))
         .is_ok()
@@ -644,6 +645,199 @@ pub fn last_incoming(conn: &Connection, at: f64, speaker: Option<&str>) -> Resul
         })
         .optional()?;
     Ok(row)
+}
+
+/// Ledger contract: the events table is the append-mostly source of truth.
+/// Cross-table references to events(id) are by convention (not enforced FKs)
+/// except request_archive.event_id. Status/request/decision update in place;
+/// request compaction rewrites events.request in place (original preserved in
+/// request_archive.compressed). Deletion paths exist for lifecycle transitions.
+pub const LEDGER_CONTRACT: &str = r#"{
+  "events": {
+    "role": "append-mostly ledger; status/request/decision update in place",
+    "references_from": [
+      "observations.event_id",
+      "memories.event_id",
+      "activities.start_event_id",
+      "activities.due_event_id",
+      "activities.end_event_id",
+      "notebook.event_id",
+      "decision_residue.event_id",
+      "request_archive.event_id (enforced FK)"
+    ]
+  },
+  "request_archive": {
+    "role": "zlib-compressed originals of compacted events.request; append-only"
+  }
+}"#;
+
+/// Run SQLite integrity_check, FK audit, and ledger sanity on one database.
+pub fn integrity_check(db: &std::path::Path) -> Result<Json> {
+    let db = db.to_path_buf();
+    if !db.is_file() {
+        return Err(crate::LoopError::invalid(format!("Database not found: {}", db.display())));
+    }
+    let conn = Connection::open(&db)?;
+    let mut result = json!({"database": db.display().to_string()});
+
+    let mut ic_stmt = conn.prepare("PRAGMA integrity_check")?;
+    let ic: Vec<String> = ic_stmt
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    let integrity_ok = ic.iter().all(|s| s == "ok");
+    result["integrity_check"] = json!(ic);
+    result["integrity_ok"] = json!(integrity_ok);
+
+    let mut fk_stmt = conn.prepare("PRAGMA foreign_key_check")?;
+    let fk_rows: Vec<Json> = fk_stmt
+        .query_map([], |r| {
+            Ok(json!({
+                "table": r.get::<_, String>(0)?,
+                "rowid": r.get::<_, i64>(1)?,
+                "parent": r.get::<_, String>(2)?,
+                "fkid": r.get::<_, i64>(3)?,
+            }))
+        })?
+        .collect::<std::result::Result<_, _>>()?;
+    result["foreign_key_violations"] = json!(fk_rows);
+    result["foreign_keys_ok"] = json!(fk_rows.is_empty());
+
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")?
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    result["tables"] = json!(tables);
+
+    if conn.query_row(
+        "SELECT 1 FROM sqlite_master WHERE name='events' AND type='table'", [], |r| r.get::<_, i64>(0),
+    ).is_ok() {
+        let mut counts = Map::new();
+        for status in ["queued", "pending", "resolved", "failed", "maintained", "cancelled"] {
+            let n: i64 = conn.query_row(
+                "SELECT count(*) FROM events WHERE status=?", params![status], |r| r.get(0),
+            )?;
+            counts.insert(status.to_string(), json!(n));
+        }
+        let total: i64 = conn.query_row("SELECT count(*) FROM events", [], |r| r.get(0))?;
+        counts.insert("total".to_string(), json!(total));
+        result["event_counts"] = Json::Object(counts);
+        let dangling: i64 = conn.query_row(
+            "SELECT count(*) FROM events WHERE status='pending' AND (request IS NULL OR request='')", [], |r| r.get(0),
+        )?;
+        result["pending_without_request"] = json!(dangling);
+    }
+
+    result["ok"] = json!(integrity_ok && fk_rows.is_empty());
+    result["ledger_contract"] = serde_json::from_str(LEDGER_CONTRACT).unwrap_or(json!({}));
+    Ok(result)
+}
+
+/// Reconstruct memories from resolved event decisions in the ledger.
+pub fn rebuild_state_from_ledger(db: &std::path::Path) -> Result<Json> {
+    let conn = runtime_connection(db)?;
+    let rows: Vec<(String, String)> = conn
+        .prepare("SELECT id, decision FROM events WHERE status='resolved' AND decision IS NOT NULL")?
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    let events_scanned = rows.len();
+    let mut rebuilt = 0i64;
+    for (event_id, decision_str) in &rows {
+        let Ok(decision) = serde_json::from_str::<Json>(decision_str) else { continue };
+        let Some(remember) = decision.get("remember") else { continue };
+        let items: Vec<&Json> = match remember {
+            Json::Object(_) => vec![remember],
+            Json::Array(a) => a.iter().collect(),
+            _ => continue,
+        };
+        for item in items {
+            let summary = item.get("summary").and_then(|s| s.as_str())
+                .or_else(|| item.get("text").and_then(|s| s.as_str()))
+                .or_else(|| item.get("content").and_then(|s| s.as_str()))
+                .unwrap_or("");
+            if summary.is_empty() { continue; }
+            let mem_id = item.get("id").and_then(|s| s.as_str()).unwrap_or("").to_string();
+            let mem_id = if mem_id.is_empty() { format!("mem:{event_id}") } else { mem_id };
+            let kind = item.get("kind").and_then(|s| s.as_str()).unwrap_or("detailed");
+            let reason = item.get("reason").and_then(|s| s.as_str()).unwrap_or("Rebuilt from ledger");
+            let cues = item.get("cues").cloned().unwrap_or(json!([]));
+            let at = item.get("at").and_then(|s| s.as_str()).unwrap_or(event_id).to_string();
+            conn.execute(
+                "INSERT OR IGNORE INTO memories (id, kind, summary, reason, cues, created_at, event_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                params![mem_id, kind, summary, reason, serde_json::to_string(&cues)?, at, event_id],
+            )?;
+            rebuilt += 1;
+        }
+    }
+    Ok(json!({
+        "database": db.display().to_string(),
+        "events_scanned": events_scanned,
+        "memories_rebuilt": rebuilt,
+    }))
+}
+
+/// Detect and repair divergence between the memories table and durable_state.
+pub fn reconcile_memory_stores(conn: &Connection) -> Result<Json> {
+    let mut durable = load_durable(conn)?.unwrap_or_else(|| json!({
+        "schema_version": 2, "revision": 0, "memories": {}
+    }));
+    let table_rows: Vec<(String, String, String, String, String, String)> = conn
+        .prepare("SELECT id, kind, summary, reason, cues, created_at FROM memories")?
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?,
+            ))
+        })?
+        .collect::<std::result::Result<_, _>>()?;
+    let table_ids: std::collections::HashSet<&str> = table_rows.iter().map(|r| r.0.as_str()).collect();
+
+    let durable_memories = durable.get("memories").cloned().unwrap_or(json!({}));
+    let mut durable_ids = std::collections::HashSet::new();
+    if let Some(obj) = durable_memories.as_object() {
+        for (_kind, list) in obj {
+            if let Some(arr) = list.as_array() {
+                for entry in arr {
+                    if let Some(id) = entry.get("id").and_then(|s| s.as_str()) {
+                        durable_ids.insert(id.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    let missing_in_durable: Vec<&str> = table_ids.iter().filter(|id| !durable_ids.contains(**id)).copied().collect();
+    let missing_in_table: Vec<&String> = durable_ids.iter().filter(|id| !table_ids.contains(id.as_str())).collect();
+
+    let mut repaired = 0i64;
+    for row in &table_rows {
+        if missing_in_durable.contains(&row.0.as_str()) {
+            let entry = json!({
+                "id": row.0, "kind": row.1, "summary": row.2, "reason": row.3,
+                "cues": serde_json::from_str::<Json>(&row.4).unwrap_or(json!([])),
+                "at": row.5,
+            });
+            if sim_mem_add_memory(&mut durable, &entry) {
+                repaired += 1;
+            }
+        }
+    }
+    if repaired > 0 {
+        save_durable(conn, &durable)?;
+    }
+
+    let in_sync = missing_in_durable.is_empty() && missing_in_table.is_empty();
+    Ok(json!({
+        "table_entries": table_ids.len(),
+        "durable_entries": durable_ids.len(),
+        "missing_in_durable": missing_in_durable.len(),
+        "missing_in_table": missing_in_table.len(),
+        "repaired": repaired,
+        "in_sync": in_sync,
+    }))
+}
+
+fn sim_mem_add_memory(durable: &mut Json, entry: &Json) -> bool {
+    simulacra_memory::golem_memory::add_memory(durable, entry).unwrap_or(false)
 }
 
 #[cfg(test)]

@@ -677,7 +677,22 @@ fn wake_with_connection(
                     resolve_error = Some(err.to_string());
                     continue;
                 }
-                Err(err) => return Err(err),
+                Err(err) => {
+                    // Record the failure in the operator queue (separate transaction)
+                    // so a dead host leaves a parked trail instead of bricking the character.
+                    let park_limit = runtime_config(conn, None)
+                        .ok()
+                        .and_then(|c| c.get("operator_park_limit").and_then(|v| v.as_i64()))
+                        .unwrap_or(3) as u32;
+                    let _ = staged_transaction(conn, |conn| {
+                        crate::operator_queue::record_failure(
+                            conn, &event_id, "resolve", &err.to_string(),
+                            &format!("wake:{event_id}"), park_limit, Utc::now(),
+                        )?;
+                        Ok(())
+                    });
+                    return Err(err);
+                }
             }
         };
         if result.get("remembered").and_then(|r| r.as_array()).map(|a| !a.is_empty()).unwrap_or(false) {

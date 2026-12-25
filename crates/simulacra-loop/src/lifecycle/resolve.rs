@@ -307,6 +307,12 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
     let mut learning = learning;
     if let Some(res) = &resolution {
         if get_s(res, "status") == Some("blocked") || get_s(res, "status") == Some("unavailable") {
+            let status = get_s(res, "status").unwrap_or("").to_string();
+            let choice_id = choice.as_ref().and_then(|c| get_s(c, "id").map(|s| s.to_string())).unwrap_or_default();
+            let _ = residue::record_rejection(
+                conn, Some(&event_id), "behavior_gate", &status,
+                &format!("choice={choice_id}"), &crate::py_isoformat(chrono::Utc::now()),
+            );
             // Keep the attempted choice in the ledger. Its claimed consequences
             // cannot change the body or persist as accomplished work.
             let stripped: Map<String, Json> = decision
@@ -478,6 +484,9 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
     if meal_recorded && b(&body_check["ate"]) == Some(false) {
         return Err(LoopError::invalid("Food intake is recorded this turn; body_check.ate contradicts the record"));
     }
+    if b(&body_check["ate"]) == Some(true) && !meal_recorded {
+        return Err(LoopError::invalid("body_check.ate is asserted without food intake this turn"));
+    }
     let sleeping_now = activity_transition.as_ref().and_then(|t| get_s(t, "state")) == Some("sleeping") || slept_during_tick;
     if b(&body_check["slept"]) == Some(true) && !sleeping_now {
         return Err(LoopError::invalid("body_check.slept is asserted without a sleeping activity this turn"));
@@ -485,6 +494,14 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
     if get_s(&body_check, "sensation") == Some("felt") && !observed_keys.iter().any(|k| fields.contains(k.as_str())) {
         return Err(LoopError::invalid("body_check.sensation is \"felt\" without a bodily field in experience.stimulus"));
     }
+    // Verification contract (documented per finish-list item 8):
+    // - ate=False with recorded food: rejected (above)
+    // - ate=True without food: rejected (above)
+    // - slept=True without sleeping activity: rejected (above)
+    // - sensation="felt" without bodily stimulus: rejected (above)
+    // - slept=False during sleep and sensation="none" with bodily stimulus are
+    //   NOT rejected: the host may legitimately override these, and the body
+    //   tick already integrates stimulus independently of the assertion.
     let pressing = request.get("pressing_needs").cloned().unwrap_or(Json::Array(vec![]));
     if !arr(&pressing).is_empty() && get_s(&request["event"], "kind") == Some("idle") {
         let deferral_val = decision.get("need_deferral").cloned().unwrap_or(Json::Null);
@@ -897,6 +914,7 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         &original_decision,
         matches!(resolution, Some(ref r) if ["blocked", "unavailable"].contains(&get_s(r, "status").unwrap_or(""))),
     )?;
+    crate::operator_queue::record_success(conn, &event_id)?;
     Ok(result)
 }
 

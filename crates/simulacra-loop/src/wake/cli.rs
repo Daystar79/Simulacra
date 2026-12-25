@@ -4,8 +4,10 @@
 use super::{bind_host_context, check_character_wake, get_str, maintain_character, merge_tag_json, verify_host_context, with_transaction, ContextFile};
 use crate::cache::{runtime_config, setup, SetupArgs};
 use crate::db::{
-    character_database, compact_event_requests, completed_event, ensure_activity_schema, load_durable, save_durable,
+    self, character_database, compact_event_requests, completed_event, ensure_activity_schema, load_durable, save_durable,
 };
+use crate::cache::{self, authorize_identity_update};
+use simulacra_memory::residue;
 use crate::host_notes;
 use crate::lifecycle::{advance, enqueue, operator_flags, recent_events, resolve};
 use crate::projection::{decision_context, pending_request, prompt_cache_split};
@@ -49,6 +51,9 @@ pub struct CliArgs {
     pub notes_command: Option<String>,
     pub notes_kind: String,
     pub context_guid: Option<String>,
+    pub actor: String,
+    pub reason: String,
+    pub event_id: Option<String>,
 }
 
 impl Default for CliArgs {
@@ -82,6 +87,9 @@ impl Default for CliArgs {
             notes_command: None,
             notes_kind: "continuity".to_string(),
             context_guid: None,
+            actor: "cli".to_string(),
+            reason: String::new(),
+            event_id: None,
         }
     }
 }
@@ -117,6 +125,12 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
     }
     if args.command == "maintenance" {
         return maintain_character(db, args.character_id.as_deref().unwrap_or(""));
+    }
+    if args.command == "integrity-check" {
+        return db::integrity_check(db);
+    }
+    if args.command == "rebuild-state" {
+        return db::rebuild_state_from_ledger(db);
     }
     let no_mirror = matches!(
         args.command.as_str(),
@@ -303,6 +317,31 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
                 return Ok(result);
             }
             "pending" => return Ok(pending_request(conn)?.unwrap_or(Value::Null)),
+            "operator-queue" => return Ok(merge_tag_json(&tag_json, crate::operator_queue::snapshot(conn, args.limit)?)),
+            "operator-retry" => {
+                let event_id = args.event_id.as_ref().ok_or_else(|| LoopError::invalid("operator-retry requires an event ID"))?;
+                return Ok(merge_tag_json(&tag_json, crate::operator_queue::retry_event(
+                    conn, event_id, &args.actor, &args.reason, Utc::now())?));
+            }
+            "operator-clear" => {
+                return Ok(merge_tag_json(&tag_json, crate::operator_queue::clear_parked(
+                    conn, args.event_id.as_deref(), &args.actor, &args.reason, Utc::now())?));
+            }
+            "drift-report" => {
+                return Ok(merge_tag_json(&tag_json, crate::drift::drift_report(conn, &config, args.limit.max(1) as usize)?));
+            }
+            "rejection-summary" => {
+                return Ok(merge_tag_json(&tag_json, residue::rejection_summary(conn, args.limit.max(1))?));
+            }
+            "reconcile-stores" => {
+                return Ok(merge_tag_json(&tag_json, db::reconcile_memory_stores(conn)?));
+            }
+            "identity-update" => {
+                let card = crate::golem::load_character(Path::new(&get_str(&config, "card").unwrap_or_default()), config.get("slug").and_then(|s| s.as_str()))?;
+                let actor = if args.actor.is_empty() { "operator" } else { &args.actor };
+                let reason = if args.reason.is_empty() { "unspecified" } else { &args.reason };
+                return Ok(merge_tag_json(&tag_json, cache::authorize_identity_update(conn, &mut config, &card, actor, reason)?));
+            }
             "timeline" => return Ok(json!(recent_events(conn, args.limit.max(1) as usize, None)?)),
             "learned" => {
                 let topic = args.topic.clone().ok_or_else(|| LoopError::invalid("learned requires a topic"))?;
@@ -358,6 +397,7 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
             "need_deferrals": config.get("need_deferrals").cloned().unwrap_or(json!([])),
             "body_check_stats": config.get("body_check_stats").cloned().unwrap_or(Json::Object(Map::new())),
             "voice_drift_stats": config.get("voice_drift_stats").cloned().unwrap_or(Json::Object(Map::new())),
+            "rejection_summary": residue::rejection_summary(conn, 20)?,
             "recent": recent_events(conn, RECENT_LIMIT, None)?,
         }))
     })
@@ -394,6 +434,15 @@ const KNOWN_COMMANDS: &[&str] = &[
     "compact-history",
     "compress-memories",
     "recalculate-expectations",
+    "operator-queue",
+    "operator-retry",
+    "operator-clear",
+    "integrity-check",
+    "rebuild-state",
+    "reconcile-stores",
+    "drift-report",
+    "rejection-summary",
+    "identity-update",
 ];
 
 // ---------------------------------------------------------------------------
@@ -453,6 +502,9 @@ fn run_cli(argv: &[String]) -> std::result::Result<i32, String> {
             "--limit" => {
                 args.limit = value!("--limit").parse().map_err(|_| "--limit must be an integer".to_string())?
             }
+            "--actor" => args.actor = value!("--actor"),
+            "--reason" => args.reason = value!("--reason"),
+            "--event-id" => args.event_id = Some(value!("--event-id")),
             other if other.starts_with("--") => return Err(format!("unknown option: {other}")),
             other => positional.push(other.to_string()),
         }
@@ -462,6 +514,9 @@ fn run_cli(argv: &[String]) -> std::result::Result<i32, String> {
         return Err("a command is required (init, run, prepare, wake-status, maintenance, status, ...)".to_string());
     }
     args.command = positional.remove(0);
+    if args.command == "operator-retry" && positional.len() == 1 && args.event_id.is_none() {
+        args.event_id = Some(positional.remove(0));
+    }
     if !KNOWN_COMMANDS.contains(&args.command.as_str()) {
         return Err(format!(
             "unknown command: '{}' (known commands: {})",

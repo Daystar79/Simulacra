@@ -17,6 +17,7 @@ pub mod container;
 pub mod db;
 pub mod decision_packet;
 pub mod dreams;
+pub mod drift;
 pub mod drives;
 pub mod focus;
 pub mod golem;

@@ -1,0 +1,248 @@
+# Simulacra character wiring checklist
+# Bring a new character online so every part of the Golem pipeline is actually reached.
+# Field names below were verified with dry-run resolves against a copy of a live character
+# database on 2026-12-26. Copy this file per character and tick items as you go.
+# Standing rule: prefer .yaml over .md for operational docs.
+
+meta:
+  version: 1
+  verified_on: "2026-12-26"
+  runtime: scripts/run.py golem loop
+  note: >-
+    Paths below use <root> for the host folder that holds characters/, host-context/,
+    <name>-chat/ helpers and heartbeat-<name>/. Never edit engine code to wire a host;
+    fix wiring in the host helpers and report engine bugs in bugs.md.
+
+1_profile_and_binding:
+  - id: profile
+    check: Character id is stable, lowercase, and equals the profile directory name under <root>/characters/<id>/.
+  - id: card_log
+    check: character.yaml and character_log.yaml exist; canon_adult/age are correct if adult content is in scope.
+  - id: init_once
+    check: Database initialized exactly once. Never re-run init or bind-context on a live character.
+  - id: context_binding
+    check: Every Golem call passes --context-file <root>/host-context/<id>/context.json. Calls without it are refused.
+  - id: speaker_key
+    check: The listener's relationship key (speaker.key) is stored once and used as relationship_target on every incoming event. Never retarget it.
+    example_event: '{"id": "room-<msg id>", "kind": "incoming", "context": "<his words>", "relationship_target": "<speaker key>"}'
+  - id: shared_lock
+    check: Chat helpers and the heartbeat take the same per-character lock so a tick and a turn never write at once.
+  - id: backups
+    check: Back up with the SQLite online backup API (includes WAL), plus card, log, manifest and checksums, before any restore or migration.
+  - id: db_safety
+    rules:
+      - Never empty or rewrite character_log.yaml; never edit the card, identity, relationship baselines or reading shelf by hand.
+      - Test wiring only on a throwaway copy (e.g. /tmp/<task>-dryrun) made with sqlite3 backup; never resolve test turns on the live DB.
+      - Anything changed by hand (restore, import, correction) gets a host note disclosed to the character in plain language.
+
+2_free_heartbeat:
+  - id: tick_prepare_world
+    check: The free tick runs 'prepare --world <inventory>' (inventory from world-poll.sh --golem), NOT 'run --once'.
+    why: "'run --once' cannot take --world, so idle/due events it prepares carry no world.tools (bugs.md #5). The inventory is frozen when the event is prepared."
+    fallback: Fall back to 'run --once' only if the inventory cannot be built.
+  - id: idle_seconds
+    check: idle_seconds is set as intended (e.g. 300). The tick prepares idle events and never resolves them.
+  - id: single_instance
+    check: Tick holds an instance lock; start/stop/status scripts exist; restart the tick after a box restart.
+  - id: sleep_maintenance
+    check: Local maintenance closes a finished plain sleep only when nothing is pending.
+
+3_host_stance:
+  - id: pass_through
+    check: Host is a permissive pass-through. No outside moral judgments, hedging, disclaimers or therapy-speak; everything comes from the card, log, body, emotions, memories and scene.
+  - id: depiction_ceiling
+    check: The depiction ceiling is explicit in the host guide (e.g. explicit for consenting adults, never fade_to_black unless the character chooses to stop).
+    known_issue: "bugs.md #1-#3: intimacy_render falls back to sfw for human partners, and say.sh does not pass depiction/scene_characters."
+  - id: agency
+    check: The character decides for itself, including refusing.
+
+4_voice_calls:
+  - id: medium_voice
+    check: "say.sh accepts --medium voice and puts medium=voice on the event so native voice-call expression guidance applies."
+  - id: full_loop
+    check: Every inbound voice:<call> message, both live mid-call turns and the end-of-call transcript, runs state -> say.sh --medium voice --id voice-<call>-<n> -> decide -> resolve.
+  - id: spoken_only
+    check: On a live call send only spoken words (says/reply), plain text, no action line or markdown. Still record the physical cue in the decision.
+  - id: call_end
+    check: After 'The call ended.', resolve the end event too; send any follow-up to the written chat.
+  - id: platform_limit
+    check: The platform voice agent may answer directly and only forward some turns; it cannot be forced to route every line through the loop.
+
+5_autonomous_actions:
+  - id: inventory
+    check: world-inventory.json lists the character's tools (id, branch, access, requires_owner_confirmation); world-poll.sh prints a validated inventory.
+  - id: tools_visible
+    check: Prepared requests carry world.tools. A turn can only choose a tool its request lists.
+  - id: choose
+    shape: '{"behavior": {"choice": "select", "branch": "<tool branch>", "reason": "...", "tool_call": {"id": "<tool id>", "arguments": {}}}}'
+    check: The branch matches the tool. A branch without tool_call is only simulated; nothing happens outside.
+  - id: executor
+    check: action-run.sh run claims, executes and records each action; resume replays executed-but-unrecorded results; status is read-only.
+  - id: ledger
+    check: An idempotent action ledger prevents any action from executing twice.
+  - id: write_guard
+    check: Writes are free only inside the character's own spaces (e.g. its site repo, private drafts, its Drive folder). Every other external write, commit, push, publish or message needs the owner's explicit approval.
+  - id: host_steps
+    check: Connector-only steps (Drive, web) return needs_host; finish them with action-run.sh finish <id> <status> "<summary>".
+  - id: world_result
+    check: After a result is recorded, Golem queues a world-result event. Resolve it so the outcome reaches the character.
+  - id: wake_gate
+    check: Autonomous wakes are gated by wake-check.sh; stay silent when wake, delivery_due and world_action_due are all false.
+
+6_reading:
+  - id: shelf
+    check: Reading shelf configured; book paths resolve on this machine (bugs.md #4 hardcoded absolute paths).
+  - id: reading_activity
+    shape: '{"activity": {"op": "start", "id": "reading-<book>-<yyyymmdd-hhmm>", "kind": "reading", "state": "awake", "duration_seconds": 1800, "data": {"book": "<shelf id>"}}}'
+    check: Real reading is a duration activity. Choosing the read branch alone serves no passage.
+  - id: passage_flow
+    check: While active, the next prepared turn carries request.reading; the bookmark advances when a turn that carried a passage resolves.
+  - id: book_id
+    check: data.book must be a real shelf id (or exact title). An unknown or missing book is accepted silently and serves no passage.
+  - id: attention
+    check: The bookmark advances only if focus is on activity:<id> or book:<id>, or no focus is set.
+  - id: finish
+    check: On the due event, complete the reading or extend it.
+
+7_five_senses:
+  senses: [sight, hearing, smell, taste, touch]
+  where:
+    - say.sh --senses '<json>' on incoming events (event stimulus.senses)
+    - experience.stimulus.senses on resolve, with body_check.sensation "felt"
+  observation_shape: '{"intensity": 0-100 integer, "quality": "<allowed>", "cues": ["up to 3 short names"], "sustained": true|false}'
+  qualities:
+    sight: [light, darkness, contrast, color, motion, pattern]
+    hearing: [tone, voice, rhythm, rumble, sharp, muffled]
+    smell: [floral, earthy, smoky, pungent, sweet, sour]
+    taste: [sweet, sour, salty, bitter, umami]
+    touch: [pressure, vibration, texture, warmth, cold, movement, gentle]
+  extras:
+    taste: 'optional aroma: {intensity, quality (smell qualities), cues}'
+    touch: 'optional region (skin or a known body region, left_/right_ allowed) and contact: person|object|unspecified'
+  rules:
+    - Direct scene observations only; never invent ambient stimulus.
+    - Smell + taste blend into flavor; sustained sources adapt; fresh sensory cues trigger memory recall.
+    - While a touch sense trace is active, experience.stimulus.tactile_contact is zeroed; use senses.touch.
+
+8_decision_channels:
+  general_rules:
+    - "body_check {ate: bool, slept: bool, sensation: none|felt} is required on every turn."
+    - Use either presentation or legacy reply, never both (parser error 'Conflicting says fields').
+    - Idle/plan turns take no reply/presentation; use action/outcome and behavior.
+    - Unknown top-level keys are silently ignored, so a misspelled channel looks accepted but records nothing.
+    - A rejected CLI resolve can report only 'database is locked', hiding the real reason (bugs.md #6).
+  channels:
+    appraisal:
+      keys: [appraisal, experience.appraisal]
+      shape: '{"interest": 0-100, "delight": 0-100, ...} integers only; supply in one place only'
+      allowed: [interest, attraction, disgust, unease, uncertainty, anticipation, loss, frustration, delight, relief]
+      when: What the moment means to the character, on almost every waking turn.
+    relationship_change:
+      key: experience.relationship_change
+      shape: '{"delta": {"<dimension>": <signed number>}, "target": "<speaker key, required on idle/plan>", "drift_per_day": {"<dimension>": <rate>}}'
+      dimensions: [emotional_safety, trust, attraction_physical, attraction_emotional, respect_competence, resentment_friction]
+      when: A moment gives real evidence about the bond.
+      gotchas:
+        - Top-level relationship_change is silently ignored.
+        - On incoming turns target defaults to the speaker and must match it.
+        - 1-16 dimensions; values clamp to 0-100; trust and emotional_safety mirror each other on single-axis updates.
+    activity:
+      key: activity
+      ops: [start, interrupt, resume, extend, complete]
+      start_shape: '{"op": "start", "id": "<stable>", "kind": "<sleep|reading|rest|meal|project>", "state": "awake|resting|sleeping", "duration_seconds": <int >= 1>, "data": {...}}'
+      data_fields: [action, expected_outcome, topic, expectation, expectation_context, effects, book]
+      when: Sleep, naps, rest, reading, meals as durations, writing, projects.
+      rules:
+        - Only one activity active at a time.
+        - complete/extend only on the activity's due event; interrupt earlier; resume an interrupted one.
+        - effects supports food_intake only, applied at completion.
+        - Expectation vs outcome is scored on the due event from data.expectation and experience {benefit, cost} (integers 0-100).
+    plans:
+      key: plans
+      shape: '[{"id": "<unique, not idle:...>", "at": "<ISO 8601 with timezone>", "context": "..."}]'
+      when: The character decides or says it will do something later.
+    focus:
+      key: focus
+      shape: '"<one id from attention.available>" | "activity:<id just started>" | null'
+      when: attention.available is offered and attention moves; omit to keep current focus; null lets it go.
+    goal_events:
+      key: goal_events
+      shape: '{"<goal id>": {"evidence": "<required>", "choice": "pursued|passed|prevented", "progress": "...", "status": "active|blocked|dormant|completed|abandoned"}}'
+      when: The character pursues, passes on, or is prevented from a goal, or a goal changes. New goal ids need objective.
+      gotcha: Not goal_updates or goal_event (silently ignored).
+    motivation_events:
+      key: motivation_events
+      shape: '{"<motivation id>": {"evidence": "<required>", "strength": 0-100, "status": "active|dormant|abandoned", "reason": "..."}}'
+      when: A motivation strengthens, fades or forms.
+    learning:
+      key: learning
+      shape: '{"topic": "...", "observation": "<required>", "sources": ["..."]}'
+      when: A fact learned that belongs in knowledge, not only in an episode.
+    notebook:
+      key: notebook
+      shape: '{"write": "<1-4000 chars>"} or {"read": "<=200 chars"} (exactly one)'
+      when: Jotting a note, or looking back through notes.
+    remember:
+      key: remember
+      shape: '{"summary": "...", "reason": "...", "cues": ["..."], "kind": "detailed|footnote"} or a list'
+      when: "A moment worth keeping as an episode. At least one cue; dream: id prefix reserved."
+    need_deferral:
+      key: need_deferral
+      shape: '{"need": "hunger|fatigue|sleep_debt", "reason": "<real reason>"} or a list'
+      when: On idle turns with pressing_needs (sleep_debt > 24, hunger or fatigue > 60) that the character neither addresses nor defers; otherwise the idle is rejected.
+    tactile_contact:
+      key: experience.stimulus.tactile_contact
+      shape: integer 0-100
+      when: Localized touch when no touch sense trace is active. Out-of-range values are silently dropped.
+    thermal_contact:
+      key: experience.stimulus.thermal_contact
+      shape: signed integer -100..100
+      when: Contact warmth or cold. Decimals or out-of-range values are silently ignored.
+    senses:
+      key: experience.stimulus.senses
+      shape: see 7_five_senses
+    body_stimulus:
+      keys: [food_intake, physical_pleasure, sexual_pleasure, social_comfort, playful_stimulation, visceral_comfort, exertion, somatic_map]
+      where: experience.stimulus.<field>
+      rules:
+        - food_intake integer 0-100 with body_check.ate true; sexual activity records both physical_pleasure and sexual_pleasure.
+        - Top-level bodily fields are rejected with 'Move misplaced stimulus fields to experience.stimulus.<field>'.
+    dream:
+      key: dream
+      shape: '{"scene": "<1-2000 chars>", "fragment": "<1-320>", "cues": ["1-8"], "mood": {"<one emotion>": 1-100}}'
+      when: Only on a turn whose request carries dream_opportunity (asleep >= 20 minutes, once per sleep).
+      flow:
+        - Start sleep with activity start, kind sleep, state sleeping, duration_seconds.
+        - During sleep, when dream_opportunity appears, return dream (scene only for a forgotten dream).
+        - Wake with interrupt (someone wakes them) or complete on the sleep due event.
+        - The next turn after waking carries waking_dream {fragment, mood}; the fragment is saved as a dream memory.
+    presentation_vs_reply:
+      rule: Exactly one of presentation {does, feels, tell, says} or legacy reply (+ action). Both is rejected.
+
+9_verification:
+  - id: dry_run
+    check: Copy the DB with the SQLite backup API into /tmp/<task>-dryrun, point helpers at it via SIM_ROOT/LOCK_FILE overrides, exercise every channel above (valid and invalid forms), then delete the copy.
+  - id: live_untouched
+    check: Hash the live runtime.sqlite3 before and after; it must be unchanged by testing.
+  - id: channel_audit
+    check: Run the channel-utilization audit to catch silent zeros.
+    sqlite_query: |-
+      WITH today AS (
+        SELECT decision FROM events
+        WHERE status = 'resolved' AND decision IS NOT NULL
+          AND json_extract(request, '$.at') >= '<YYYY-MM-DD>T08:00:00'   -- local midnight in UTC
+      ), ch(channel) AS (VALUES
+        ('appraisal'), ('experience.appraisal'), ('experience.relationship_change'), ('relationship_change'),
+        ('activity'), ('plans'), ('focus'), ('goal_events'), ('goal_updates'), ('motivation_events'),
+        ('learning'), ('notebook'), ('remember'), ('need_deferral'), ('dream'), ('behavior'),
+        ('experience.stimulus.tactile_contact'), ('experience.stimulus.thermal_contact'),
+        ('experience.stimulus.senses'), ('experience.stimulus.food_intake'), ('presentation'), ('reply'))
+      SELECT ch.channel,
+             (SELECT count(*) FROM today WHERE json_extract(today.decision, '$.' || ch.channel) IS NOT NULL) AS filed,
+             (SELECT count(*) FROM today) AS resolved_turns
+      FROM ch ORDER BY filed, ch.channel;
+    note: relationship_change and goal_updates rows should stay 0; if they are non-zero, the host used a silently ignored key.
+  - id: tables
+    check: relationships, activities, notebook, observations and memories gain rows as the character lives; foreground_focus in runtime config changes.
+  - id: heartbeat_tools
+    check: Recent idle requests contain world.tools.

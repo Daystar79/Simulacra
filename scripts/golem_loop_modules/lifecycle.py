@@ -207,6 +207,16 @@ def validated_body_check(decision):
     return body_check
 
 
+# Top-level keys of the decision contract. Anything else is a misfiled channel
+# and is rejected by name so a host can tell it apart from a filed one.
+KNOWN_DECISION_KEYS = frozenset({
+    "id", "character_id", "presentation", "reply", "action", "outcome", "focus",
+    "plans", "activity", "learning", "remember", "experience", "appraisal",
+    "stimulus", "body_check", "need_deferral", "dream", "notebook",
+    "goal_events", "motivation_events", "dialect", "behavior",
+})
+
+
 # Channels a missing or unusable experience.stimulus must not silently zero.
 _CARRIED_BODY_CHANNELS = (
     "physical_pleasure", "sexual_pleasure", "social_comfort", "playful_stimulation",
@@ -778,6 +788,12 @@ def resolve(connection, decision, history, now):
     if misplaced:
         paths = ", ".join(f"experience.stimulus.{key}" for key in sorted(misplaced))
         raise PacketError(f"Move misplaced stimulus fields to {paths}")
+    unknown_keys = sorted(key for key in decision if key not in KNOWN_DECISION_KEYS)
+    if unknown_keys:
+        raise PacketError(
+            f"Unknown top-level decision key(s): {', '.join(unknown_keys)}. "
+            "Use the contract channels (e.g. experience.relationship_change, goal_events, "
+            "experience.stimulus.*) instead of misfiled top-level names.")
     request = json.loads(row["request"])
     choice = behavior.validate_choice(decision, request)
     pursuit = initiative.selected(request, choice, decision)
@@ -854,6 +870,12 @@ def resolve(connection, decision, history, now):
     if activity is not None:
         if activity.get("op") == "start" and decision.get("action") and isinstance(activity.get("data", {}), dict):
             activity = {**activity, "data": {"action": decision["action"], **activity.get("data", {})}}
+        if (activity.get("op") == "start" and activity.get("kind") == "reading"
+                and (config.get("reading") or {}).get("books")
+                and reading.book_for_activity(config, activity) is None):
+            raise PacketError(
+                "Reading activity data.book must name a book on the reading shelf (by id or title); "
+                "the shelf has no such book, so no passage could ever be served")
         activity_transition = apply_activity_decision(connection, activity, event_id, request["at"])
         if (request.get("initiative_result") and request["event"].get("activity_due")
                 and activity_transition["op"] in ("complete", "interrupt")):
@@ -962,6 +984,10 @@ def resolve(connection, decision, history, now):
         stimulus_effects = experience.get("stimulus", {})
         if not isinstance(stimulus_effects, dict):
             raise PacketError("Experience stimulus must be an object")
+        thermal = stimulus_effects.get("thermal_contact")
+        if thermal is not None and (type(thermal) is not int or not -100 <= thermal <= 100):
+            result.setdefault("body_feedback_warnings", []).append(
+                f"thermal_contact ignored: must be an integer delta from -100 to 100, got {thermal!r}")
         observed_activity = stimulus_effects.get("activity")
         if activity_transition is None and observed_activity in ("awake", "resting"):
             sleep = active_activity(connection)

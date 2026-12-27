@@ -51,8 +51,41 @@ def _book_chunks(path, mtime_ns, size, chunk_words):
     return tuple(chunks), len(tokens)
 
 
-def _chunks_for(book):
-    path = Path(book["path"])
+def _library_root(config):
+    """Base directory for shelf paths: the configured library root, if any."""
+    root = (config.get("reading") or {}).get("library_root")
+    return Path(root) if isinstance(root, str) and root else None
+
+
+def _resolve_book_path(config, book):
+    """Resolve a shelf entry to an existing file.
+
+    Relative paths resolve against the configured library root. A stored
+    absolute path that no longer exists (host migration to a different
+    workspace root) is re-anchored onto the library root by file name before
+    giving up; None means the book is unavailable, never a crash.
+    """
+    raw = Path(book["path"])
+    candidates = []
+    if raw.is_absolute():
+        candidates.append(raw)
+        root = _library_root(config)
+        if root is not None:
+            candidates.append(root / raw.name)
+    else:
+        root = _library_root(config)
+        candidates.append(root / raw if root is not None else raw)
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _chunks_for(config, book):
+    """(chunks, word count) for a shelf book, or None when its file is unavailable."""
+    path = _resolve_book_path(config, book)
+    if path is None:
+        return None
     stat = path.stat()
     return _book_chunks(str(path), stat.st_mtime_ns, stat.st_size, book["chunk_words"])
 
@@ -61,8 +94,14 @@ def configure(db, config, settings, now):
     """Register (or replace) the reading shelf for this profile."""
     if not config.get("character_id"):
         raise ValueError("Reading configuration requires a stable character ID")
-    if set(settings) - {"books"}:
+    if set(settings) - {"books", "library_root"}:
         raise ValueError("Unknown reading configuration field")
+    root = settings.get("library_root")
+    if root is None:
+        # Default base dir: the character directory holding this runtime database.
+        root = str(Path(db.execute("PRAGMA database_list").fetchone()["file"]).parent)
+    if not isinstance(root, str) or not Path(root).is_dir():
+        raise ValueError(f"library_root is not a directory: {root}")
     books = settings.get("books")
     if not isinstance(books, list) or not books:
         raise ValueError("Reading configuration requires a nonempty books list")
@@ -79,7 +118,12 @@ def configure(db, config, settings, now):
             raise ValueError(f"Duplicate book id: {book_id}")
         if not isinstance(title, str) or not title.strip():
             raise ValueError("Book title must be nonempty text")
-        if not isinstance(path, str) or not Path(path).is_file():
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError("Each book requires a nonempty path")
+        candidate = Path(path)
+        if not candidate.is_absolute():
+            candidate = Path(root) / candidate
+        if not candidate.is_file():
             raise ValueError(f"Book path is not a readable file: {path}")
         chunk_words = entry.get("chunk_words", DEFAULT_CHUNK_WORDS)
         if type(chunk_words) is not int or not MIN_CHUNK_WORDS <= chunk_words <= MAX_CHUNK_WORDS:
@@ -88,7 +132,7 @@ def configure(db, config, settings, now):
                           "chunk_words": chunk_words}
     previous = (config.get("reading") or {}).get("progress") or {}
     progress = {book_id: previous[book_id] for book_id in shelf if book_id in previous}
-    config["reading"] = {"books": shelf, "progress": progress}
+    config["reading"] = {"books": shelf, "progress": progress, "library_root": root}
     db.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     return {"status": "configured", "shelf": shelf_payload(config)}
 
@@ -102,11 +146,19 @@ def shelf_payload(config):
     progress = reading.get("progress") or {}
     listing = []
     for book in books.values():
-        chunks, words = _chunks_for(book)
+        resolved = _chunks_for(config, book)
         state = progress.get(book["id"]) or {}
         next_chunk = state.get("next_chunk", 0)
+        if resolved is None:
+            listing.append({
+                "id": book["id"], "title": book["title"], "available": False,
+                "next_chunk": next_chunk, "finished": bool(state.get("finished")),
+                "warning": f"book file not found: {book['path']}",
+            })
+            continue
+        chunks, words = resolved
         listing.append({
-            "id": book["id"], "title": book["title"],
+            "id": book["id"], "title": book["title"], "available": True,
             "words_total": words, "chunks_total": len(chunks),
             "next_chunk": next_chunk,
             "finished": bool(state.get("finished")) or next_chunk >= len(chunks),
@@ -149,7 +201,12 @@ def chunk_for(config, activity, *, sleeping=False):
     book = book_for_activity(config, activity)
     if book is None:
         return None
-    chunks, words = _chunks_for(book)
+    resolved = _chunks_for(config, book)
+    if resolved is None:
+        # Degrade gracefully: a structured warning, not a crashed tick.
+        return {"book": book["id"], "title": book["title"], "unavailable": True,
+                "warning": f"book file not found: {book['path']}"}
+    chunks, words = resolved
     state = (config.get("reading") or {}).get("progress", {}).get(book["id"]) or {}
     next_chunk = state.get("next_chunk", 0)
     if next_chunk >= len(chunks):

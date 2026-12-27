@@ -174,6 +174,21 @@ def transaction(db: Path, *, mirror=True):
         connection.close()
 
 
+class _ResolveFailure(Exception):
+    """A resolve() validation error whose operator-queue record must wait for rollback.
+
+    The CLI runs resolve inside the outer BEGIN IMMEDIATE transaction, so a second
+    connection cannot write the failure record until that transaction has rolled
+    back. This carries the original error across the rollback; main() records the
+    failure on a fresh connection and re-raises the original message.
+    """
+
+    def __init__(self, original: Exception, event_id: str):
+        super().__init__(str(original))
+        self.original = original
+        self.event_id = event_id
+
+
 def context_guid(value):
     try:
         guid = UUID(value)
@@ -313,7 +328,9 @@ def execute(db, args):
                 return {**tag, **host_notes.append_note(connection, read_object(args.entry), now)}
             return {**tag, "notes": host_notes.list_notes(connection, args.kind, args.limit)}
         if args.command == "run":
-            return advance(connection, config, now)
+            world_path = getattr(args, "world", None)
+            return advance(connection, config, now,
+                           world_snapshot=read_object(world_path) if world_path else None)
         if args.command == "recalculate-expectations":
             return recalculate_expectations(connection, config)
         if args.command == "drift-report":
@@ -376,18 +393,14 @@ def execute(db, args):
             try:
                 result = resolve(connection, decision, config["history"], now)
             except ValueError as exc:
-                event_id = decision.get("id", "")
-                with closing(_runtime_connection(db)) as err_conn:
-                    with staged_transaction(err_conn):
-                        cfg = runtime_config(err_conn)
-                        park_limit = int(cfg.get("operator_park_limit", 3))
-                        operator_queue.record_failure(
-                            err_conn, event_id, "resolve", str(exc),
-                            job_id=f"cli:{event_id}", park_limit=park_limit,
-                        )
-                raise
+                # The outer transaction still holds BEGIN IMMEDIATE here, so a
+                # second connection would fail with "database is locked" and mask
+                # the real validation error. Roll back first, then record.
+                raise _ResolveFailure(exc, decision.get("id", "")) from exc
             if getattr(args, "receipt", False):
                 receipt = {**tag, **completed_event(connection, decision["id"])}
+                if result.get("body_feedback_warnings"):
+                    receipt["body_feedback_warnings"] = result["body_feedback_warnings"]
                 if getattr(args, "body_feedback", False):
                     feedback = result.get("body_response")
                     if not result["resolved"]:
@@ -473,7 +486,7 @@ def initialize_character(db, card, *, log=None, slug=None, idle_seconds=3600,
             names = set()
             for path in map(Path, owned_files):
                 if (path.is_symlink() or path.resolve(strict=True).parent != directory
-                        or not path.is_file() or path.suffix.lower() not in {".yaml", ".yml", ".json", ".md"}
+                        or not path.is_file() or path.suffix.lower() not in {".yaml", ".yml", ".json"}
                         or path.name.startswith("_") or path.resolve() == Path(db).resolve()):
                     raise ValueError("Deletion requires individually owned character files beside the database")
                 names.add(path.name)
@@ -840,6 +853,8 @@ def main(argv):
     init.add_argument("--idle-seconds", type=int, default=900)
     run = commands.add_parser("run")
     run.add_argument("--once", action="store_true", help="Process at most one ready event")
+    run.add_argument("--world", type=Path,
+                     help="Trusted host observations and current tool inventory for heartbeat-prepared turns (use - for stdin)")
     prepare = commands.add_parser("prepare", help="Prepare or resume one compact host decision")
     prepare.add_argument("--event", type=Path, help="Queue this event first (use - for stdin)")
     prepare.add_argument("--world", type=Path, help="Trusted host observations and current tool inventory")
@@ -942,6 +957,21 @@ def main(argv):
                 time.sleep(1)
     except KeyboardInterrupt:
         return 0
+    except _ResolveFailure as exc:
+        # The resolve transaction has rolled back; record the failure on a fresh
+        # connection, then surface the original validation error to the host.
+        try:
+            with closing(_runtime_connection(args.db)) as err_conn:
+                with staged_transaction(err_conn):
+                    cfg = runtime_config(err_conn)
+                    park_limit = int(cfg.get("operator_park_limit", 3))
+                    operator_queue.record_failure(
+                        err_conn, exc.event_id, "resolve", str(exc.original),
+                        job_id=f"cli:{exc.event_id}", park_limit=park_limit,
+                    )
+        except (OSError, sqlite3.Error):
+            pass
+        parser.exit(1, f"{exc.original}\n")
     except (OSError, ValueError, sqlite3.Error) as exc:
         parser.exit(1, f"{exc}\n")
 

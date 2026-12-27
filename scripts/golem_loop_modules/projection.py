@@ -393,9 +393,16 @@ def expression_guidance(snapshot, medium=None):
             "A bodily response alone establishes neither intent nor consent.")
 
 
-def intimacy_render(request, profile):
-    """Resolve a host's depiction ceiling using only card identities and ages."""
+def intimacy_render(request, profile, adult_partners=None):
+    """Resolve a host's depiction ceiling using card identities/ages plus host-declared adult humans.
+
+    ``adult_partners`` is the host config list of verified adult human/operator
+    speaker keys (e.g. ["Robert"]). A roster entry on that list needs no
+    character card: the host has vouched for the adult human. Every entry with
+    a character card still has to satisfy canon_adult: true and age >= 18.
+    """
     fallback = {"depiction": "sfw"}
+    adult_partners = {key for key in (adult_partners or ()) if isinstance(key, str)}
     event = request["event"]
     mode = event.get("depiction")
     if mode not in ("fade_to_black", "explicit"):
@@ -426,6 +433,10 @@ def intimacy_render(request, profile):
         for key in set(roster):
             if key == actor:
                 continue
+            if key in adult_partners:
+                # Verified adult human/operator partner declared in host config;
+                # no character card exists for a human, and none is required.
+                continue
             if profile:
                 path = character_database(card_path.parent.parent, key).with_name("character.yaml")
                 if path.resolve() != path or path.stat().st_nlink != 1:
@@ -439,7 +450,7 @@ def intimacy_render(request, profile):
                 card = pack["characters"].get(key)
             if not isinstance(card, dict) or not golem.canon_adult(card):
                 return fallback
-        module = "Framework/Mechanics/erotica.md"
+        module = "Framework/Mechanics/erotica.yaml"
         registry = yaml.safe_load((golem.ROOT / "Framework/modules.yaml").read_text(encoding="utf-8")) or {}
         for entry in registry.get("modules", []):
             if (isinstance(entry, dict)
@@ -457,9 +468,12 @@ def pending_request(connection):
     if not row:
         return None
     request = json.loads(row["request"])
-    owner, profile = connection.execute(
-        "SELECT json_extract(data,'$.character_id'), json_extract(data,'$.profile') FROM runtime WHERE id=1"
+    owner, profile, adult_partners = connection.execute(
+        "SELECT json_extract(data,'$.character_id'), json_extract(data,'$.profile'), "
+        "json_extract(data,'$.adult_partners') FROM runtime WHERE id=1"
     ).fetchone()
+    if isinstance(adult_partners, str):
+        adult_partners = json.loads(adult_partners)
     if owner:
         snapshot_id = request["tick"]["psychosomatic_snapshot"]["character_id"]
         if snapshot_id != owner:
@@ -646,7 +660,7 @@ def pending_request(connection):
         else:
             request["goal_guidance"] += " " + gist
     if "depiction" in request["event"]:
-        request["app_render"] = intimacy_render(request, profile)
+        request["app_render"] = intimacy_render(request, profile, adult_partners)
         request["event"]["depiction"] = request["app_render"]["depiction"]
     guidance = expression_guidance(request["tick"]["psychosomatic_snapshot"], request["event"].get("medium"))
     if guidance:

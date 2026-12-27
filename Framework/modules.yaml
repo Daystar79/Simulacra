@@ -60,12 +60,6 @@ core_only_stages:
 # Active modules registry. Only entries with an existing file and status: ENABLED load.
 # Downstream apps add entries (or drop local module files under the book tree) to extend the loop.
 modules:
-  - name: Adult intimacy
-    path: Framework/Mechanics/erotica.md
-    status: ENABLED
-    hooks:
-      - app_render
-    compatibility: "Eligible scenes within the host or project depiction ceiling"
   - name: Adult intimacy mechanics
     path: Framework/Mechanics/erotica.yaml
     status: ENABLED

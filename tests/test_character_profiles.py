@@ -219,7 +219,7 @@ class TestCharacterProfiles(unittest.TestCase):
                  "scene_characters": ["talia", "selene"], "depiction": "explicit"}
         request = self.cli("talia", "prepare", "--event", "-", payload=event)["request"]
         self.assertIn("sexual detail is permitted", request["app_render"]["how_far_depiction_may_go"])
-        self.assertIn("Recovery", request["app_render"]["guide"])
+        self.assertIn("willingness_state_machine", request["app_render"]["guide"])
         self.assertNotIn("PRIVATE_TEST_VALUE", json.dumps(request))
         partner = self.profiles / "selene" / "character.yaml"
         partner.write_text("character_id: selene\nage: 17\ncanon_adult: true\n")

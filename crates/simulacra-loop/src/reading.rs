@@ -8,7 +8,7 @@ use regex::Regex;
 use rusqlite::{params, Connection};
 use serde_json::{json, Map};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub const DEFAULT_CHUNK_WORDS: usize = 900;
@@ -63,13 +63,45 @@ fn chunk_words(book: &Json) -> usize {
     book.get("chunk_words").and_then(|v| v.as_u64()).unwrap_or(DEFAULT_CHUNK_WORDS as u64) as usize
 }
 
-fn chunks_for_book(book: &Json) -> Result<(Vec<String>, usize)> {
-    let path = get_s(book, "path").unwrap_or("");
-    let label = {
-        let id = get_s(book, "id").unwrap_or("");
-        let title = get_s(book, "title").unwrap_or("");
-        if title.is_empty() { id.to_string() } else { format!("{title} ({id})") }
-    };
+/// Base directory for shelf paths: the configured library root, if any.
+fn library_root(config: &Json) -> Option<PathBuf> {
+    config
+        .pointer("/reading/library_root")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Resolve a shelf entry to an existing file. Relative paths resolve against
+/// the configured library root. A stored absolute path that no longer exists
+/// (host migration to a different workspace root) is re-anchored onto the
+/// library root by file name before giving up; None means the book is
+/// unavailable — a structured warning, never a crashed tick.
+fn resolve_book_path(config: &Json, book: &Json) -> Option<PathBuf> {
+    let raw = PathBuf::from(get_s(book, "path").unwrap_or(""));
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if raw.is_absolute() {
+        candidates.push(raw.clone());
+        if let (Some(root), Some(name)) = (library_root(config), raw.file_name()) {
+            candidates.push(root.join(name));
+        }
+    } else {
+        match library_root(config) {
+            Some(root) => candidates.push(root.join(&raw)),
+            None => candidates.push(raw),
+        }
+    }
+    candidates.into_iter().find(|c| c.is_file())
+}
+
+fn book_label(book: &Json) -> String {
+    let id = get_s(book, "id").unwrap_or("");
+    let title = get_s(book, "title").unwrap_or("");
+    if title.is_empty() { id.to_string() } else { format!("{title} ({id})") }
+}
+
+fn chunks_for_book_at(path: &str, book: &Json) -> Result<(Vec<String>, usize)> {
+    let label = book_label(book);
     let meta = std::fs::metadata(path)
         .map_err(|e| LoopError::invalid(format!("reading book '{label}' missing at {path}: {e}")))?;
     let (mtime_ns, size) = (
@@ -79,15 +111,35 @@ fn chunks_for_book(book: &Json) -> Result<(Vec<String>, usize)> {
     book_chunks(path, mtime_ns, size, chunk_words(book))
 }
 
+/// (chunks, word count) for a shelf book, or None when its file is
+/// unavailable (missing after a host migration, no library root hit).
+fn chunks_for_book(config: &Json, book: &Json) -> Option<(Vec<String>, usize)> {
+    let path = resolve_book_path(config, book)?;
+    chunks_for_book_at(&path.to_string_lossy(), book).ok()
+}
+
 /// Register (or replace) the reading shelf for this profile.
 pub fn configure(db: &Connection, config: &mut Json, settings: &Json, _now: DateTime<Utc>) -> Result<Json> {
     if config.get("character_id").is_none() {
         return Err(LoopError::invalid("Reading configuration requires a stable character ID"));
     }
     let settings_obj = settings.as_object().cloned().unwrap_or_default();
-    if settings_obj.keys().any(|k| k != "books") {
+    if settings_obj.keys().any(|k| k != "books" && k != "library_root") {
         return Err(LoopError::invalid("Unknown reading configuration field"));
     }
+    let root = match get_s(settings, "library_root") {
+        Some(r) if !r.is_empty() => {
+            if !Path::new(r).is_dir() {
+                return Err(LoopError::invalid(format!("library_root is not a directory: {r}")));
+            }
+            r.to_string()
+        }
+        _ => {
+            // Default base dir: the character directory holding this runtime database.
+            let db_file: String = db.query_row("PRAGMA database_list", [], |r| r.get::<_, String>(2))?;
+            Path::new(&db_file).parent().unwrap_or_else(|| Path::new(".")).to_string_lossy().into_owned()
+        }
+    };
     let books = settings.get("books").and_then(|b| b.as_array()).cloned().unwrap_or_default();
     if books.is_empty() {
         return Err(LoopError::invalid("Reading configuration requires a nonempty books list"));
@@ -112,7 +164,11 @@ pub fn configure(db: &Connection, config: &mut Json, settings: &Json, _now: Date
         if title.trim().is_empty() {
             return Err(LoopError::invalid("Book title must be nonempty text"));
         }
-        if !Path::new(path).is_file() {
+        let candidate = {
+            let p = Path::new(path);
+            if p.is_absolute() { p.to_path_buf() } else { Path::new(&root).join(p) }
+        };
+        if !candidate.is_file() {
             return Err(LoopError::invalid(format!("Book path is not a readable file: {path}")));
         }
         let words = match entry.get("chunk_words") {
@@ -142,7 +198,7 @@ pub fn configure(db: &Connection, config: &mut Json, settings: &Json, _now: Date
     }
     config.as_object_mut().unwrap().insert(
         "reading".to_string(),
-        json!({"books": Json::Object(shelf), "progress": Json::Object(progress)}),
+        json!({"books": Json::Object(shelf), "progress": Json::Object(progress), "library_root": root}),
     );
     db.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&*config)?])?;
     Ok(json!({"status": "configured", "shelf": shelf_payload(config)}))
@@ -161,19 +217,23 @@ pub fn shelf_payload(config: &Json) -> Option<Json> {
         let book_id = get_s(book, "id").unwrap_or("");
         let state = progress.get(book_id).cloned().unwrap_or(Json::Object(Map::new()));
         let next_chunk = state.get("next_chunk").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-        match chunks_for_book(book) {
-            Ok((chunks, words)) => listing.push(json!({
+        match chunks_for_book(config, book) {
+            Some((chunks, words)) => listing.push(json!({
                 "id": book_id,
                 "title": get_s(book, "title").unwrap_or(""),
+                "available": true,
                 "words_total": words,
                 "chunks_total": chunks.len(),
                 "next_chunk": next_chunk,
-            "finished": state.get("finished").and_then(|v| v.as_bool()).unwrap_or(false) || next_chunk >= chunks.len(),
+                "finished": state.get("finished").and_then(|v| v.as_bool()).unwrap_or(false) || next_chunk >= chunks.len(),
             })),
-            Err(e) => listing.push(json!({
+            None => listing.push(json!({
                 "id": book_id,
                 "title": get_s(book, "title").unwrap_or(""),
-                "unavailable": e.to_string(),
+                "available": false,
+                "next_chunk": next_chunk,
+                "finished": state.get("finished").and_then(|v| v.as_bool()).unwrap_or(false),
+                "warning": format!("book file unavailable: {}", get_s(book, "path").unwrap_or("")),
             })),
         }
     }
@@ -220,15 +280,22 @@ pub fn book_for_activity(config: &Json, activity: Option<&Json>) -> Option<Json>
     None
 }
 
-/// The next passage for a live reading activity, or None. A book that is
-/// missing or not UTF-8 is an error (the bookmark must not advance on it);
-/// a present-but-empty book reports `finished: true` with zero chunks.
+/// The next passage for a live reading activity, or None. A book whose file is
+/// unavailable degrades to a structured warning payload (the bookmark must
+/// not advance on it); a present-but-empty book reports `finished: true`.
 pub fn chunk_for(config: &Json, activity: Option<&Json>, sleeping: bool) -> Result<Option<Json>> {
     if sleeping {
         return Ok(None);
     }
     let Some(book) = book_for_activity(config, activity) else { return Ok(None) };
-    let (chunks, words) = chunks_for_book(&book)?;
+    let Some((chunks, words)) = chunks_for_book(config, &book) else {
+        return Ok(Some(json!({
+            "book": get_s(&book, "id").unwrap_or(""),
+            "title": get_s(&book, "title").unwrap_or(""),
+            "unavailable": true,
+            "warning": format!("book file unavailable: {}", get_s(&book, "path").unwrap_or("")),
+        })));
+    };
     let book_id = get_s(&book, "id").unwrap_or("");
     let state = config.pointer(&format!("/reading/progress/{book_id}")).cloned().unwrap_or(Json::Object(Map::new()));
     let next_chunk = state.get("next_chunk").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
@@ -290,7 +357,8 @@ mod tests {
     #[test]
     fn chunks_split_on_word_boundaries() {
         let (dir, book) = test_book();
-        let (chunks, words) = chunks_for_book(&book).unwrap();
+        let config = json!({"reading": {"library_root": dir.to_string_lossy()}});
+        let (chunks, words) = chunks_for_book(&config, &book).unwrap();
         assert_eq!(words, 500);
         assert_eq!(chunks.len(), 5);
         assert!(chunks[0].starts_with("word0"));
@@ -338,20 +406,34 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let activity = json!({"kind": "reading", "data": {"book": "b1"}});
 
-        // missing file: hard error naming the book and path
+        // missing file: structured warning payload, never a crashed tick
         let missing = json!({"id": "b1", "title": "Ghost Book", "path": dir.join("nope.txt").to_string_lossy()});
         let config = json!({"reading": {"books": {"b1": missing}, "progress": {}}});
-        let err = chunk_for(&config, Some(&activity), false).unwrap_err().to_string();
-        assert!(err.contains("Ghost Book (b1)"), "err: {err}");
-        assert!(err.contains("nope.txt"), "err: {err}");
+        let chunk = chunk_for(&config, Some(&activity), false).unwrap().unwrap();
+        assert_eq!(chunk["unavailable"], json!(true));
+        assert!(chunk["warning"].as_str().unwrap().contains("nope.txt"));
+        assert!(chunk.get("chunk_index").is_none(), "bookmark must not advance on an unavailable book");
+        // the shelf listing degrades the same way
+        let shelf = shelf_payload(&config).unwrap();
+        assert_eq!(shelf["books"][0]["available"], json!(false));
+        assert!(shelf["books"][0]["warning"].as_str().unwrap().contains("nope.txt"));
 
-        // non-UTF-8 file: hard error, distinct from missing
+        // a stored absolute path that moved is re-anchored onto the library root by name
+        let moved = dir.join("moved.txt");
+        std::fs::write(&moved, "alpha beta gamma").unwrap();
+        let stale = json!({"id": "b1", "title": "Moved Book", "path": "/old/workspace/library/moved.txt"});
+        let config = json!({"reading": {"books": {"b1": stale}, "progress": {}, "library_root": dir.to_string_lossy()}});
+        let chunk = chunk_for(&config, Some(&activity), false).unwrap().unwrap();
+        assert_eq!(chunk["chunk_index"], json!(0));
+        assert_eq!(chunk["text"], json!("alpha beta gamma"));
+
+        // non-UTF-8 file: also degrades to a warning instead of failing the turn
         let bin_path = dir.join("bin.txt");
         std::fs::write(&bin_path, [0xffu8, 0xfe, 0x00, 0x41]).unwrap();
         let bin_book = json!({"id": "b1", "title": "Binary Book", "path": bin_path.to_string_lossy()});
         let config = json!({"reading": {"books": {"b1": bin_book}, "progress": {}}});
-        let err = chunk_for(&config, Some(&activity), false).unwrap_err().to_string();
-        assert!(err.contains("not valid UTF-8"), "err: {err}");
+        let chunk = chunk_for(&config, Some(&activity), false).unwrap().unwrap();
+        assert_eq!(chunk["unavailable"], json!(true));
 
         // present but empty: explicit zero-chunk finished, not an error
         let empty_path = dir.join("empty.txt");

@@ -261,3 +261,97 @@ fn local_helper_commands_still_work() {
     assert!(!out.contains("secret private reasoning"), "reasoning text must not be printed: {out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn run_once_with_world_inventory_carries_world_tools() {
+    let dir = tmpdir("runworld");
+    let cid = "runner";
+    init_profile(&dir, cid);
+
+    // Behavior timer configured so prepared turns carry behavior_context and world.
+    let settings = dir.join("behavior.json");
+    std::fs::write(
+        &settings,
+        serde_json::json!({"interval_seconds": 3600, "capabilities": ["read", "write"], "contacts": {}}).to_string(),
+    )
+    .unwrap();
+    let cfg = run(&[
+        "--characters-dir", dir.to_str().unwrap(),
+        "--character-id", cid,
+        "configure-behavior", settings.to_str().unwrap(),
+    ]);
+    assert!(cfg.status.success(), "configure-behavior failed: {}", String::from_utf8_lossy(&cfg.stderr));
+
+    let event = dir.join("evt.json");
+    std::fs::write(
+        &event,
+        serde_json::json!({"id": "evt_w", "kind": "world", "character_id": cid}).to_string(),
+    )
+    .unwrap();
+    let enq = run(&[
+        "--characters-dir", dir.to_str().unwrap(),
+        "--character-id", cid,
+        "enqueue", event.to_str().unwrap(),
+    ]);
+    assert!(enq.status.success(), "enqueue failed: {}", String::from_utf8_lossy(&enq.stderr));
+
+    let inventory = dir.join("world.json");
+    std::fs::write(
+        &inventory,
+        serde_json::json!({
+            "tools": [{"id": "lamp", "branch": "read", "description": "Turn on the lamp"}],
+            "observations": ["rain outside"]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    // run --once without --world: heartbeat-prepared turn carries no world tools.
+    let plain = run(&[
+        "--characters-dir", dir.to_str().unwrap(),
+        "--character-id", cid,
+        "run", "--once",
+    ]);
+    assert!(plain.status.success(), "run failed: {}", String::from_utf8_lossy(&plain.stderr));
+    assert_eq!(stdout_json(&plain)["status"], "pending");
+    let pending_plain = run(&["--characters-dir", dir.to_str().unwrap(), "--character-id", cid, "pending"]);
+    let req_plain = stdout_json(&pending_plain);
+    assert!(req_plain.get("world").is_none(), "no world without --world: {req_plain}");
+
+    // Re-queue and run with --world: the prepared turn carries the inventory.
+    let event2 = dir.join("evt2.json");
+    std::fs::write(
+        &event2,
+        serde_json::json!({"id": "evt_w2", "kind": "world", "character_id": cid}).to_string(),
+    )
+    .unwrap();
+    // resolve the first pending turn minimally so the second can prepare
+    let dec = dir.join("dec.json");
+    std::fs::write(
+        &dec,
+        serde_json::json!({
+            "id": "evt_w", "character_id": cid,
+            "body_check": {"ate": false, "slept": false, "sensation": "none"},
+            "behavior": {"choice": "inactive"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let res = run(&["--characters-dir", dir.to_str().unwrap(), "--character-id", cid, "resolve", dec.to_str().unwrap()]);
+    assert!(res.status.success(), "resolve failed: {}", String::from_utf8_lossy(&res.stderr));
+    let enq2 = run(&["--characters-dir", dir.to_str().unwrap(), "--character-id", cid, "enqueue", event2.to_str().unwrap()]);
+    assert!(enq2.status.success());
+
+    let with_world = run(&[
+        "--characters-dir", dir.to_str().unwrap(),
+        "--character-id", cid,
+        "run", "--once", "--world", inventory.to_str().unwrap(),
+    ]);
+    assert!(with_world.status.success(), "run --world failed: {}", String::from_utf8_lossy(&with_world.stderr));
+    assert_eq!(stdout_json(&with_world)["status"], "pending");
+    let pending = run(&["--characters-dir", dir.to_str().unwrap(), "--character-id", cid, "pending"]);
+    let req = stdout_json(&pending);
+    assert_eq!(req["world"]["tools"][0]["id"], "lamp", "run --world must carry world tools: {req}");
+    assert_eq!(req["world"]["observations"][0], "rain outside");
+    let _ = std::fs::remove_dir_all(&dir);
+}

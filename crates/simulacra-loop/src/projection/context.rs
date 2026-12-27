@@ -15,11 +15,14 @@ pub fn pending_request(conn: &Connection) -> Result<Option<Json>> {
         .optional()?;
     let Some(row) = row else { return Ok(None) };
     let mut request: Json = serde_json::from_str(&row)?;
-    let (owner, profile): (Option<String>, Option<bool>) = conn.query_row(
-        "SELECT json_extract(data,'$.character_id'), json_extract(data,'$.profile') FROM runtime WHERE id=1",
+    let (owner, profile, adult_partners): (Option<String>, Option<bool>, Option<String>) = conn.query_row(
+        "SELECT json_extract(data,'$.character_id'), json_extract(data,'$.profile'), json_extract(data,'$.adult_partners') FROM runtime WHERE id=1",
         [],
-        |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<bool>>(1)?)),
+        |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<bool>>(1)?, r.get::<_, Option<String>>(2)?)),
     )?;
+    let adult_partners: Vec<String> = adult_partners
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+        .unwrap_or_default();
     if let Some(owner) = &owner {
         let snapshot_id = request.pointer("/tick/psychosomatic_snapshot/character_id").and_then(s);
         if snapshot_id != Some(owner.as_str()) {
@@ -39,12 +42,12 @@ pub fn pending_request(conn: &Connection) -> Result<Option<Json>> {
             }),
         );
     }
-    let request = enrich_request(request, profile.unwrap_or(false))?;
+    let request = enrich_request(request, profile.unwrap_or(false), &adult_partners)?;
     Ok(Some(request))
 }
 
 /// Enrich a stored request with reply/goal guidance and expression cues.
-pub fn enrich_request(mut request: Json, profile: bool) -> Result<Json> {
+pub fn enrich_request(mut request: Json, profile: bool, adult_partners: &[String]) -> Result<Json> {
     let event = request["event"].clone();
     if get_s(&event, "kind") == Some("incoming") {
         let mut guidance = Map::new();
@@ -160,7 +163,7 @@ pub fn enrich_request(mut request: Json, profile: bool) -> Result<Json> {
         }
     }
     if request["event"].get("depiction").is_some() {
-        let app_render = intimacy_render(&request, profile);
+        let app_render = intimacy_render(&request, profile, adult_partners);
         request.as_object_mut().unwrap().insert("app_render".to_string(), app_render.clone());
         request["event"].as_object_mut().unwrap().insert("depiction".to_string(), app_render["depiction"].clone());
     }

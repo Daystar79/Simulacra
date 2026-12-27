@@ -429,6 +429,17 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
                     }
                 }
             }
+            // A reading start must resolve to a shelf book; otherwise no passage
+            // could ever be served and the host would never learn why.
+            if get_s(&act, "op") == Some("start")
+                && get_s(&act, "kind") == Some("reading")
+                && config.pointer("/reading/books").and_then(|b| b.as_object()).map(|b| !b.is_empty()).unwrap_or(false)
+                && crate::reading::book_for_activity(&config, Some(&act)).is_none()
+            {
+                return Err(LoopError::invalid(
+                    "Reading activity data.book must name a book on the reading shelf (by id or title); the shelf has no such book, so no passage could ever be served",
+                ));
+            }
             activity_transition = Some(apply_activity_decision(conn, &act, &event_id, get_s(&request, "at").unwrap_or(""))?);
             if request.get("initiative_result").is_some()
                 && get_s(&request["event"], "activity_due").is_some()
@@ -625,6 +636,20 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         let stimulus_effects = experience.get("stimulus").cloned().unwrap_or(Json::Object(Map::new()));
         if !stimulus_effects.is_object() {
             return Err(LoopError::invalid("Experience stimulus must be an object"));
+        }
+        // Surface an invalid thermal delta in the resolve result instead of
+        // letting the maintenance stage silently zero it on the next tick.
+        if let Some(thermal) = stimulus_effects.get("thermal_contact") {
+            let valid = thermal.as_i64().map(|v| (-100..=100).contains(&v)).unwrap_or(false);
+            if !valid {
+                let warnings = result.as_object_mut().unwrap()
+                    .entry("body_feedback_warnings".to_string())
+                    .or_insert_with(|| json!([]));
+                if let Some(arr) = warnings.as_array_mut() {
+                    arr.push(json!(format!(
+                        "thermal_contact ignored: must be an integer delta from -100 to 100, got {thermal}")));
+                }
+            }
         }
         let observed_activity = get_s(&stimulus_effects, "activity").map(|s| s.to_string());
         if activity_transition.is_none() && matches!(observed_activity.as_deref(), Some("awake") | Some("resting")) {
@@ -953,6 +978,55 @@ mod tests {
             params![id, serde_json::to_string(&event).unwrap(), serde_json::to_string(&request).unwrap()],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn resolve_rejects_reading_start_with_unknown_book_when_shelf_configured() {
+        let conn = test_conn();
+        let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
+        // Configure a shelf with one book.
+        let mut config: Json = conn
+            .query_row("SELECT data FROM runtime WHERE id=1", [], |r| r.get::<_, String>(0))
+            .map(|s| serde_json::from_str(&s).unwrap())
+            .unwrap();
+        config.as_object_mut().unwrap().insert(
+            "reading".to_string(),
+            json!({"books": {"tokens": {"id": "tokens", "title": "Book of Tokens", "path": "/tmp/x.txt", "chunk_words": 100}}, "progress": {}}),
+        );
+        conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&config).unwrap()]).unwrap();
+        pending_event(&conn, "e1");
+        let err = resolve(&conn, &json!({
+            "id": "e1", "character_id": "ava",
+            "body_check": {"ate": false, "slept": false, "sensation": "none"},
+            "activity": {"op": "start", "id": "r1", "kind": "reading", "state": "awake",
+                         "duration_seconds": 3600, "data": {"book": "no-such-book"}},
+        }), &json!({"activity": "awake"}), now);
+        let msg = err.unwrap_err().to_string();
+        assert!(msg.contains("reading shelf"), "err: {msg}");
+    }
+
+    #[test]
+    fn resolve_surfaces_invalid_thermal_contact_as_a_warning() {
+        let conn = test_conn();
+        let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
+        let card_path = std::env::temp_dir().join(format!("simulacra_thermal_{}.yaml", std::process::id()));
+        std::fs::write(&card_path, "character_id: ava\nname: Ava\nage: 28\n").unwrap();
+        let mut cfg: Json = conn
+            .query_row("SELECT data FROM runtime WHERE id=1", [], |r| r.get::<_, String>(0))
+            .map(|s| serde_json::from_str(&s).unwrap())
+            .unwrap();
+        cfg.as_object_mut().unwrap().insert("card".to_string(), json!(card_path.to_str().unwrap()));
+        conn.execute("UPDATE runtime SET data=? WHERE id=1", params![serde_json::to_string(&cfg).unwrap()]).unwrap();
+        pending_event(&conn, "e1");
+        let out = resolve(&conn, &json!({
+            "id": "e1", "character_id": "ava",
+            "body_check": {"ate": false, "slept": false, "sensation": "felt"},
+            "experience": {"stimulus": {"thermal_contact": "warm", "tactile_contact": -5}},
+        }), &json!({"activity": "awake"}), now).unwrap();
+        let warnings = out["body_feedback_warnings"].as_array().cloned().unwrap_or_default();
+        let joined = warnings.iter().filter_map(|w| w.as_str()).collect::<Vec<_>>().join(" ");
+        assert!(joined.contains("thermal_contact"), "warnings: {joined}");
+        assert!(joined.contains("tactile_contact"), "warnings: {joined}");
     }
 
     #[test]

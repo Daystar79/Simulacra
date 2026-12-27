@@ -1,7 +1,7 @@
 //! Rendering guidance: body echo, expression cues, intimacy ceiling
 //! (projection.py guidance helpers).
 
-use super::text::{message_text, resolve_relationship_target};
+use super::text::resolve_relationship_target;
 use crate::db::character_database;
 use crate::golem;
 use crate::{b, get_s, i, Json};
@@ -201,7 +201,23 @@ pub fn expression_guidance(snapshot: &Json, medium: Option<&str>) -> Option<Stri
 }
 
 /// Resolve a host's depiction ceiling using only card identities and ages.
-pub fn intimacy_render(request: &Json, profile: bool) -> Json {
+/// The structured intimacy mechanics module (the vendored
+/// `framework/Mechanics/erotica.yaml`; the .md writing companion is
+/// drafting-only). Deployments can point SIMULACRA_EROTICA_MODULE at their
+/// own copy.
+fn erotica_module_guide() -> Option<String> {
+    if let Ok(path) = std::env::var("SIMULACRA_EROTICA_MODULE") {
+        return std::fs::read_to_string(path).ok();
+    }
+    Some(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/framework/Mechanics/erotica.yaml")).to_string())
+}
+
+/// Resolve a host's depiction ceiling using card identities/ages plus
+/// host-declared adult humans. `adult_partners` lists verified adult
+/// human/operator speaker keys (host config `adult_partners`, e.g. "Robert");
+/// those need no character card, while every card partner still requires
+/// canon_adult: true and age >= 18.
+pub fn intimacy_render(request: &Json, profile: bool, adult_partners: &[String]) -> Json {
     let fallback = json!({"depiction": "sfw"});
     let event = &request["event"];
     let mode = get_s(event, "depiction").unwrap_or("");
@@ -238,6 +254,11 @@ pub fn intimacy_render(request: &Json, profile: bool) -> Json {
                 continue;
             }
             if let Some(k) = key.as_str() {
+                // Verified adult human/operator partner declared in host config;
+                // no character card exists for a human, and none is required.
+                if adult_partners.iter().any(|p| p == k) {
+                    continue;
+                }
                 match character_database(dir, k) {
                     Ok(db_path) => {
                         let card_file = db_path.with_file_name("character.yaml");
@@ -251,8 +272,8 @@ pub fn intimacy_render(request: &Json, profile: bool) -> Json {
             }
         }
     }
-    let _ = message_text(event);
-    fallback
+    let Some(guide) = erotica_module_guide() else { return fallback };
+    json!({"depiction": mode, "guide": guide})
 }
 
 #[cfg(test)]
@@ -303,13 +324,33 @@ mod tests {
             "tick": {"golem_meta": {"triggered_rules": []}, "psychosomatic_snapshot": {"character_id": "ava"}},
             "character": {"card": "/tmp/x.yaml", "slug": null},
         });
-        assert_eq!(intimacy_render(&request, false)["depiction"], json!("sfw"));
+        assert_eq!(intimacy_render(&request, false, &[])["depiction"], json!("sfw"));
         let request2 = json!({
             "event": {"depiction": "bogus"},
             "tick": {"golem_meta": {"triggered_rules": []}, "psychosomatic_snapshot": {"character_id": "ava"}},
             "character": {"card": "/tmp/x.yaml"},
         });
-        assert_eq!(intimacy_render(&request2, false)["depiction"], json!("sfw"));
+        assert_eq!(intimacy_render(&request2, false, &[])["depiction"], json!("sfw"));
+    }
+
+    #[test]
+    fn intimacy_render_accepts_host_declared_adult_human_partner() {
+        // A human/operator partner (uppercase key, no character card) declared in
+        // the host config adult_partners list renders explicit without a card.
+        let request = json!({
+            "event": {"depiction": "explicit", "relationship_target": "Robert",
+                      "scene_characters": ["ava", "Robert"]},
+            "tick": {"golem_meta": {"triggered_rules": ["ADULT_GATE:ELIGIBLE"]},
+                     "psychosomatic_snapshot": {"character_id": "ava"}},
+            "character": {"card": "/tmp/nonexistent-dir/x.yaml", "slug": null},
+        });
+        let adults = vec!["Robert".to_string()];
+        let render = intimacy_render(&request, true, &adults);
+        assert_eq!(render["depiction"], json!("explicit"));
+        // The structured mechanics module (erotica.yaml), not the .md draft.
+        assert!(render["guide"].as_str().unwrap().contains("willingness_state_machine"));
+        // Undeclared human partner still falls back to sfw.
+        assert_eq!(intimacy_render(&request, true, &[])["depiction"], json!("sfw"));
     }
 
     #[test]

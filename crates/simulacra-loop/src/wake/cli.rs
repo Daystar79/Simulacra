@@ -219,7 +219,15 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
                 let notes = host_notes::list_notes(conn, &args.notes_kind, args.limit)?;
                 return Ok(merge_tag_json(&tag_json, json!({"notes": notes})));
             }
-            "run" => return advance(conn, &mut config, now, true, true, None),
+            "run" => {
+                // Heartbeat runs accept the same trusted world inventory as
+                // prepare --world, so prepared idle/due turns can carry world tools.
+                let world_snapshot = match &args.world {
+                    Some(path) => Some(read_object_arg(path)?),
+                    None => None,
+                };
+                return advance(conn, &mut config, now, true, true, world_snapshot.as_ref());
+            }
             "recalculate-expectations" => return Ok(recalculate_expectations(conn, &mut config)?),
             "compact-history" => return compact_event_requests(conn, args.apply),
             "migrate" => {
@@ -293,6 +301,9 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
                                 obj.insert(k.clone(), v.clone());
                             }
                         }
+                    }
+                    if let Some(warnings) = result.get("body_feedback_warnings") {
+                        receipt.as_object_mut().unwrap().insert("body_feedback_warnings".to_string(), warnings.clone());
                     }
                     if args.body_feedback {
                         let feedback = if result.get("resolved").and_then(|r| r.as_bool()).unwrap_or(false) {

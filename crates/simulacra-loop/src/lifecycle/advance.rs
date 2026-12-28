@@ -269,15 +269,13 @@ pub fn advance(
     let queued_event: Option<Json> = row.as_ref().and_then(|r| get_s(r, "input")).and_then(|input| serde_json::from_str(input).ok());
     let deadline = behavior_deadline(config);
     let row_due = row.as_ref().and_then(|r| r.get("due")).and_then(|d| d.as_f64());
-    // World events and scheduled activity events that are ready take
-    // precedence over an overdue periodic evaluation; only an incoming event
-    // yields to the timer.
+    // A ready queued event always takes precedence over the overdue periodic
+    // timer: an autonomous turn must never preempt or coalesce a user message.
+    // Missed offline ticks still collapse into this one evaluation.
     let autonomous = allow_autonomous
         && deadline.is_some()
         && deadline.unwrap() <= crate::py_timestamp(now)
-        && (row_due.is_none()
-            || (queued_event.as_ref().and_then(|e| e.get("kind")).and_then(|k| k.as_str()) == Some("incoming")
-                && deadline.unwrap() <= row_due.unwrap()));
+        && row.is_none();
     let (event, at) = if let Some(_row) = &row {
         if !autonomous {
             let event: Json = queued_event.clone().unwrap_or_else(|| json!({}));

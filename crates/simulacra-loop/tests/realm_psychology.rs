@@ -203,7 +203,7 @@ fn same_stimulus_different_realms_different_psychology() {
         .iter()
         .filter_map(|d| d["drive_name"].as_str())
         .collect();
-    assert!(drive_names.contains(&"deflect_and_protect_closed_file"), "card wound drive leads: {drive_names:?}");
+    assert!(drive_names.contains(&"defend_closed_account"), "card wound drive leads: {drive_names:?}");
 }
 
 /// Scan a projected packet (and its serialized form) for classification leaks:

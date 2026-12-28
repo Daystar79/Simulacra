@@ -569,3 +569,177 @@ fn silence_is_counted_apart_from_failure() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ===========================================================================
+// Item 5 regression tests: EngagementPrecedenceTests (port from Python)
+// ===========================================================================
+
+#[test]
+fn user_message_is_answered_before_overdue_timer_fires() {
+    let dir = tmpdir("precedence");
+    let cid = "mira";
+    let start = chrono::Utc::now() - chrono::Duration::minutes(5);
+    let db = setup_character(&dir, cid, "character_id: mira\nname: Mira\n", start);
+    configure(&db, cid, 30);
+    // Make the timer overdue.
+    {
+        let conn = Connection::open(&db).unwrap();
+        let mut cfg = runtime_config(&conn, Some(cid)).unwrap();
+        cfg["behavior_due_at"] = json!(0.0);
+        conn.execute("UPDATE runtime SET data=? WHERE id=1", rusqlite::params![cfg.to_string()]).unwrap();
+    }
+
+    let now = chrono::Utc::now();
+    let m1 = json!({"id": "m1", "kind": "incoming", "text": "Morning.", "at": py_isoformat(now)});
+    wake(&db, Some(m1), &mut |req: &Value| {
+        Ok(json!({
+            "id": req["event"]["id"],
+            "character_id": cid,
+            "body_check": body_check(),
+            "reply": "Morning!",
+        }))
+    })
+    .unwrap();
+
+    // Timer is overdue (due at start+30, now >> that); enqueue a second user
+    // message — it must be answered before the timer fires.
+    let m2 = json!({"id": "m2", "kind": "incoming", "text": "Still there?", "at": py_isoformat(chrono::Utc::now())});
+    {
+        let conn = Connection::open(&db).unwrap();
+        let cfg = runtime_config(&conn, Some(cid)).unwrap();
+        simulacra_loop::lifecycle::enqueue(&conn, &m2, &cfg["history"], chrono::Utc::now(), None).unwrap();
+    }
+
+    let mut seen: Vec<Value> = Vec::new();
+    wake(&db, None, &mut |req: &Value| {
+        seen.push(req.clone());
+        Ok(json!({
+            "id": req["event"]["id"],
+            "character_id": cid,
+            "body_check": body_check(),
+            "reply": "Still here.",
+        }))
+    })
+    .unwrap();
+    assert_eq!(seen[0]["event"]["id"], json!("m2"), "user message must be answered first: {seen:?}");
+    assert_ne!(seen[0]["event"].get("trigger").and_then(|t| t.as_str()), Some("behavior_timer"));
+
+    // The overdue timer fires on a subsequent idle wake (may take a second
+    // wake to drain any demoted timer event).
+    let mut timer_fired = false;
+    for _ in 0..3 {
+        let mut options = WakeOptions { event: None, max_events: 8, ..Default::default() };
+        wake_character(&db, &mut |req: &Value| {
+            Ok(json!({
+                "id": req["event"]["id"],
+                "character_id": cid,
+                "body_check": body_check(),
+                "behavior": {"choice": "inactive"},
+            }))
+        }, &mut options)
+        .unwrap();
+        let conn = Connection::open(&db).unwrap();
+        let raw_events: Vec<String> = {
+            let mut stmt = conn.prepare("SELECT input FROM events WHERE status IN ('resolved','pending','failed') ORDER BY rowid DESC LIMIT 8").unwrap();
+            stmt.query_map([], |r| r.get::<_, String>(0)).unwrap().map(|r| r.unwrap()).collect()
+        };
+        if raw_events.iter().any(|input| {
+            serde_json::from_str::<Value>(input).map(|v| v.get("trigger").and_then(|t| t.as_str()) == Some("behavior_timer")).unwrap_or(false)
+        }) {
+            timer_fired = true;
+            break;
+        }
+    }
+    assert!(timer_fired, "the overdue timer must fire on an idle wake eventually");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn autonomous_turn_waits_for_an_idle_wake() {
+    let dir = tmpdir("idle-wake");
+    let cid = "mira";
+    let start = chrono::Utc::now() - chrono::Duration::minutes(5);
+    let db = setup_character(&dir, cid, "character_id: mira\nname: Mira\n", start);
+    configure(&db, cid, 30);
+    // Make the timer overdue.
+    {
+        let conn = Connection::open(&db).unwrap();
+        let mut cfg = runtime_config(&conn, Some(cid)).unwrap();
+        cfg["behavior_due_at"] = json!(0.0);
+        conn.execute("UPDATE runtime SET data=? WHERE id=1", rusqlite::params![cfg.to_string()]).unwrap();
+    }
+
+    // Timer overdue; user message now; one wake with room for
+    // several events must answer the user and NOT fire the timer.
+    let m1 = json!({"id": "m1", "kind": "incoming", "text": "Still there?", "at": py_isoformat(chrono::Utc::now())});
+    let mut options = WakeOptions { event: Some(m1), max_events: 8, ..Default::default() };
+    let out = wake_character(&db, &mut |req: &Value| {
+        Ok(json!({
+            "id": req["event"]["id"],
+            "character_id": cid,
+            "body_check": body_check(),
+            "reply": "Here.",
+        }))
+    }, &mut options)
+    .unwrap();
+    let ids: Vec<&str> = out["events"].as_array().unwrap().iter().filter_map(|e| e["id"].as_str()).collect();
+    assert_eq!(ids, vec!["m1"], "only the user message is handled, timer waits: {out}");
+    assert_eq!(out["events"][0]["reply"], json!("Here."));
+
+    // The overdue timer fires on the next (idle) wake.
+    let mut seen: Vec<Value> = Vec::new();
+    let mut options2 = WakeOptions { event: None, max_events: 8, ..Default::default() };
+    wake_character(&db, &mut |req: &Value| {
+        seen.push(req["event"].clone());
+        Ok(json!({
+            "id": req["event"]["id"],
+            "character_id": cid,
+            "body_check": body_check(),
+            "behavior": {"choice": "inactive"},
+        }))
+    }, &mut options2)
+    .unwrap();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0]["id"].as_str().unwrap().starts_with("idle:"), "timer fires on idle wake: {seen:?}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ===========================================================================
+// Item 7: Heartbeat lock release verification
+// ===========================================================================
+
+#[test]
+fn wake_lock_is_released_after_wake_completes() {
+    let dir = tmpdir("lock-release");
+    let cid = "mira";
+    let start = chrono::Utc::now() - chrono::Duration::minutes(5);
+    let db = setup_character(&dir, cid, "character_id: mira\nname: Mira\n", start);
+    configure(&db, cid, 30);
+
+    let m1 = json!({"id": "lock-1", "kind": "incoming", "text": "Hi.", "at": py_isoformat(start + chrono::Duration::seconds(10))});
+    wake(&db, Some(m1), &mut |req: &Value| {
+        Ok(json!({
+            "id": req["event"]["id"],
+            "character_id": cid,
+            "body_check": body_check(),
+            "reply": "Hello.",
+        }))
+    })
+    .unwrap();
+
+    // A second wake on the same database must succeed immediately (no stale lock).
+    let m2 = json!({"id": "lock-2", "kind": "incoming", "text": "Again?", "at": py_isoformat(start + chrono::Duration::seconds(20))});
+    let result = wake(&db, Some(m2), &mut |req: &Value| {
+        Ok(json!({
+            "id": req["event"]["id"],
+            "character_id": cid,
+            "body_check": body_check(),
+            "reply": "Yes.",
+        }))
+    });
+    assert!(result.is_ok(), "second wake must not be blocked by a stale lock: {:?}", result.err());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

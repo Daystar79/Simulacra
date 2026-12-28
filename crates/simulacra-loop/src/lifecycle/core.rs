@@ -688,6 +688,17 @@ pub fn enqueue(conn: &Connection, event: &Json, history: &Json, now: DateTime<Ut
         "INSERT INTO events (id, due, input) VALUES (?, ?, ?)",
         params![event_id, crate::py_timestamp(due), serde_json::to_string(&event)?],
     )?;
+    if get_s(&event, "kind") == Some("incoming") {
+        // A user message always outranks a behavior_timer that was already
+        // prepared: demote the timer to queued so the next wake answers the
+        // user first. Its prepared request is dropped; re-selection
+        // re-prepares it with a fresh tick.
+        conn.execute(
+            "UPDATE events SET status='queued', request=NULL \
+             WHERE status='pending' AND json_extract(input,'$.trigger')='behavior_timer'",
+            [],
+        )?;
+    }
     Ok(json!({"id": event_id, "queued": true}))
 }
 

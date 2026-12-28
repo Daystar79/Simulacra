@@ -2,6 +2,7 @@
 //! (port of `golem_loop_modules/behavior.py`).
 
 use simulacra_memory::recall::content_terms;
+use simulacra_memory::residue;
 use simulacra_goals::relationship_memory as relationships;
 use crate::{b, get_b, get_s, i, s, Json, LoopError, Result};
 use chrono::{DateTime, Timelike, Utc};
@@ -657,6 +658,53 @@ pub fn metrics(db: &Connection) -> Result<Json> {
     let mut out = counts.as_object().cloned().unwrap();
     out.insert("acquired_branches".to_string(), json!(acquired_branches));
     out.insert("delivery_statuses".to_string(), Json::Object(delivery_statuses));
+
+    // Extended metrics (port of Python behavior.metrics): rejections by gate,
+    // silent vs failed evaluations, and opportunities offered. Counts only.
+    residue::ensure_schema(db)?;
+    let mut rej_rows = db.prepare("SELECT gate, count(*) FROM rejection_log GROUP BY gate")?;
+    let mut rejections_by_gate = Map::new();
+    for (gate, count) in rej_rows
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+        .collect::<std::result::Result<Vec<_>, _>>()?
+    {
+        rejections_by_gate.insert(gate, json!(count));
+    }
+    out.insert("rejections_by_gate".to_string(), Json::Object(rejections_by_gate));
+
+    let silent_evaluations: i64 = db
+        .query_row(
+            "SELECT count(*) FROM events
+                WHERE json_extract(input, '$.trigger')='behavior_timer' AND status='resolved'
+                  AND json_extract(decision,'$.behavior.choice')='inactive'
+                  AND json_extract(decision,'$.presentation.says') IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    out.insert("silent_evaluations".to_string(), json!(silent_evaluations));
+
+    let failed_evaluations: i64 = db
+        .query_row(
+            "SELECT count(*) FROM events
+                WHERE json_extract(input, '$.trigger')='behavior_timer' AND status<>'resolved'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    out.insert("failed_evaluations".to_string(), json!(failed_evaluations));
+
+    let opportunities_offered: i64 = db
+        .query_row(
+            "SELECT coalesce(sum(
+                json_array_length(json_extract(request, '$.behavior_context.opportunities'))), 0)
+                FROM events WHERE json_extract(input, '$.trigger')='behavior_timer'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    out.insert("opportunities_offered".to_string(), json!(opportunities_offered));
+
     Ok(Json::Object(out))
 }
 

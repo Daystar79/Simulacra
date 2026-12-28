@@ -393,8 +393,8 @@ pub fn result(db: &Connection, event: &Json, activity: Option<&Json>) -> Result<
             "SELECT json_extract(e.request, '$.behavior_resolution.initiative') \
              FROM behavior_delivery AS d JOIN events AS e ON d.event_id=e.id WHERE d.id=?",
             params![delivery_id],
-            |r| r.get(0),
-        ).optional()?;
+            |r| r.get::<_, Option<String>>(0),
+        ).optional()?.flatten();
         if let Some(json_str) = row {
             if !json_str.is_empty() {
                 let parsed: Json = serde_json::from_str(&json_str)?;
@@ -419,8 +419,8 @@ pub fn result(db: &Connection, event: &Json, activity: Option<&Json>) -> Result<
                 let row: Option<String> = db.query_row(
                     "SELECT json_extract(request, '$.behavior_resolution.initiative') FROM events WHERE id=?",
                     params![start_event],
-                    |r| r.get(0),
-                ).optional()?;
+                    |r| r.get::<_, Option<String>>(0),
+                ).optional()?.flatten();
                 if let Some(json_str) = row {
                     if !json_str.is_empty() {
                         let parsed: Json = serde_json::from_str(&json_str)?;

@@ -65,6 +65,124 @@ fn nonempty_object(v: &Json) -> bool {
     v.as_object().map(|o| !o.is_empty()).unwrap_or(false)
 }
 
+const OBJECT_KEYS: &[&str] = &[
+    "presentation", "plans", "activity", "learning", "remember", "experience",
+    "appraisal", "stimulus", "need_deferral", "dream", "notebook",
+    "goal_events", "motivation_events", "behavior",
+];
+
+const TEXT_KEYS: &[&str] = &["reply", "action", "outcome", "focus", "dialect", "character_id"];
+
+/// Turn-specific JSON Schema for the resolve() decision, derived from the
+/// resolver rules (port of `lifecycle.turn_schema`).
+pub fn turn_schema(request: &Json) -> Json {
+    let event = request.get("event").cloned().unwrap_or(Json::Null);
+    let trigger = get_s(&event, "trigger");
+    let kind = get_s(&event, "kind")
+        .map(|k| k.to_string())
+        .or_else(|| if event.get("text").is_some() { Some("incoming".to_string()) } else { None });
+
+    let mut properties = Map::new();
+    properties.insert("id".to_string(), json!({"type": "string", "const": event.get("id").cloned().unwrap_or(Json::Null)}));
+    properties.insert(
+        "body_check".to_string(),
+        json!({
+            "type": "object", "required": ["ate", "slept", "sensation"],
+            "properties": {
+                "ate": {"type": "boolean"},
+                "slept": {"type": "boolean"},
+                "sensation": {"enum": ["none", "felt"]},
+            },
+        }),
+    );
+    for key in OBJECT_KEYS {
+        properties.insert(key.to_string(), json!({"type": "object"}));
+    }
+    for key in TEXT_KEYS {
+        properties.insert(key.to_string(), json!({"type": "string"}));
+    }
+    let mut presentation_props = Map::new();
+    presentation_props.insert("does".to_string(), json!({"type": "string"}));
+    presentation_props.insert("emotion".to_string(), json!({"type": "string"}));
+    presentation_props.insert("tell".to_string(), json!({"type": "string"}));
+    presentation_props.insert("says".to_string(), json!({"type": "string"}));
+    properties.insert(
+        "presentation".to_string(),
+        json!({"type": "object", "properties": presentation_props}),
+    );
+
+    let mut schema = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Simulacra resolve() decision",
+        "type": "object",
+        "required": ["id", "body_check"],
+        "additionalProperties": false,
+        "properties": properties,
+    });
+
+    if trigger == Some("behavior_timer") {
+        if let Some(props) = schema["properties"]["presentation"]["properties"].as_object_mut() {
+            props.remove("says");
+        }
+        let report_keys = [
+            "activity", "plans", "experience", "appraisal", "need_deferral", "dream",
+            "notebook", "remember", "learning", "goal_events", "motivation_events", "focus",
+        ];
+        let mut any_of = vec![json!({"required": ["behavior"]})];
+        for key in &report_keys {
+            any_of.push(json!({"required": [key]}));
+        }
+        schema["anyOf"] = Json::Array(any_of);
+
+        let pressing: Vec<String> = arr(request.get("pressing_needs").unwrap_or(&Json::Null))
+            .iter()
+            .filter_map(|item| get_s(item, "need"))
+            .filter(|n| PRESSING_NEED_BANDS.iter().any(|(band, _, _)| band == n))
+            .map(|n| n.to_string())
+            .collect();
+        if !pressing.is_empty() {
+            let pressing_json: Vec<Json> = pressing.iter().map(|n| json!(n)).collect();
+            let deferral_entry = json!({
+                "type": "object", "required": ["need", "reason"],
+                "properties": {
+                    "need": {"enum": pressing_json},
+                    "reason": {"type": "string", "minLength": 1},
+                },
+            });
+            schema["properties"]["need_deferral"] = json!({
+                "oneOf": [
+                    deferral_entry,
+                    {
+                        "type": "array", "minItems": 1,
+                        "items": deferral_entry,
+                    },
+                ],
+            });
+        }
+    }
+
+    if kind.as_deref() == Some("incoming") {
+        schema["anyOf"] = json!([
+            {"required": ["presentation"]},
+            {"required": ["behavior"]},
+            {"required": ["activity"]},
+            {"required": ["experience"]},
+        ]);
+    }
+
+    if let Some(activity_due) = event.get("activity_due") {
+        schema["properties"]["activity"] = json!({
+            "type": "object", "required": ["op", "id"],
+            "properties": {
+                "op": {"enum": ["complete", "interrupt", "extend", "resume"]},
+                "id": {"type": "string", "const": activity_due},
+            },
+        });
+    }
+
+    schema
+}
+
 /// Resolve one pending event with the host's decision.
 pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime<Utc>) -> Result<Json> {
     let mut config = runtime_config(conn, None)?;

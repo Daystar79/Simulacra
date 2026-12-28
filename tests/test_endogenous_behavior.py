@@ -105,24 +105,33 @@ class TestEndogenousBehavior(unittest.TestCase):
             config = loop.runtime_config(conn)
         self.assertIn("behavior_settings", config)
 
-    def test_timer_precedes_newer_input_and_coalesces_offline_ticks(self):
+    def test_incoming_input_takes_precedence_over_overdue_timer_and_offline_ticks_coalesce(self):
         self.configure(interval_seconds=30)
         first = self.event("earlier", 20, kind="incoming", text="Morning.")
         second = self.event("later", 40, kind="incoming", text="Still there?")
         self.turn(first, lambda _: {})
         seen = []
 
+        def answer(request):
+            seen.append(request["event"])
+            # The overdue timer (due at +30) must not preempt the user's message.
+            self.assertEqual(request["event"]["id"], "later")
+            return {"reply": "Yes, I'm here."}
+
+        result = self.turn(second, answer)
+        self.assertEqual(result["reply"], "Yes, I'm here.")
+        self.assertEqual(self.status()["last_event_at"], second["at"])
+
+        # The overdue timer fires on the following wake, coalesced into one turn.
         def decide(request):
             seen.append(request["event"])
             self.assertEqual(request["event"]["what_this_turn_is"], "This is your own time, and a moment has come to decide whether you want to do anything with it. Doing nothing is a real choice.")
             self.assertIn("possibilities", request["behavior_context"])
             return {"behavior": {"choice": "inactive", "reason": "She wants a quiet moment."}}
 
-        result = self.turn(second, decide)
+        result = loop.wake_character(self.db, lambda req: self.resolve(req, **decide(req)), max_events=1)["events"][0]
         self.assertNotIn("reply", result)
-        self.assertEqual(result["next_wake_at"], second["at"])
-        self.assertEqual(self.status()["last_event_at"], second["at"])
-        loop.wake_character(self.db, lambda req: self.resolve(req), max_events=1)
+        self.assertEqual([e["id"] for e in seen], ["later", seen[1]["id"]])
         with loop.transaction(self.db) as conn:
             rows = conn.execute("SELECT id, status FROM events ORDER BY due, rowid").fetchall()
             self.assertEqual({row["status"] for row in rows}, {"resolved"})

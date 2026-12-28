@@ -547,6 +547,15 @@ def enqueue(connection, event, history, now, *, actor_id=None):
         "INSERT INTO events (id, due, input) VALUES (?, ?, ?)",
         (event_id, due.timestamp(), json.dumps(event)),
     )
+    if event["kind"] == "incoming":
+        # A user message always outranks a behavior_timer that was already
+        # prepared: demote the timer to queued so the next wake answers the
+        # user first. Its prepared request is dropped; re-selection
+        # re-prepares it with a fresh tick.
+        connection.execute(
+            "UPDATE events SET status='queued', request=NULL "
+            "WHERE status='pending' AND json_extract(input,'$.trigger')='behavior_timer'",
+        )
     return {"id": event_id, "queued": True}
 
 
@@ -1348,8 +1357,11 @@ def advance(connection, config, now, allow_idle=True, *, allow_autonomous=True, 
     row = next_queued_event(connection, now)
     queued_event = json.loads(row["input"]) if row else None
     deadline = behavior_deadline(config)
+    # A ready queued event always takes precedence over the overdue periodic
+    # timer: an autonomous turn must never preempt or coalesce a user message.
+    # Missed offline ticks still collapse into this one evaluation.
     autonomous = (allow_autonomous and deadline is not None and deadline <= now.timestamp()
-                  and (row is None or (queued_event["kind"] == "incoming" and deadline <= row["due"])))
+                  and row is None)
     if row and not autonomous:
         event = queued_event
         at = datetime.fromtimestamp(row["due"], timezone.utc)

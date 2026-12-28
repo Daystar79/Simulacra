@@ -177,6 +177,28 @@ class TestProvision(HostWiringFixture):
         finally:
             _run(["bash", str(self.heartbeat / "stop.sh")], cwd=self.root)
 
+    def test_heartbeat_stop_releases_instance_lock_and_children(self):
+        _wire(self.root, "--heartbeat-interval", "30")
+        _run(["bash", str(self.heartbeat / "start.sh")], cwd=self.root)
+        try:
+            pid = (self.heartbeat / "heartbeat.pid").read_text().strip()
+            self.assertTrue(Path("/proc", pid).exists())
+        finally:
+            _run(["bash", str(self.heartbeat / "stop.sh")], cwd=self.root)
+        # The loop and its child `sleep` are gone (a zombie entry in /proc is
+        # fine — the sandbox init does not reap); the lock fd is closed.
+        stat = Path("/proc", pid, "stat")
+        if stat.exists():
+            self.assertEqual(stat.read_text().split()[2], "Z", "heartbeat loop still running after stop")
+        lock = self.heartbeat / "instance.lock"
+        with open(lock, "rb") as fd:
+            result = subprocess.run(["flock", "-n", str(fd.fileno()), "-c", "true"])
+        self.assertEqual(result.returncode, 0, "instance.lock still held after stop")
+        # A fresh start succeeds immediately instead of failing on the lock.
+        again = _run(["bash", str(self.heartbeat / "start.sh")], cwd=self.root)
+        self.assertIn("Started heartbeat", again.stdout)
+        _run(["bash", str(self.heartbeat / "stop.sh")], cwd=self.root)
+
 
 class TestRuntimeWiring(HostWiringFixture):
     def _configure_shelf(self):

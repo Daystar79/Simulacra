@@ -743,7 +743,6 @@ _FALLBACK_DRIVE_PLAIN = {
     "broadcast_entertainment_control": "One pull is toward keeping the broadcast shaped and entertaining.",
     "warm_presence_and_intake": "One pull is toward warmth, presence, and taking something in.",
     "self_protection": "One pull is toward protecting yourself from what is landing.",
-    "deflect_and_protect_closed_file": "One pull is toward deflecting this and keeping the file closed.",
 }
 _MACHINERY_IMPULSES = {
     "no_realm_pull_claimed", "reframe_and_deflect", "lean_in_and_steer",

@@ -7,7 +7,8 @@ Named fictional people are the **unit of load**. Archetypes A–F are voice/matr
 | File | Role |
 |:---|:---|
 | `Characters/[slug].yaml` | **Full character card** — identity, voice, psyche, history, relationships, motivations, goals, and incentives |
-| `Characters/[slug]_log.yaml` | **Durable runtime** — snapshot, history, and goal progress |
+| Profile SQLite database (`runtime.sqlite3`) | **Durable runtime** — the database wins over later YAML edits; state, history, and goal progress persist here |
+| `Characters/[slug]_log.yaml` | Legacy YAML log — imported once into the profile database on first run, then left untouched |
 | Live snapshot | **Per-tick** psychosomatic state (`Framework/Schemas/psychosomatic_state.json`) from the Cognitive Pipeline |
 | [`_log_template.yaml`](./_log_template.yaml) | Schema scaffold for new durable logs |
 
@@ -59,7 +60,7 @@ See [LICENSE](../LICENSE) for the PolyForm Shield 1.0.0 terms. Downstream projec
 
 ## Downstream runtime testing
 
-Drafting uses this folder + Framework. For interactive chat testing or runtime simulation, use the downstream `CharacterSimulator` project, which consumes these character cards and durable logs.
+Drafting uses this folder + Framework. For interactive chat testing or runtime simulation, use this repository's own runtime (`golem loop --characters-dir ... --character-id ...`, see [scripts/README.md](../scripts/README.md)), which provisions a profile database from the card.
 
 ## Adding a novel character
 

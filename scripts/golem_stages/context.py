@@ -50,7 +50,7 @@ class TickContext:
         "release", "prior_release", "alarm_half_life", "alarm_remaining",
         "emotional_pressures", "emotions", "salient", "pursuit", "urge",
         "bias_state", "defense_posture", "mask_strain", "mask_fracture", "drives",
-        "intake_boost", "wound", "gift", "closed_account", "wound_slug", "defensive_drive",
+        "intake_boost", "wound", "gift", "wound_slug", "defensive_drive",
         "winning_drive", "salience_score", "internal_friction", "arbitration_status",
         "drive_level", "sexual_response", "excitation", "inhibition", "sexual_arousal",
         "lingering_arousal", "baseline_drive", "previous_drive", "bodily_load",

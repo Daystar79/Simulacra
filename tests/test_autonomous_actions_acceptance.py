@@ -84,7 +84,13 @@ class TestAutonomousActionsAcceptance(unittest.TestCase):
 
         # Drain the queued return message; the activity is still untouched.
         self.turn(self.event("return2", 80, kind="incoming", text="Back again."), lambda _: {"reply": "Soon."})
-        loop.wake_character(self.db, lambda req: self.resolve(req, reply="Soon."), max_events=1)
+
+        def drain(request):
+            if str(request["event"].get("id", "")).startswith("idle:"):
+                return {"behavior": {"choice": "inactive"}}
+            return {"reply": "Soon."}
+
+        loop.wake_character(self.db, lambda req: self.resolve(req, **drain(req)), max_events=1)
         self.assertEqual(self.active_activity_id(), "write-verse")
 
         due = self.start + timedelta(seconds=450)
@@ -180,7 +186,10 @@ class TestAutonomousActionsAcceptance(unittest.TestCase):
         with loop.transaction(self.db) as conn:
             row = conn.execute("SELECT status FROM activities WHERE id='write-verse'").fetchone()
             self.assertEqual(row["status"], "interrupted")
-        decision = self.decision_for("start-work")
+            timer = conn.execute(
+                "SELECT decision FROM events WHERE status='resolved' "
+                "AND json_extract(input,'$.trigger')='behavior_timer'").fetchone()
+            decision = json.loads(timer["decision"])
         self.assertEqual(decision["behavior"]["branch"], "read")
         self.assertEqual(decision["activity"]["op"], "interrupt")
 
@@ -205,3 +214,87 @@ class TestAutonomousActionsAcceptance(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EngagementPrecedenceTests(unittest.TestCase):
+    """An overdue behavior timer must never preempt or swallow a user message."""
+
+    def test_user_message_is_answered_before_overdue_timer_fires(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        start = datetime.now(timezone.utc) - timedelta(minutes=5)
+        card = root / "card.yaml"
+        card.write_text("name: Mira\n")
+        db = root / "mira.sqlite3"
+        loop.initialize_character(db, card, character_id="mira", history_at=start.isoformat())
+        from scripts.golem_loop_modules import behavior
+        with loop.transaction(db) as conn:
+            behavior.configure(conn, loop.runtime_config(conn),
+                               {"interval_seconds": 30, "capabilities": ["read"], "contacts": {}}, start)
+
+        def ev(i, s, text):
+            return {"id": i, "kind": "incoming", "text": text,
+                    "at": (start + timedelta(seconds=s)).isoformat()}
+
+        loop.wake_character(db, lambda req: {
+            "id": req["event"]["id"], "character_id": "mira", "body_check": BODY_CHECK,
+            "reply": "Morning!"}, event=ev("m1", 10, "Morning."), max_events=1)
+
+        # Timer is overdue (due at +30); the user sends another message at +40.
+        from scripts.golem_loop_modules import lifecycle
+        with loop.transaction(db) as conn:
+            config = loop.runtime_config(conn)
+            loop.advance(conn, config, start + timedelta(seconds=40))
+            lifecycle.enqueue(conn, ev("m2", 40, "Still there?"), config["history"],
+                              start + timedelta(seconds=40))
+            loop.advance(conn, loop.runtime_config(conn), start + timedelta(seconds=40))
+            request = loop.pending_request(conn)
+        self.assertEqual(request["event"]["id"], "m2", "user message must come first")
+        self.assertNotEqual(request["event"].get("trigger"), "behavior_timer")
+
+        seen = []
+        loop.wake_character(db, lambda req: seen.append(req) or {
+            "id": req["event"]["id"], "character_id": "mira", "body_check": BODY_CHECK,
+            "reply": "Still here."}, max_events=1)
+        self.assertEqual(seen[0]["event"]["id"], "m2")
+
+        # Only now may the coalesced timer turn fire.
+        with loop.transaction(db) as conn:
+            loop.advance(conn, loop.runtime_config(conn), start + timedelta(seconds=41))
+            request = loop.pending_request(conn)
+        self.assertEqual(request["event"].get("trigger"), "behavior_timer")
+
+    def test_autonomous_turn_waits_for_an_idle_wake(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        start = datetime.now(timezone.utc) - timedelta(minutes=5)
+        card = root / "card.yaml"
+        card.write_text("name: Mira\n")
+        db = root / "mira.sqlite3"
+        loop.initialize_character(db, card, character_id="mira", history_at=start.isoformat())
+        from scripts.golem_loop_modules import behavior
+        with loop.transaction(db) as conn:
+            behavior.configure(conn, loop.runtime_config(conn),
+                               {"interval_seconds": 30, "capabilities": ["read"], "contacts": {}}, start)
+
+        def ev(i, s, text):
+            return {"id": i, "kind": "incoming", "text": text,
+                    "at": (start + timedelta(seconds=s)).isoformat()}
+
+        # Timer overdue (due +30); user message at +40; one wake with room for
+        # several events must answer the user and NOT fire the timer.
+        out = loop.wake_character(db, lambda req: {
+            "id": req["event"]["id"], "character_id": "mira", "body_check": BODY_CHECK,
+            "reply": "Here."}, event=ev("m1", 40, "Still there?"), max_events=8)
+        self.assertEqual([e["id"] for e in out["events"]], ["m1"])
+        self.assertEqual(out["events"][0]["reply"], "Here.")
+
+        # The overdue timer fires on the next (idle) wake.
+        seen = []
+        loop.wake_character(db, lambda req: seen.append(req["event"]) or {
+            "id": req["event"]["id"], "character_id": "mira", "body_check": BODY_CHECK,
+            "behavior": {"choice": "inactive"}}, max_events=8)
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(seen[0]["id"].startswith("idle:"))

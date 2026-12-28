@@ -769,8 +769,12 @@ def _wake_with_connection(connection, db, decide, *, event=None, max_events=64,
                         return {"events": [{**tag, **receipt, "resolved": False}]}
                 request = pending_request(connection)
                 if request is None:
+                    # Autonomous evaluation only runs on an idle wake: never in
+                    # the same batch that already handled an event (user message,
+                    # world event, activity). It fires on the following wake instead.
                     result = advance(connection, config, datetime.now(timezone.utc),
-                                     allow_idle=not handled, allow_autonomous=not evaluated,
+                                     allow_idle=not handled,
+                                     allow_autonomous=not evaluated and not handled,
                                      world_snapshot=world_snapshot)
                     if result["status"] == "idle":
                         break

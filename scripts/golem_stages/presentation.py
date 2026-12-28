@@ -116,10 +116,7 @@ def stage_presentation(t):
     elif t.involuntary_response == "brace":
         t.feels = f"The body braces involuntarily. {t.feels}"
     t.rationalization = f"I am addressing what is in front of me through {t.state['active_focus']}."
-    if t.closed_account and t.bias_state == "DEFENSIVE_ACTIVE":
-        t.visceral_truth = "Account stays closed; others' hesitation is read as leverage or weakness."
-        t.rationalization = "I am simply naming what is obvious and keeping the room moving."
-    elif t.bias_state == "DEFENSIVE_ACTIVE":
+    if t.bias_state == "DEFENSIVE_ACTIVE":
         t.visceral_truth = f"Pressure against {t.wound or 'personal boundaries'} registers as exposure or loss of footing."
     elif t.bias_state == "GENERATIVE_ACTIVE":
         t.visceral_truth = f"Anchored in {t.gift or 'the present moment'}; attention stays clear without forcing control."
@@ -145,12 +142,11 @@ def stage_presentation(t):
             t.psychology_profile, t.active_realm_key, t.psychology_mode,
             t.bias_state, t.wound, t.gift, t.defense_posture, latent,
             wheel_note=t.realm_psychology.get("wheel_note", ""))
-        if not t.closed_account:
-            # Her own wound or gift stays named; the Realm adds what the
-            # pressure means, which the template never knew.
-            t.visceral_truth = f"{t.visceral_truth} {t.psychology['meaning']}".strip()
-            # outward stays in the psychology block as a possibility. Putting
-            # it in conscious_rationalization would dictate what she shows.
+        # Her own wound or gift stays named; the Realm adds what the
+        # pressure means, which the template never knew.
+        t.visceral_truth = f"{t.visceral_truth} {t.psychology['meaning']}".strip()
+        # outward stays in the psychology block as a possibility. Putting
+        # it in conscious_rationalization would dictate what she shows.
 
     safety = clamp(t.bond.get("emotional_safety", t.bond.get("trust", 0)))
     intimacy = 0

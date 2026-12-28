@@ -64,14 +64,11 @@ def stage_arbitration(t):
         t.drives.append({"drive_name": "warm_presence_and_intake", "plain": "One pull is toward warmth, presence, and taking something in.", "circuit": "mind", "salience": min(74, clamp(62 - int(0.3 * t.threat) + t.intake_boost))})
     t.wound = str(t.state.get("cognitive_bias") or "").split("—", 1)[0].strip().rstrip(".")
     t.gift = str(t.state.get("cognitive_gift") or "").split("—", 1)[0].strip().rstrip(".")
-    t.closed_account = t.wound.startswith("Closed Account")
     # A named card wound gets its own drive. Without one, the Realm's
     # looping pull leads instead of a generic self_protection nobody authored.
     if t.bias_state == "DEFENSIVE_ACTIVE" and (t.wound or not t.psychology_profile):
         t.wound_slug = re.sub(r"[^a-z0-9]+", "_", t.wound.casefold()).strip("_")
         t.defensive_drive = f"defend_{t.wound_slug}" if t.wound_slug else "self_protection"
-        if t.closed_account:
-            t.defensive_drive = "deflect_and_protect_closed_file"
         # Vasopressin amplifies the defensive drive under threat and latent hits.
         # Her own wound, in her card's words, outranks the Realm's generic
         # looping pull whenever the card names one.

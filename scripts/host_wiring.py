@@ -565,7 +565,7 @@ if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
   exit 1
 fi
 
-nohup bash -c '
+nohup setsid bash -c '
   set -euo pipefail
   HB_DIR="$1"
   INTERVAL="$2"
@@ -602,9 +602,11 @@ if [[ ! -f "$PID_FILE" ]]; then
 fi
 pid="$(cat "$PID_FILE")"
 if kill -0 "$pid" 2>/dev/null; then
-  kill "$pid" 2>/dev/null || true
+  # The loop runs in its own process group (setsid in start.sh), so kill the
+  # whole group: this also reaps the child `sleep` that inherits the lock fd.
+  kill -TERM -- -"$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
   sleep 0.2
-  kill -9 "$pid" 2>/dev/null || true
+  kill -KILL -- -"$pid" 2>/dev/null || kill -9 "$pid" 2>/dev/null || true
 fi
 rm -f "$PID_FILE"
 echo "Stopped heartbeat"

@@ -9,7 +9,7 @@ use crate::db::{
 use crate::cache;
 use simulacra_memory::residue;
 use crate::host_notes;
-use crate::lifecycle::{advance, enqueue, operator_flags, recent_events, resolve};
+use crate::lifecycle::{advance, enqueue, operator_flags, recent_events, resolve, turn_schema};
 use crate::projection::{decision_context, pending_request, prompt_cache_split};
 use simulacra_memory::learning::{ensure_episode_index, learned_observations, recalculate_expectations, RECENT_LIMIT};
 use simulacra_memory::golem_memory::add_memory;
@@ -134,7 +134,7 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
     }
     let no_mirror = matches!(
         args.command.as_str(),
-        "context-notes" | "configure-behavior" | "configure-reading" | "behavior-claim" | "behavior-result" | "behavior-deliveries" | "behavior-metrics" | "world-claim" | "world-result" | "world-actions"
+        "context-notes" | "configure-behavior" | "configure-reading" | "behavior-claim" | "behavior-result" | "behavior-deliveries" | "behavior-metrics" | "world-claim" | "world-result" | "world-actions" | "turn-schema"
     );
     with_transaction(db, !no_mirror, |conn| {
         let now = Utc::now();
@@ -328,6 +328,10 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
                 return Ok(result);
             }
             "pending" => return Ok(pending_request(conn)?.unwrap_or(Value::Null)),
+            "turn-schema" => {
+                let req = pending_request(conn)?.ok_or_else(|| LoopError::invalid("No pending request"))?;
+                return Ok(merge_tag_json(&tag_json, json!({"schema": turn_schema(&req)})));
+            }
             "operator-queue" => return Ok(merge_tag_json(&tag_json, crate::operator_queue::snapshot(conn, args.limit)?)),
             "operator-retry" => {
                 let event_id = args.event_id.as_ref().ok_or_else(|| LoopError::invalid("operator-retry requires an event ID"))?;
@@ -422,6 +426,7 @@ const KNOWN_COMMANDS: &[&str] = &[
     "prepare",
     "resolve",
     "pending",
+    "turn-schema",
     "status",
     "wake-status",
     "maintenance",

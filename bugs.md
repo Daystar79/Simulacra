@@ -25,10 +25,9 @@ Original list from Dec 2, 2026, reviewed against the current runtime.
 ## 2026-12-26
 
 ### 3. Host `say.sh` wrapper does not pass `depiction` / `scene_characters` metadata
-- **Status:** Open (host-side file, not in this repo). The engine-side blocker
-  (former Bug #1) is fixed: `intimacy_render` now accepts human/operator partners
-  declared as verified adults in host config (`adult_partners` in the runtime
-  config), so `say.sh` can pass `depiction` and `scene_characters` natively.
+- **Status:** Resolved in the generated host bundle. `python3 scripts/run.py host-wiring`
+  writes `say.sh` with `--depiction` and `--scene-characters`. Verified adult humans
+  still belong in runtime `adult_partners` (`--adult-partners` on the same command).
 
 ## Resolved 2026-12-26
 

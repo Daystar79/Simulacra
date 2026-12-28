@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import unittest
+from argparse import Namespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -207,3 +208,146 @@ class NeedDeferralRetryTests(unittest.TestCase):
 
     def fail(self, *_a, **_kw):
         raise AssertionError("retry must not be called")
+
+
+class TurnSchemaTests(unittest.TestCase):
+    """Turn-specific schemas are derived from the resolver rules in lifecycle."""
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        card = root / "card.yaml"
+        card.write_text("name: Mira\n")
+        self.db = root / "state.db"
+        self.start = datetime.now(timezone.utc) - timedelta(minutes=5)
+        loop.initialize_character(self.db, card, character_id="mira",
+                                  history_at=self.start.isoformat())
+        with loop.transaction(self.db) as conn:
+            from scripts.golem_loop_modules import behavior
+            behavior.configure(conn, loop.runtime_config(conn),
+                               {"interval_seconds": 30, "capabilities": ["read", "write"],
+                                "contacts": {}}, self.start)
+
+    def _idle_request(self, hunger=None):
+        if hunger is not None:
+            with loop.transaction(self.db) as conn:
+                config = loop.runtime_config(conn)
+                config["history"]["hunger"] = hunger
+                conn.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+        at = self.start + timedelta(seconds=4000)
+        with loop.transaction(self.db) as conn:
+            loop.advance(conn, loop.runtime_config(conn), at)
+            return loop.pending_request(conn)
+
+    def test_idle_timer_schema_forbids_speech_and_offers_pressing_needs(self):
+        request = self._idle_request(hunger=65)
+        schema = lifecycle.turn_schema(request)
+        self.assertEqual(schema["required"], ["id", "body_check"])
+        self.assertEqual(schema["properties"]["id"]["const"], request["event"]["id"])
+        self.assertNotIn("says", schema["properties"]["presentation"]["properties"])
+        required_any = {tuple(sorted(branch["required"])) for branch in schema["anyOf"]}
+        self.assertIn(("behavior",), required_any)
+        self.assertIn(("need_deferral",), required_any)
+        deferral = schema["properties"]["need_deferral"]
+        self.assertEqual(deferral["oneOf"][0]["properties"]["need"]["enum"], ["hunger"])
+        self.assertEqual(deferral["oneOf"][0]["properties"]["reason"]["minLength"], 1)
+
+    def test_incoming_turn_schema_allows_spoken_presentation(self):
+        event = {"id": "hi", "kind": "incoming", "text": "Hello.",
+                 "at": (self.start + timedelta(seconds=1)).isoformat()}
+        seen = []
+        loop.wake_character(self.db, lambda req: seen.append(req) or {
+            "id": "hi", "character_id": "mira", "body_check": CHECK, "reply": "Hi."},
+            event=event, max_events=1)
+        schema = lifecycle.turn_schema(seen[0])
+        self.assertIn("says", schema["properties"]["presentation"]["properties"])
+        self.assertIn({"required": ["presentation"]}, schema["anyOf"])
+
+    def test_activity_due_schema_narrows_ops_and_id(self):
+        def start_work(request):
+            return {"id": request["event"]["id"], "character_id": "mira", "body_check": CHECK,
+                    "behavior": {"choice": "select", "branch": "write"},
+                    "activity": {"op": "start", "id": "write-verse", "kind": "writing",
+                                 "state": "awake", "duration_seconds": 30,
+                                 "data": {"topic": "verse"}}}
+
+        self._idle_request()
+        loop.wake_character(self.db, start_work, max_events=1)
+        due = self.start + timedelta(seconds=4100)
+        with loop.transaction(self.db) as conn:
+            loop.advance(conn, loop.runtime_config(conn), due)
+            request = loop.pending_request(conn)
+        self.assertEqual(request["event"]["activity_due"], "write-verse")
+        schema = lifecycle.turn_schema(request)
+        activity = schema["properties"]["activity"]
+        self.assertEqual(activity["properties"]["op"]["enum"],
+                         ["complete", "interrupt", "extend", "resume"])
+        self.assertEqual(activity["properties"]["id"]["const"], "write-verse")
+
+
+class PacketOnlyContinuityTests(unittest.TestCase):
+    """The prepared packet alone carries continuity: no chat history or host notes."""
+
+    def test_recall_and_identity_survive_restart_in_the_packet_alone(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        card = root / "card.yaml"
+        card.write_text("name: Mira\n")
+        db = root / "state.db"
+        start = datetime.now(timezone.utc) - timedelta(minutes=5)
+        loop.initialize_character(db, card, character_id="mira", history_at=start.isoformat())
+        event = {"id": "sky", "kind": "incoming", "text": "Look at the stars.",
+                 "at": (start + timedelta(seconds=1)).isoformat()}
+
+        def decide(request):
+            return {"id": "sky", "character_id": "mira", "body_check": CHECK,
+                    "reply": "I memorize the pattern.",
+                    "remember": {"kind": "detailed", "summary": "The constellation Mira learned.",
+                                 "details": "Seven stars in a ladle.", "cues": ["stars"]}}
+
+        loop.wake_character(db, decide, event=event, max_events=1)
+
+        # Fresh connection, no history argument: only the packet speaks.
+        later = {"id": "later", "kind": "incoming", "text": "Do you remember the stars?",
+                 "at": (start + timedelta(seconds=60)).isoformat()}
+        seen = []
+        loop.wake_character(db, lambda req: seen.append(req) or {
+            "id": "later", "character_id": "mira", "body_check": CHECK, "reply": "Yes."},
+            event=later, max_events=1)
+        packet = seen[0]
+        self.assertIn("identity_anchor", packet)
+        memories = packet.get("recalled_memories") or []
+        self.assertTrue(any("constellation" in json.dumps(m) for m in memories))
+
+
+class MetricsTests(unittest.TestCase):
+    """behavior-metrics counts rejections and separates silence from failure."""
+
+    def test_silence_is_counted_apart_from_failure(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        card = root / "card.yaml"
+        card.write_text("name: Mira\n")
+        db = root / "state.db"
+        start = datetime.now(timezone.utc) - timedelta(minutes=5)
+        loop.initialize_character(db, card, character_id="mira", history_at=start.isoformat())
+        from scripts.golem_loop_modules import behavior
+        with loop.transaction(db) as conn:
+            behavior.configure(conn, loop.runtime_config(conn),
+                               {"interval_seconds": 30, "capabilities": ["read"], "contacts": {}},
+                               start)
+        at = start + timedelta(seconds=4000)
+        with loop.transaction(db) as conn:
+            loop.advance(conn, loop.runtime_config(conn), at)
+        loop.wake_character(db, lambda req: {
+            "id": req["event"]["id"], "character_id": "mira", "body_check": CHECK,
+            "behavior": {"choice": "inactive", "reason": "Quiet is a real choice."}}, max_events=1)
+        metrics = loop.execute(db, Namespace(command="behavior-metrics"))
+        self.assertEqual(metrics["timer_evaluations"], 1)
+        self.assertEqual(metrics["silent_evaluations"], 1)
+        self.assertEqual(metrics["failed_evaluations"], 0)
+        self.assertIsInstance(metrics["rejections_by_gate"], dict)
+        self.assertEqual(metrics["opportunities_offered"], 0)

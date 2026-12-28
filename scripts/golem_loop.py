@@ -423,6 +423,9 @@ def execute(db, args):
                 connection, getattr(args, "event_id", None), getattr(args, "actor", "cli"), args.reason)}
         if args.command == "pending":
             return pending_request(connection)
+        if args.command == "turn-schema":
+            from golem_loop_modules import lifecycle
+            return {**tag, "schema": lifecycle.turn_schema(pending_request(connection))}
         if args.command == "timeline":
             return recent_events(connection, args.limit)
         if args.command == "learned":
@@ -885,6 +888,7 @@ def main(argv):
     list_notes.add_argument("kind", choices=host_notes.KINDS)
     list_notes.add_argument("--limit", type=int, default=20)
     commands.add_parser("pending")
+    commands.add_parser("turn-schema", help="JSON Schema for the pending event's resolve() decision, derived from resolver rules")
     commands.add_parser("integrity-check", help="Run SQLite integrity_check, FK audit, and ledger sanity")
     commands.add_parser("rebuild-state", help="Reconstruct memories from resolved event decisions in the ledger")
     op_queue = commands.add_parser("operator-queue", help="Show operator queue state and recent actions")

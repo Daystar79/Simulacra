@@ -353,8 +353,24 @@ def metrics(db):
             THEN 1 END) AS applied_actions,
         coalesce(sum(json_extract(request, '$.behavior_model_ms')), 0) AS model_ms
         FROM events WHERE json_extract(input, '$.trigger')='behavior_timer'""").fetchone()
+    from golem_loop_modules import residue
+    residue.ensure_schema(db)
+    # Counts only: no private text, reasons or corrections are exposed here.
+    rejections = dict(db.execute("SELECT gate, count(*) FROM rejection_log GROUP BY gate").fetchall())
     return {
         **dict(counts),
         "acquired_branches": db.execute("SELECT count(*) FROM behavior_branches").fetchone()[0],
         "delivery_statuses": dict(db.execute("SELECT status, count(*) FROM behavior_delivery GROUP BY status")),
+        "rejections_by_gate": rejections,
+        # Voluntary silence (an accepted inactive choice, no public output)
+        # stays distinct from a timer turn that never resolved.
+        "silent_evaluations": db.execute("""SELECT count(*) FROM events
+            WHERE json_extract(input, '$.trigger')='behavior_timer' AND status='resolved'
+              AND json_extract(decision,'$.behavior.choice')='inactive'
+              AND json_extract(decision,'$.presentation.says') IS NULL""").fetchone()[0],
+        "failed_evaluations": db.execute("""SELECT count(*) FROM events
+            WHERE json_extract(input, '$.trigger')='behavior_timer' AND status<>'resolved'""").fetchone()[0],
+        "opportunities_offered": db.execute("""SELECT coalesce(sum(
+            json_array_length(json_extract(request, '$.behavior_context.opportunities'))), 0)
+            FROM events WHERE json_extract(input, '$.trigger')='behavior_timer'""").fetchone()[0],
     }

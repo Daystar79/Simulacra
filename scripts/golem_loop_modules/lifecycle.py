@@ -216,6 +216,84 @@ KNOWN_DECISION_KEYS = frozenset({
     "goal_events", "motivation_events", "dialect", "behavior",
 })
 
+_OBJECT_KEYS = ("presentation", "plans", "activity", "learning", "remember", "experience",
+                "appraisal", "stimulus", "need_deferral", "dream", "notebook",
+                "goal_events", "motivation_events", "behavior")
+_TEXT_KEYS = ("reply", "action", "outcome", "focus", "dialect", "character_id")
+
+
+def turn_schema(request):
+    """Turn-specific JSON Schema for the resolve() decision, derived from the
+    resolver rules in this module rather than a separate hand-maintained list.
+
+    The schema names the pending event ID as a const, always requires
+    body_check, forbids presentation.says on silent behavior_timer turns,
+    requires a choice or private report on those turns, offers exactly the
+    applicable pressing needs in need_deferral, and narrows activity ops when
+    an activity is due. Complementary fields stay allowed; ambiguity (unknown
+    keys, competing wrappers) stays rejected by the parser.
+    """
+    event = request.get("event") or {}
+    trigger = event.get("trigger")
+    # Prepared packets keep kind for idle/activity events; incoming speech is
+    # identified by its text payload.
+    kind = event.get("kind") or ("incoming" if event.get("text") else None)
+    properties = {
+        "id": {"type": "string", "const": event.get("id")},
+        "body_check": {
+            "type": "object", "required": ["ate", "slept", "sensation"],
+            "properties": {"ate": {"type": "boolean"}, "slept": {"type": "boolean"},
+                           "sensation": {"enum": ["none", "felt"]}},
+        },
+    }
+    for key in _OBJECT_KEYS:
+        properties[key] = {"type": "object"}
+    for key in _TEXT_KEYS:
+        properties[key] = {"type": "string"}
+    presentation = {"type": "object",
+                    "properties": {"does": {"type": "string"}, "emotion": {"type": "string"},
+                                   "tell": {"type": "string"}, "says": {"type": "string"}}}
+    properties["presentation"] = presentation
+    schema = {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Simulacra resolve() decision",
+        "type": "object",
+        "required": ["id", "body_check"],
+        "additionalProperties": False,
+        "properties": properties,
+    }
+    if trigger == "behavior_timer":
+        # Silent beats: spoken dialogue is forbidden on autonomous turns.
+        presentation["properties"].pop("says")
+        report_keys = ("activity", "plans", "experience", "appraisal", "need_deferral", "dream",
+                       "notebook", "remember", "learning", "goal_events", "motivation_events", "focus")
+        schema["anyOf"] = [{"required": [key]} for key in ("behavior", *report_keys)]
+        pressing = [item["need"] for item in request.get("pressing_needs") or []
+                    if item.get("need") in PRESSING_NEED_BANDS]
+        if pressing:
+            properties["need_deferral"] = {
+                "oneOf": [
+                    {"type": "object", "required": ["need", "reason"],
+                     "properties": {"need": {"enum": pressing},
+                                    "reason": {"type": "string", "minLength": 1}}},
+                    {"type": "array", "minItems": 1,
+                     "items": {"type": "object", "required": ["need", "reason"],
+                               "properties": {"need": {"enum": pressing},
+                                              "reason": {"type": "string", "minLength": 1}}}},
+                ],
+            }
+    if kind == "incoming":
+        # Spoken turns may answer; a silent-beats-only turn may omit it.
+        schema["anyOf"] = [{"required": ["presentation"]}, {"required": ["behavior"]},
+                           {"required": ["activity"]}, {"required": ["experience"]}]
+    if event.get("activity_due"):
+        properties["activity"] = {
+            "type": "object", "required": ["op", "id"],
+            "properties": {"op": {"enum": ["complete", "interrupt", "extend", "resume"]},
+                           "id": {"type": "string", "const": event.get("activity_due")}},
+        }
+    return schema
+
 
 # Channels a missing or unusable experience.stimulus must not silently zero.
 _CARRIED_BODY_CHANNELS = (

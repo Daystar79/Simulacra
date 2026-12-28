@@ -105,7 +105,7 @@ meta:
   - id: passage_flow
     check: While active, the next prepared turn carries request.reading; the bookmark advances when a turn that carried a passage resolves.
   - id: book_id
-    check: data.book must be a real shelf id (or exact title). An unknown or missing book is accepted silently and serves no passage.
+    check: data.book must be a real shelf id (or exact title). An unknown or missing book is rejected with a PacketError and serves no passage.
   - id: attention
     check: The bookmark advances only if focus is on activity:<id> or book:<id>, or no focus is set.
   - id: finish
@@ -136,8 +136,7 @@ meta:
     - "body_check {ate: bool, slept: bool, sensation: none|felt} is required on every turn."
     - Use either presentation or legacy reply, never both (parser error 'Conflicting says fields').
     - Idle/plan turns take no reply/presentation; use action/outcome and behavior.
-    - Unknown top-level keys are silently ignored, so a misspelled channel looks accepted but records nothing.
-    - A rejected CLI resolve can report only 'database is locked', hiding the real reason (bugs.md #6).
+    - Unknown top-level keys are rejected by name in a PacketError, so a misspelled channel fails loudly instead of recording nothing.
   channels:
     appraisal:
       keys: [appraisal, experience.appraisal]
@@ -150,7 +149,7 @@ meta:
       dimensions: [emotional_safety, trust, attraction_physical, attraction_emotional, respect_competence, resentment_friction]
       when: A moment gives real evidence about the bond.
       gotchas:
-        - Top-level relationship_change is silently ignored.
+        - Top-level relationship_change is rejected by name; use experience.relationship_change.
         - On incoming turns target defaults to the speaker and must match it.
         - 1-16 dimensions; values clamp to 0-100; trust and emotional_safety mirror each other on single-axis updates.
     activity:
@@ -176,7 +175,7 @@ meta:
       key: goal_events
       shape: '{"<goal id>": {"evidence": "<required>", "choice": "pursued|passed|prevented", "progress": "...", "status": "active|blocked|dormant|completed|abandoned"}}'
       when: The character pursues, passes on, or is prevented from a goal, or a goal changes. New goal ids need objective.
-      gotcha: Not goal_updates or goal_event (silently ignored).
+      gotcha: Not goal_updates or goal_event — those are rejected by name; use goal_events.
     motivation_events:
       key: motivation_events
       shape: '{"<motivation id>": {"evidence": "<required>", "strength": 0-100, "status": "active|dormant|abandoned", "reason": "..."}}'
@@ -249,7 +248,7 @@ meta:
              (SELECT count(*) FROM today WHERE json_extract(today.decision, '$.' || ch.channel) IS NOT NULL) AS filed,
              (SELECT count(*) FROM today) AS resolved_turns
       FROM ch ORDER BY filed, ch.channel;
-    note: relationship_change and goal_updates rows should stay 0; if they are non-zero, the host used a silently ignored key.
+    note: relationship_change and goal_updates rows should stay 0; unknown keys like these are rejected by name at resolve time.
   - id: tables
     check: relationships, activities, notebook, observations and memories gain rows as the character lives; foreground_focus in runtime config changes.
   - id: heartbeat_tools

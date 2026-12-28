@@ -81,7 +81,7 @@ class TestRealmPsychology(unittest.TestCase):
                          {"side": "wound", "name": "Closed Account", "from_card": True})
         self.assertEqual(snap["psychology"]["defense_posture"], "brace_stonewall")
         self.assertEqual(snap["priority_arbitration"]["winning_drive"],
-                         "deflect_and_protect_closed_file")
+                         "defend_closed_account")
         self.assertEqual(snap["subconscious_bias"]["subconscious_visceral_truth"], "An entry is missing.")
         self.assertEqual(snap["subconscious_bias"]["conscious_rationalization"], "I want an accurate count.")
         self.assertNotIn("scan eyes for approval", json.dumps(snap))

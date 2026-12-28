@@ -70,11 +70,7 @@ Once the author approves the Psyche Matrix mapping:
 2.  **Generate Character Log File:** Create `Characters/[slug]_log.yaml` from `Characters/_log_template.yaml`. Seed `snapshot` from the card's build defaults (`as_of: build`) and initialize `history: []`.
 2b. **Sync Consolidated Log:** Add a **Current Matrix Snapshot** row for the new character in `Framework/Character_Change_Log.md` (Focus, latent weights, bias strength, default somatic, flexibility, `As of: build`).
 
-3.  **Update Central Relationships Map:** Update the central **`Characters/Relations.md`** file by appending a new row to the **Relationship Dynamics Index** table for each relationship defined for this character. Ensure the columns are formatted correctly:
-    *   **Character A:** The name of the character currently being created.
-    *   **Character B:** The name of the related character.
-    *   **Core Dynamic:** The bond type and emotional baseline.
-    *   **Focus/Bias Warp Notes:** Specific details on how the characters' respective Active Focus and Cognitive Biases distort or conflict in their dynamic.
+3.  **Define Relationships on the Card:** There is no central `Characters/Relations.md`. Add each relationship directly to the new card's `relationships:` list (see `Characters/_template.yaml` for the field layout), with the related character, bond type, and emotional baseline.
 
 4.  **Post-Initialization Cleanup (Mandatory for Agents):** Once the specified number of characters from Step 0 have been created and saved, move this prompt file from `Framework/Prompts/character_builder_prompt.md` to `Framework/Setup/character_builder_prompt.md` (creating the directory if needed). Notify the author that their initial cast has been created and that this builder has been archived to the setup folder.
 

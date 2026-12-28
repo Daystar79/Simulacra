@@ -31,8 +31,8 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
                             snap = golem_loop.pending_request(conn)["tick"]["psychosomatic_snapshot"]
                         bias = snap["subconscious_bias"]
                         drives = [d["drive_name"] for d in snap["priority_arbitration"]["competing_drives"]]
-                        self.assertEqual("deflect_and_protect_closed_file" in drives, owner == "talia")
-                        self.assertEqual("Account stays closed" in bias["subconscious_visceral_truth"], owner == "talia")
+                        self.assertEqual("defend_closed_account" in drives, owner == "talia")
+                        self.assertEqual("Closed Account" in bias["subconscious_visceral_truth"], owner == "talia")
                         if owner == "sophia":
                             self.assertEqual(bias["subconscious_visceral_truth"], "An entry is missing.")
                             self.assertEqual(bias["conscious_rationalization"], "I want an accurate count.")
@@ -101,7 +101,7 @@ class TestForensicRecoveryAndArchitectureFixes(unittest.TestCase):
             for d in def_tick["psychosomatic_snapshot"]["priority_arbitration"]["competing_drives"]
         ]
         self.assertIn("defend_completeness", drive_names)
-        self.assertNotIn("deflect_and_protect_closed_file", drive_names)
+        self.assertNotIn("defend_closed_account", drive_names)
 
     def test_relationship_evolution_feeds_relational_vectors_and_drifts_toward_baseline(self):
         with tempfile.TemporaryDirectory() as tmp:

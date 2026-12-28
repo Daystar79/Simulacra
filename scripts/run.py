@@ -10,6 +10,7 @@ Usage:
   python scripts/run.py lint <path> [--ext .md,.txt]
   python scripts/run.py golem --card <card.yaml> --stimulus <json_or_path>
   python scripts/run.py build-card --characters-dir /path/to/profiles
+  python scripts/run.py host-wiring --root /path/to/host --character-id mira_vale --speaker-key Robert
 
 Environment:
   CM_FORCE_OS=windows|unix   Override auto-detection (for testing).
@@ -27,7 +28,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = Path(__file__).resolve().parent
 
-TOOLS: tuple[str, ...] = ("deploy", "lint", "validate", "validate_state", "validate-state", "golem", "build-card")
+TOOLS: tuple[str, ...] = (
+    "deploy", "lint", "validate", "validate_state", "validate-state", "golem", "build-card",
+    "host-wiring", "host_wiring",
+)
 
 
 def detect_family() -> str:
@@ -88,6 +92,8 @@ def python_core(tool: str) -> Path:
         return ROOT / "scripts" / "golem.py"
     if tool == "build-card":
         return SCRIPTS / "build_card.py"
+    if tool in ("host-wiring", "host_wiring"):
+        return SCRIPTS / "host_wiring.py"
     raise KeyError(tool)
 
 
@@ -141,7 +147,7 @@ def run_python_core(tool: str, args: list[str]) -> int:
     print(f"[run] python core → {core.relative_to(ROOT)}", file=sys.stderr, flush=True)
     # Golem locates its bundled resources from __file__. Relative character
     # files belong to the calling host's working directory.
-    return subprocess.call(cmd, cwd=None if tool in ("golem", "build-card") else str(ROOT))
+    return subprocess.call(cmd, cwd=None if tool in ("golem", "build-card", "host-wiring", "host_wiring") else str(ROOT))
 
 
 def usage() -> None:
@@ -158,6 +164,7 @@ Usage:
   python scripts/run.py validate [state_file_or_dir]
   python scripts/run.py golem --card <card.yaml> --stimulus <json_or_path>
   python scripts/run.py build-card --characters-dir /path/to/profiles
+  python scripts/run.py host-wiring --root /path/to/host --character-id mira_vale --speaker-key Robert
 
 Platform wrappers (AI: pick by OS if not using this launcher):
   Unix:    scripts/unix/deploy.sh | lint.sh | validate.sh

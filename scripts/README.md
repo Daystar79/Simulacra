@@ -27,6 +27,7 @@ CM_FORCE_OS=unix    python3 scripts/run.py lint Drafts/
 | `lint` | Scan drafts for system leaks / banned fillers | `… lint Drafts/` |
 | `validate` | Check a psychosomatic JSON snapshot against the schema | `… validate [state.json]` |
 | `golem` | Run a deterministic Golem tick | `… golem --card card.yaml --stimulus '{}'` |
+| `host-wiring` | Generate lock-safe host helpers for one initialized character | `… host-wiring --root /srv/host --character-id mira_vale --speaker-key Robert` |
 
 ## In-place updates
 
@@ -55,6 +56,7 @@ scripts/
   validate_state.py      # State schema and range validator
   golem.py               # Golem runtime facade and tick orchestrator
   golem_loop.py          # Host loop facade (wake_character, provisioning, boundaries, CLI)
+  host_wiring.py         # Generate lock-safe chat helpers and a free heartbeat
   golem_loop_modules/    # Internal modules behind golem_loop.py
     db.py                #   file locks, schema migration, path checks, archive compaction
     activities.py        #   duration-based activity lifecycle
@@ -538,6 +540,31 @@ The builder derives the profile ID from the name. Use `--character-id` for a dif
 
 For a deeper design interview, use the existing [character builder prompt](../Framework/Prompts/character_builder_prompt.md).
 
+
+## Wire host helpers for one character
+
+After a character is initialized, generate the lock-safe host bundle instead of writing shell glue by hand. The command is safe to repeat. `--dry-run` prints the plan and changes nothing. It never runs `init` or `bind-context`, and it never rewrites the card, log, identity, relationship baselines, or reading-shelf books and bookmarks.
+
+```bash
+python3 scripts/run.py host-wiring \
+  --root /srv/host \
+  --character-id mira_vale \
+  --speaker-key Robert \
+  --adult-partners Robert \
+  --library-root /srv/host/library \
+  --world-poll /srv/host/mira_vale-chat/world-poll.sh \
+  --heartbeat-interval 300
+```
+
+The same keys can live in an infrastructure-only YAML file passed with `--wiring-file`. Allowed keys are `character_id`, `root`, `characters_dir`, `speaker_key`, `lock_file`, `library_root`, `adult_partners`, `world_poll`, `heartbeat_interval`, `context_file`, `simulacra_dir`, and `python`.
+
+The command writes:
+
+- `<root>/<id>-chat/common.sh` — paths, Python or venv resolution, and one `flock` around `golem_loop.py`. Override the host root with `SIM_ROOT` and the lock with `LOCK_FILE`.
+- `state.sh`, `say.sh`, `resolve.sh`, `status.sh`, `queue.sh`, and `audit.sh`. `say.sh` accepts `--id`, `--medium text|voice`, `--senses`, `--depiction`, `--scene-characters`, `--note-host`, and optional `--world`. It validates those flags before it queues anything.
+- `<root>/heartbeat-<id>/{start,stop,status,tick}.sh`. The tick prepares due work, uses `prepare --world` when the world-poll hook returns a valid inventory, and never resolves or calls a model. The default interval is 300 seconds.
+
+`resolve.sh` keeps the real validation error and includes `body_feedback_warnings` on the receipt. `audit.sh` reports decision-channel utilization over recent resolved turns. See [character_wiring_checklist.yaml](../character_wiring_checklist.yaml).
 
 ## Bind a persistent host context
 

@@ -133,6 +133,7 @@ UPDATE_FILES = [
         "affect", "arbitration", "adult", "presentation",
     )),
     "scripts/run.py",
+    "scripts/host_wiring.py",
     "scripts/validate_state.py",
     *(f"scripts/unix/{name}.sh" for name in ("deploy", "lint", "validate")),
     *(f"scripts/windows/{name}.{ext}" for name in ("deploy", "lint", "validate")

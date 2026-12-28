@@ -264,3 +264,37 @@ class EngagementPrecedenceTests(unittest.TestCase):
             loop.advance(conn, loop.runtime_config(conn), start + timedelta(seconds=41))
             request = loop.pending_request(conn)
         self.assertEqual(request["event"].get("trigger"), "behavior_timer")
+
+    def test_autonomous_turn_waits_for_an_idle_wake(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        start = datetime.now(timezone.utc) - timedelta(minutes=5)
+        card = root / "card.yaml"
+        card.write_text("name: Mira\n")
+        db = root / "mira.sqlite3"
+        loop.initialize_character(db, card, character_id="mira", history_at=start.isoformat())
+        from scripts.golem_loop_modules import behavior
+        with loop.transaction(db) as conn:
+            behavior.configure(conn, loop.runtime_config(conn),
+                               {"interval_seconds": 30, "capabilities": ["read"], "contacts": {}}, start)
+
+        def ev(i, s, text):
+            return {"id": i, "kind": "incoming", "text": text,
+                    "at": (start + timedelta(seconds=s)).isoformat()}
+
+        # Timer overdue (due +30); user message at +40; one wake with room for
+        # several events must answer the user and NOT fire the timer.
+        out = loop.wake_character(db, lambda req: {
+            "id": req["event"]["id"], "character_id": "mira", "body_check": BODY_CHECK,
+            "reply": "Here."}, event=ev("m1", 40, "Still there?"), max_events=8)
+        self.assertEqual([e["id"] for e in out["events"]], ["m1"])
+        self.assertEqual(out["events"][0]["reply"], "Here.")
+
+        # The overdue timer fires on the next (idle) wake.
+        seen = []
+        loop.wake_character(db, lambda req: seen.append(req["event"]) or {
+            "id": req["event"]["id"], "character_id": "mira", "body_check": BODY_CHECK,
+            "behavior": {"choice": "inactive"}}, max_events=8)
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(seen[0]["id"].startswith("idle:"))

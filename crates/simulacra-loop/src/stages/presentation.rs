@@ -171,10 +171,7 @@ pub fn stage_presentation(t: &mut TickContext) -> Result<()> {
     }
     let active_focus = get_s(&t.state, "active_focus").unwrap_or("").to_string();
     t.rationalization = format!("I am addressing what is in front of me through {active_focus}.");
-    if t.closed_account && t.bias_state == "DEFENSIVE_ACTIVE" {
-        t.visceral_truth = "Account stays closed; others' hesitation is read as leverage or weakness.".to_string();
-        t.rationalization = "I am simply naming what is obvious and keeping the room moving.".to_string();
-    } else if t.bias_state == "DEFENSIVE_ACTIVE" {
+    if t.bias_state == "DEFENSIVE_ACTIVE" {
         t.visceral_truth = format!(
             "Pressure against {} registers as exposure or loss of footing.",
             if t.wound.is_empty() { "personal boundaries" } else { &t.wound }
@@ -225,14 +222,12 @@ pub fn stage_presentation(t: &mut TickContext) -> Result<()> {
             latent,
             &wheel_note,
         );
-        if !t.closed_account {
-            // Her own wound or gift stays named; the Realm adds what the
-            // pressure means. outward stays in the psychology block as a
-            // possibility — the template never dictated what she shows.
-            let meaning = t.psychology.get("meaning").and_then(|v| v.as_str()).unwrap_or("");
-            if !meaning.is_empty() {
-                t.visceral_truth = format!("{} {}", t.visceral_truth, meaning).trim().to_string();
-            }
+        // Her own wound or gift stays named; the Realm adds what the
+        // pressure means. outward stays in the psychology block as a
+        // possibility — the template never dictated what she shows.
+        let meaning = t.psychology.get("meaning").and_then(|v| v.as_str()).unwrap_or("");
+        if !meaning.is_empty() {
+            t.visceral_truth = format!("{} {}", t.visceral_truth, meaning).trim().to_string();
         }
     }
 

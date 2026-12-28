@@ -75,7 +75,6 @@ pub fn stage_arbitration(t: &mut TickContext) -> Result<()> {
     let split_dash = |s: &str| -> String { s.split('—').next().unwrap_or("").trim().trim_end_matches('.').to_string() };
     t.wound = split_dash(get_s(&t.state, "cognitive_bias").unwrap_or(""));
     t.gift = split_dash(get_s(&t.state, "cognitive_gift").unwrap_or(""));
-    t.closed_account = t.wound.starts_with("Closed Account");
     if t.bias_state == "DEFENSIVE_ACTIVE" && (!t.wound.is_empty() || t.psychology_profile.is_none()) {
         let slug_re = regex::Regex::new(r"[^a-z0-9]+").unwrap();
         t.wound_slug = slug_re.replace_all(&t.wound.to_lowercase(), "_").trim_matches('_').to_string();
@@ -84,9 +83,6 @@ pub fn stage_arbitration(t: &mut TickContext) -> Result<()> {
         } else {
             "self_protection".to_string()
         };
-        if t.closed_account {
-            t.defensive_drive = "deflect_and_protect_closed_file".to_string();
-        }
         let plain = if t.wound.is_empty() {
             "One pull is toward protecting yourself from what is landing.".to_string()
         } else {

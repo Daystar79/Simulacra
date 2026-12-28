@@ -617,7 +617,10 @@ fn wake_with_connection(
                 Some(request) => Ok(Some(Step::Request(request))),
                 None => {
                     let mut config = runtime_config(conn, None)?;
-                    let result = advance(conn, &mut config, Utc::now(), handled.is_empty(), !evaluated, options.world_snapshot.as_ref())?;
+                    // Autonomous evaluation only runs on an idle wake: never in
+                    // the same batch that already handled an event (user message,
+                    // world event, activity). It fires on the following wake instead.
+                    let result = advance(conn, &mut config, Utc::now(), handled.is_empty(), !evaluated && handled.is_empty(), options.world_snapshot.as_ref())?;
                     match get_str(&result, "status") {
                         Some("idle") => Ok(None),
                         Some("failed") => Ok(Some(Step::Failed(result))),

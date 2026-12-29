@@ -20,7 +20,7 @@ See Framework/LLM_SLM_CONTRACT.md section 4.
 Usage:
   cli_host.py --repo REPO --characters-dir DIR --character-id ID [--once]
   cli_host.py --repo REPO --characters-dir DIR --all [--once]
-  cli_host.py ... --event '{"id":"msg-1","kind":"incoming","context":"hi"}'
+  cli_host.py ... --event '{"id":"msg-1","kind":"incoming","context":"hi"}' --actor-id user-42
 """
 
 from __future__ import annotations
@@ -72,14 +72,17 @@ def decide(packet: dict, decide_cmd: str | None, character_id: str) -> dict:
 
 
 def drive_character(repo: Path, py: Path, characters_dir: str, character_id: str,
-                    decide_cmd: str | None, event_json: str | None) -> dict | None:
+                    decide_cmd: str | None, event_json: str | None, actor_id: str | None) -> dict | None:
     status = run_loop(repo, py, characters_dir, character_id, ["wake-status"])
     pending = run_loop(repo, py, characters_dir, character_id, ["pending"])
     if pending:
         packet = pending  # finish earlier pending work first
     elif event_json is not None:
+        prepare_args = ["prepare", "--event", "-"]
+        if actor_id:
+            prepare_args += ["--actor-id", actor_id]
         packet = run_loop(repo, py, characters_dir, character_id,
-                          ["prepare", "--event", "-"], stdin=event_json)
+                          prepare_args, stdin=event_json)
     elif status.get("wake"):
         packet = run_loop(repo, py, characters_dir, character_id, ["prepare"])
     else:
@@ -100,6 +103,7 @@ def main() -> int:
     ap.add_argument("--all", action="store_true", help="drive every profile under --characters-dir")
     ap.add_argument("--once", action="store_true", help="run one wake cycle and exit")
     ap.add_argument("--event", help="incoming event JSON (kind=incoming); omit for idle wake")
+    ap.add_argument("--actor-id", help="stable speaker ID for --event; fills relationship_target")
     ap.add_argument("--decide-cmd", help="command reading packet JSON on stdin, writing decision JSON on stdout")
     ap.add_argument("--python", help="python executable (default: sys.executable)")
     args = ap.parse_args()
@@ -125,7 +129,7 @@ def main() -> int:
     receipts = {}
     for cid in ids:
         try:
-            r = drive_character(repo, py, args.characters_dir, cid, args.decide_cmd, args.event)
+            r = drive_character(repo, py, args.characters_dir, cid, args.decide_cmd, args.event, args.actor_id)
         except RuntimeError as exc:
             print(f"[{cid}] error: {exc}", file=sys.stderr)
             receipts[cid] = {"error": str(exc)}

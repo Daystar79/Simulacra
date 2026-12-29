@@ -91,10 +91,14 @@ def stage_adult(t):
         t.appraisal_effects["attraction"] = 0
     t.phys_attr = clamp(t.bond.get("attraction_physical", 0)) if t.adult_eligible else 0
     t.emot_attr = clamp(t.bond.get("attraction_emotional", 0))
-    t.status_dynamic = t.bond.get("status_dynamic", "dominant")
-    if t.status_dynamic not in ("dominant", "yielding", "equals", "deference"):
-        t.status_dynamic = "dominant"
-    t.momentum = t.bond.get("relational_momentum", "stable")
-    if t.momentum not in ("building", "deepening", "stable", "eroding", "brittle", "suspended", "fractured"):
-        t.momentum = "stable"
+    # An unrecorded stance stays "unrecorded": fabricating "dominant"/"stable"
+    # would tell the host an established bond exists when the relationship
+    # data is all zeros.
+    t.status_dynamic = t.bond.get("status_dynamic", "unrecorded")
+    if t.status_dynamic not in ("dominant", "yielding", "equals", "deference", "unrecorded"):
+        t.status_dynamic = "unrecorded"
+    t.momentum = t.bond.get("relational_momentum", "unrecorded")
+    if t.momentum not in ("building", "deepening", "stable", "eroding", "brittle", "suspended", "fractured",
+                          "unrecorded"):
+        t.momentum = "unrecorded"
     t.rules.append(f"ADULT_GATE:{'ELIGIBLE' if t.adult_eligible else 'RESTRICTED'}")

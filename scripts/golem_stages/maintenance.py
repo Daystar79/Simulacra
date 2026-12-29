@@ -20,6 +20,7 @@ import math
 from golem_physiology import DEFAULT_PHYSIOLOGY_CALIBRATION, EXPOSURE_RESPONSES, PLEASURE_HALF_LIFE_MINUTES, PLEASURE_SUBCHANNELS, SOMATIC_BASELINES, THERMAL_BASELINE, THERMAL_HALF_LIFE_MINUTES, advance_hormone, canon_adult, clamp, felt_pleasure
 from golem_time import parse_event_time
 from golem_somatic import advance_senses
+from relationship_memory import safety_of
 
 
 
@@ -42,7 +43,7 @@ def stage_maintenance(t):
     touch = t.sensory_perception.get("touch", {})
     if touch.get("contact") == "person":
         if touch.get("new_contact"):
-            safety = t.bond.get("emotional_safety", t.bond.get("trust", 0))
+            safety = safety_of(t.bond)
             quality = touch.get("quality")
             mild = quality in ("gentle", "warmth") or (quality == "pressure" and touch["intensity"] <= 35)
             gain = safety / 100 if mild and safety >= 35 and t.threat < 35 else 0.0

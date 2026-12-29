@@ -73,6 +73,27 @@ class TestRelationshipMemory(unittest.TestCase):
             rows = connection.execute("SELECT target,data FROM relationships").fetchall()
         self.assertEqual([(row[0], json.loads(row[1])["values"]["trust"]) for row in rows], [("a", 60)])
 
+    def test_cli_prepare_actor_id_fills_relationship_target(self):
+        from argparse import Namespace
+        event_file = self.db.with_name("event.json")
+        event_file.write_text(json.dumps({"id": "cli-1", "kind": "incoming", "context": "hi"}))
+        packet = loop.execute(self.db, Namespace(command="prepare", event=event_file, actor_id="a"))
+        request = packet["request"]
+        self.assertEqual(request["event"]["relationship_target"], "a")
+        self.assertEqual(request["relationship_state"]["person"], "a")
+        self.assertIn("experience.relationship_change.delta", request["reply_guidance"]["relationship_update"])
+        with loop.transaction(self.db) as connection:
+            saved = json.loads(connection.execute(
+                "SELECT input FROM events WHERE id='cli-1'").fetchone()[0])
+        self.assertEqual(saved["relationship_target"], "a")
+        other = self.db.with_name("event2.json")
+        other.write_text(json.dumps({"id": "cli-2", "kind": "incoming", "context": "hi again"}))
+        loop.execute(self.db, Namespace(command="enqueue", event=other, actor_id=None))
+        with loop.transaction(self.db) as connection:
+            saved = json.loads(connection.execute(
+                "SELECT input FROM events WHERE id='cli-2'").fetchone()[0])
+        self.assertNotIn("relationship_target", saved)
+
     def test_embedded_records_migrate_intact_and_clear_on_deletion(self):
         legacy = {"baseline": {"trust": 80}, "values": {"trust": 62},
                   "drift_per_day": {"trust": 0.5}, "updated_at": "2025-01-01T00:00:00+00:00"}

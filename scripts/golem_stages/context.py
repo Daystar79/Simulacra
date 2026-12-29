@@ -57,7 +57,7 @@ class TickContext:
         "target_drive", "new_attraction", "cue_excitation", "prior_excitation",
         "half_life", "recovery", "residual", "remaining", "sleep_pulse", "shock", "excitation_ceiling",
         "tactile_excitation", "positive_appraisal", "transfer_excitation", "threshold",
-        "bond", "phys_attr", "emot_attr", "status_dynamic", "momentum",
+        "bond", "bond_safety", "phys_attr", "emot_attr", "status_dynamic", "momentum",
         "mapped_body", "somatic_cues", "zones", "cue_text", "zone_text", "feels",
         "rationalization", "visceral_truth", "snapshot", "schema", "schema_errors",
         "guarded", "recalled", "recent_inquiries", "intent",

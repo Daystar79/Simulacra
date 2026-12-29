@@ -256,7 +256,7 @@ class TestGolemActivation(unittest.TestCase):
             self.assertGreater(response["next_history"]["arousal"], baseline["next_history"]["arousal"])
             self.assertEqual(response["next_history"]["sexual_arousal"], 0)
 
-    def test_expression_uses_target_and_telemetry_without_changing_the_body(self):
+    def test_expression_uses_target_and_telemetry_and_bond_settles_the_body(self):
         state, _ = golem.overlay_log({"age": 30, "biological_sex": "male"}, None)
         realms = yaml.safe_load(golem.REALM_DATA_PATH.read_text())
         state["relational_baselines"] = {"friend": {"emotional_safety": 90}, "stranger": {"emotional_safety": 10}}
@@ -265,7 +265,12 @@ class TestGolemActivation(unittest.TestCase):
                                     "appraisal": {"delight": 80}}, realms, {})["psychosomatic_snapshot"]
             for who in ("friend", "stranger")
         ]
-        self.assertEqual(snapshots[0]["autonomic_state"], snapshots[1]["autonomic_state"])
+        # A decided bond lands in the body: the trusted friend's snapshot is
+        # calmer than the stranger's, not identical to it.
+        self.assertLess(snapshots[0]["autonomic_state"]["stress"],
+                        snapshots[1]["autonomic_state"]["stress"])
+        self.assertGreater(snapshots[0]["autonomic_state"]["endocrine_state"]["oxytocin"],
+                           snapshots[1]["autonomic_state"]["endocrine_state"]["oxytocin"])
         guidance = golem_loop.expression_guidance(snapshots[0])
         self.assertIn("relax their stance or voice", guidance)
         self.assertIn("Each participant's willingness", guidance)
@@ -508,3 +513,19 @@ class TestGolemActivation(unittest.TestCase):
             self.assertEqual(vec["status_dynamic"], "equals")
             self.assertEqual(vec["resentment_friction"], 12)
             self.assertEqual(vec["relational_momentum"], "deepening")
+
+    def test_recorded_bond_settles_the_body(self):
+        realms = yaml.safe_load(golem.REALM_DATA_PATH.read_text())
+
+        def body_with(safety):
+            state, _ = golem.overlay_log({"name": "Rowan", "age": 30, "canon_adult": True}, None)
+            state["relational_baselines"] = {"guest": {"emotional_safety": safety}}
+            tick = golem.run_golem(state, {"elapsed_ms": 0, "caller_or_target": "guest",
+                                           "threat_level": 10, "social_pressure": 20}, realms, {})
+            return tick["psychosomatic_snapshot"]["autonomic_state"]
+
+        calm = body_with(85)["endocrine_state"]
+        stark = body_with(0)["endocrine_state"]
+        self.assertLess(body_with(85)["stress"], body_with(0)["stress"])
+        self.assertGreater(calm["oxytocin"], stark["oxytocin"])
+        self.assertGreater(calm["serotonin"], stark["serotonin"])

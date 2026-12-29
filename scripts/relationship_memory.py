@@ -20,6 +20,14 @@ def initialize(connection, config):
     config["relationship_store_version"] = 1
 
 
+def safety_of(bond):
+    """Recorded felt safety for a bond, accepting the legacy trust alias."""
+    if not isinstance(bond, dict):
+        return 0
+    value = bond.get("emotional_safety", bond.get("trust", 0))
+    return value if type(value) in (int, float) else 0
+
+
 def validate_target(target):
     if not isinstance(target, str) or not target.strip() or len(target) > 160:
         raise ValueError("relationship target must be a nonempty identifier of at most 160 characters")

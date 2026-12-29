@@ -42,6 +42,10 @@ def stage_autonomic(t):
     t.appraisal_activation = 0.25 * t.interest + 0.25 * t.disgust + 0.20 * t.unease
     t.resting_activation = {"sleeping": 5, "resting": 15, "awake": 25}[t.activity]
     t.social_load = max(t.felt.get("vulnerability", 0), t.felt.get("protectiveness", 0))
+    # A recorded bond with the present speaker settles the body directly:
+    # felt safety feeds the calming hormones and eases stress. An unrecorded
+    # or all-zero bond contributes nothing.
+    t.bond_safety = clamp(t.bond.get("emotional_safety", t.bond.get("trust", 0)))
     t.phasic_load = (0.4 * t.threat + 0.3 * t.social_p + 0.25 * t.latent_hit_bonus
                    + 0.35 * t.exertion + t.exposure_load + 0.5 * t.distress_load
                    + t.appraisal_activation + 0.2 * t.social_load)
@@ -61,13 +65,14 @@ def stage_autonomic(t):
     sustained_comfort = t.touch_comfort if t.sensory_history.get("touch", {}).get("sustained") else 0
     comfort = max(t.social_comfort, sustained_comfort)
     t.oxytocin = advance_hormone(t, "oxytocin",
-                                clamp(15 + 0.7 * comfort + 0.2 * max(0.0, t.interest - 40)),
+                                clamp(15 + 0.7 * comfort + 0.2 * max(0.0, t.interest - 40) + 0.3 * t.bond_safety),
                                 "oxytocin_half_life_minutes")
     if touch.get("new_contact"):
         pulse = 0.5 * max(0.0, t.touch_comfort - t.social_comfort)
         t.oxytocin = min(100.0, t.oxytocin + pulse)
     t.serotonin = advance_hormone(t, "serotonin",
-                               clamp(50 + 0.3 * t.social_comfort - 0.4 * max(0.0, t.distress_load - 30)
+                               clamp(50 + 0.3 * t.social_comfort + 0.2 * t.bond_safety
+                                     - 0.4 * max(0.0, t.distress_load - 30)
                                      - 0.3 * max(0.0, t.threat - 40)),
                                "serotonin_half_life_minutes")
     t.vasopressin = advance_hormone(t, "vasopressin",
@@ -89,7 +94,7 @@ def stage_autonomic(t):
     # Oxytocin calms: above its resting level of 20 it pulls stress back down.
     t.stress = clamp(
         t.baseline_stress + t.distress_load + 0.15 * t.hunger_level + t.exposure_load + t.exhaustion_load
-        + t.appraisal_stress - 0.15 * max(0.0, t.oxytocin - 20)
+        + t.appraisal_stress - 0.15 * max(0.0, t.oxytocin - 20) - 0.2 * t.bond_safety
     )
     if t.physical_pain == 100:
         t.activation = 100

@@ -373,7 +373,8 @@ def execute(db, args):
             event = read_object(args.event)
             if event.get("kind") == "incoming" and config.get("owned_files"):
                 raise ValueError("Send incoming messages through the host boundary assessment")
-            queued = enqueue(connection, event, config["history"], now)
+            queued = enqueue(connection, event, config["history"], now,
+                             actor_id=getattr(args, "actor_id", None))
             if args.command == "enqueue":
                 return queued
             if not queued["queued"]:
@@ -864,6 +865,7 @@ def main(argv):
                      help="Trusted host observations and current tool inventory for heartbeat-prepared turns (use - for stdin)")
     prepare = commands.add_parser("prepare", help="Prepare or resume one compact host decision")
     prepare.add_argument("--event", type=Path, help="Queue this event first (use - for stdin)")
+    prepare.add_argument("--actor-id", help="Trusted speaker ID; fills relationship_target on incoming events")
     prepare.add_argument("--world", type=Path, help="Trusted host observations and current tool inventory")
     prepare.add_argument("--split-cache", action="store_true", help="Split output into static_prefix + dynamic_turn for KV caching")
     commands.add_parser("wake-status", help="Check for due work without opening a character turn")
@@ -923,7 +925,9 @@ def main(argv):
     commands.add_parser("learned").add_argument("topic")
     commands.add_parser("remember", help="Save an approved memory in this character's log").add_argument(
         "memory", type=Path, help="Memory JSON file or - for stdin")
-    commands.add_parser("enqueue").add_argument("event", type=Path)
+    enqueue_parser = commands.add_parser("enqueue")
+    enqueue_parser.add_argument("event", type=Path)
+    enqueue_parser.add_argument("--actor-id", help="Trusted speaker ID; fills relationship_target on incoming events")
     finish = commands.add_parser("resolve")
     finish.add_argument("decision", type=Path)
     finish.add_argument("--receipt", action="store_true", help="Return only the accepted event ID, status and reply")

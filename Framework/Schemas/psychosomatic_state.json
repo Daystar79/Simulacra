@@ -280,7 +280,7 @@
           "respect_competence": { "type": "integer", "minimum": 0, "maximum": 100 },
           "status_dynamic": {
             "type": "string",
-            "enum": ["dominant", "yielding", "equals", "deference"]
+            "enum": ["dominant", "yielding", "equals", "deference", "unrecorded"]
           },
           "resentment_friction": { "type": "integer", "minimum": 0, "maximum": 100 },
           "relational_momentum": {
@@ -292,7 +292,8 @@
               "eroding",
               "brittle",
               "suspended",
-              "fractured"
+              "fractured",
+              "unrecorded"
             ],
             "description": "Directional velocity of the bond"
           },

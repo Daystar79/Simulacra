@@ -885,8 +885,10 @@ class TestRemainingLabelSpecies(unittest.TestCase):
                       packet["body"]["how_your_thinking_sits"])
         self.assertIn("still the one choosing", packet["body"]["how_your_thinking_sits"])
         bond = next(iter(packet["relational_vectors"].values()))
-        self.assertIn("upper hand", bond["how_you_stand_with_each_other"])
-        self.assertIn("steady", bond["where_this_bond_is_going"])
+        # No recorded bond: the packet must not fabricate a stance or momentum.
+        self.assertNotIn("how_you_stand_with_each_other", bond)
+        self.assertNotIn("where_this_bond_is_going", bond)
+        self.assertEqual(bond["emotional_safety"], 0)
         self.assertIsInstance(bond["resentment_friction"], int)
         # Hard lines stay obligations, including the age line and her card's own.
         lines = packet["packet_tiers"]["must_respect"]["lines_you_must_not_cross"]
@@ -918,6 +920,29 @@ class TestRemainingLabelSpecies(unittest.TestCase):
                       packet["behavior_context"]["what_you_decided_about_this_before"])
         self.assertIn("approximate recollection",
                       packet["recalled_memories"][1]["how_it_comes_back"])
+
+    def test_unrecorded_bond_stance_stays_silent_until_recorded(self):
+        tick = golem.run_golem(synthetic("Realm III — Identity"),
+                               {"elapsed_ms": 0, "caller_or_target": "Stranger"}, history={})
+        packet = decision_context({"tick": tick, "event": {"id": "syn-packet", "kind": "incoming"},
+                                   "at": "2026-12-21T09:00:00-08:00", "character": {}})
+        raw = tick["psychosomatic_snapshot"]["relational_vectors"]["Stranger"]
+        self.assertEqual(raw["status_dynamic"], "unrecorded")
+        self.assertEqual(raw["relational_momentum"], "unrecorded")
+        bond = next(iter(packet["relational_vectors"].values()))
+        self.assertNotIn("how_you_stand_with_each_other", bond)
+        self.assertNotIn("where_this_bond_is_going", bond)
+        self.assertEqual(bond["emotional_safety"], 0)
+
+        state = synthetic("Realm III — Identity")
+        state["relational_baselines"] = {"Elena": {"emotional_safety": 70, "status_dynamic": "equals",
+                                                   "relational_momentum": "building"}}
+        tick = golem.run_golem(state, {"elapsed_ms": 0, "caller_or_target": "Elena"}, history={})
+        packet = decision_context({"tick": tick, "event": {"id": "syn-packet", "kind": "incoming"},
+                                   "at": "2026-12-21T09:00:00-08:00", "character": {}})
+        bond = next(iter(packet["relational_vectors"].values()))
+        self.assertIn("equals", bond["how_you_stand_with_each_other"])
+        self.assertIn("being built", bond["where_this_bond_is_going"])
 
     def test_quiet_keeps_her_tendency_without_claiming_a_defense(self):
         card = {"name": "Synthetic", "active_focus": "Realm III — Identity",

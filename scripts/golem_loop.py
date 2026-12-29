@@ -29,11 +29,10 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 if __package__:
-    from . import golem, goal_evolution, relationship_memory
+    from . import golem, goal_evolution
 else:
     import golem
     import goal_evolution
-    import relationship_memory
 
 from golem_logs import mirror_memories  # legacy YAML mirror (one-shot CLI)
 from golem_loop_modules import behavior, host_notes, operator_queue, reading, recall, world

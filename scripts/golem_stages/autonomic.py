@@ -16,6 +16,7 @@ if _scripts_dir not in sys.path:
 
 
 from golem_physiology import ACTIVATION_RECOVERY_MINUTES, HORMONE_RESTING_LEVELS, advance_hormone, clamp
+from relationship_memory import safety_of
 
 
 
@@ -45,7 +46,7 @@ def stage_autonomic(t):
     # A recorded bond with the present speaker settles the body directly:
     # felt safety feeds the calming hormones and eases stress. An unrecorded
     # or all-zero bond contributes nothing.
-    t.bond_safety = clamp(t.bond.get("emotional_safety", t.bond.get("trust", 0)))
+    t.bond_safety = clamp(safety_of(t.bond))
     t.phasic_load = (0.4 * t.threat + 0.3 * t.social_p + 0.25 * t.latent_hit_bonus
                    + 0.35 * t.exertion + t.exposure_load + 0.5 * t.distress_load
                    + t.appraisal_activation + 0.2 * t.social_load)

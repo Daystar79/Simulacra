@@ -604,8 +604,8 @@ def body_tick(config, stimulus, event=None, connection=None, *, relationship_tar
                         "respect_competence", "resentment_friction"):
                 if key in values:
                     bond[key] = values[key]
-            if "trust" in values and "emotional_safety" not in values:
-                bond["emotional_safety"] = values["trust"]
+            if "emotional_safety" not in bond:
+                bond["emotional_safety"] = relationship_memory.safety_of(values)
             # Hydrated state can be shared by two databases initialized from the same card.
             state = {**state, "relational_baselines": {**baselines, rel_target: bond},
                      "relationship_state": {**relation, "target": rel_target}}

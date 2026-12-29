@@ -15,6 +15,7 @@ if _scripts_dir not in sys.path:
     sys.path.insert(0, _scripts_dir)
 
 from golem_physiology import THERMAL_BASELINE, clamp, somatic_telemetry
+from relationship_memory import safety_of
 
 from golem_time import sleep_stage
 from golem_psychology import perceptual_warp, psychology_block, realm_profile
@@ -148,7 +149,7 @@ def stage_presentation(t):
         # outward stays in the psychology block as a possibility. Putting
         # it in conscious_rationalization would dictate what she shows.
 
-    safety = clamp(t.bond.get("emotional_safety", t.bond.get("trust", 0)))
+    safety = clamp(safety_of(t.bond))
     intimacy = 0
     if safety:
         intimacy = clamp(t.stimulus.get("willingness_to_be_seen",

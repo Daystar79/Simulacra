@@ -41,7 +41,7 @@ class TestDurableState(unittest.TestCase):
             return loop.load_durable(connection)
 
     def decide(self, request):
-        return {"body_check": {"ate": False, "slept": False, "sensation": "none"},
+        return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                 "id": request["event"]["id"]}
 
     def test_yaml_log_is_imported_once_and_left_untouched(self):
@@ -103,7 +103,7 @@ class TestDurableState(unittest.TestCase):
 
     def test_database_compacts_periodically(self):
         def decide(request):
-            return {"body_check": {"ate": False, "slept": False, "sensation": "none"},
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                     "id": request["event"]["id"], "reply": "Ok."}
 
         loop.wake_character(self.db, decide,
@@ -142,7 +142,7 @@ class TestDurableState(unittest.TestCase):
         now = datetime.now(timezone.utc)
 
         def decide(request):
-            return {"body_check": {"ate": False, "slept": False, "sensation": "none"},
+            return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                     "id": request["event"]["id"], "character_id": "mira"}
 
         loop.wake_character(db, decide, character_id="mira", max_events=3)

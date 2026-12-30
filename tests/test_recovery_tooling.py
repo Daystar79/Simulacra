@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from scripts import golem_loop as loop
 from scripts.recover_characters import integrity_check, rebuild_state_from_ledger, recover_installation, rollback_recovery
 
-CHECK = {"ate": False, "slept": False, "sensation": "none"}
+CHECK = {"ate": False, "slept": False, "sensation": "none", "peaked": False}
 
 
 class IntegrityCheckTests(unittest.TestCase):

@@ -10,7 +10,7 @@ from scripts import golem_loop as loop
 from scripts.golem_loop_modules.db import LEDGER_CONTRACT
 from scripts.recover_characters import integrity_check
 
-CHECK = {"ate": False, "slept": False, "sensation": "none"}
+CHECK = {"ate": False, "slept": False, "sensation": "none", "peaked": False}
 
 
 class LedgerIntegrityTests(unittest.TestCase):

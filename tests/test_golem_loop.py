@@ -42,7 +42,7 @@ class TestDecisionPacket(unittest.TestCase):
 
             def decide(request):
                 return ('{"id":"greet",[Think]private[/Think]"reply":"Hi!",'
-                        '"body_check":{"ate":false,"slept":false,"sensation":"none"}}')
+                        '"body_check":{"ate":false,"slept":false,"sensation":"none","peaked":false}}')
 
             event = {"id": "greet", "kind": "incoming", "at": at, "stimulus": {"text": "Hello"}}
             result = golem_loop.wake_character(db, decide, event=event, max_events=1)
@@ -92,7 +92,7 @@ class TestGolemLoop(unittest.TestCase):
             def decide(request):
                 self.assertEqual(request["body"]["where_you_feel_it"]["left hand"]["pressure"], 6)
                 return {"id": request["event"]["id"],
-                        "body_check": {"ate": False, "slept": False, "sensation": "felt"},
+                        "body_check": {"ate": False, "slept": False, "sensation": "felt", "peaked": False},
                         "experience": {"stimulus": {"senses": senses}}}
 
             result = golem_loop.wake_character(db, decide, event={
@@ -127,7 +127,7 @@ class TestGolemLoop(unittest.TestCase):
                 def decide(request):
                     seen.append(request)
                     return {"id": request["event"]["id"],
-                            "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                            "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                             **({"experience": {"stimulus": experience}} if experience else {})}
                 golem_loop.wake_character(db, decide, max_events=1, event={
                     "id": ident, "kind": "world", "at": (start + interval).isoformat(),
@@ -175,7 +175,7 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertIn("Smell (earthy): 55/100", request["current_cues"])
                 self.assertNotIn("world_event", " ".join(request["current_cues"]))
                 return {"id": request["event"]["id"],
-                        "body_check": {"ate": False, "slept": False, "sensation": "felt"},
+                        "body_check": {"ate": False, "slept": False, "sensation": "felt", "peaked": False},
                         "experience": {"stimulus": {
                             "senses": {"taste": {"intensity": 30, "quality": "salty",
                                                  "aroma": {"intensity": 60, "quality": "smoky"}}}}}}
@@ -210,7 +210,7 @@ class TestGolemLoop(unittest.TestCase):
             def hear_music(request):
                 self.assertEqual(request["identity_anchor"]["pleasure_sources"], ["playing duets"])
                 self.assertNotIn("pleasure", request["emotions"])
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"], "experience": {"stimulus": {"emotions": {"pleasure": 80}}}}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": request["event"]["id"], "experience": {"stimulus": {"emotions": {"pleasure": 80}}}}
 
             result = golem_loop.wake_character(db, hear_music, event={
                 "id": "duet", "kind": "incoming", "text": "Fancy playing duets?",
@@ -224,7 +224,7 @@ class TestGolemLoop(unittest.TestCase):
                 # At rest the compact body omits the field: absent means 0.
                 self.assertEqual(request["body"].get("sexual_arousal", 0), 0)
                 self.assertIn("savors", request["expression_guidance"])
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": request["event"]["id"]}
 
             golem_loop.wake_character(db, hear_next_bar, event={
                 "id": "next", "kind": "incoming", "at": (now + timedelta(seconds=10)).isoformat()})
@@ -243,7 +243,7 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertEqual(request["identity_anchor"]["sexual_pleasure_sources"], ["private preference"])
                 self.assertEqual(request["body"]["physical_pleasure"], 70)
                 self.assertEqual(request["body"].get("sexual_pleasure", 0), 0)
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "observe", "experience": {"stimulus": {"sexual_pleasure": 44}}}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "observe", "experience": {"stimulus": {"sexual_pleasure": 44}}}
 
             event = {"id": "observe", "kind": "incoming", "at": start.isoformat(),
                      "stimulus": {"physical_pleasure": 70}}
@@ -258,7 +258,7 @@ class TestGolemLoop(unittest.TestCase):
             def clear_sensation(request):
                 self.assertEqual(request["body"]["physical_pleasure"], 35)
                 self.assertEqual(request["body"]["sexual_pleasure"], 22)
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "later", "experience": {"stimulus": {"physical_pleasure": 0}}}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "later", "experience": {"stimulus": {"physical_pleasure": 0}}}
 
             later = {"id": "later", "kind": "incoming", "at": (start + timedelta(minutes=2)).isoformat()}
             last = golem_loop.wake_character(db, clear_sensation, event=later)["events"][0]
@@ -279,7 +279,7 @@ class TestGolemLoop(unittest.TestCase):
 
             def observe(request):
                 self.assertFalse(request["body"].get("orgasm", False))
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "peak", "experience": {"stimulus": {"sexual_pleasure": 90}}}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": True}, "id": "peak", "experience": {"stimulus": {"sexual_pleasure": 90}}}
 
             result = golem_loop.wake_character(db, observe, event=event)
             body_response = result["events"][0]["body_response"]
@@ -297,7 +297,7 @@ class TestGolemLoop(unittest.TestCase):
             def later(request):
                 self.assertFalse(request["body"].get("orgasm", False))
                 self.assertEqual(request["body"]["orgasm_recovery"], 80)
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "later"}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "later"}
             golem_loop.wake_character(db, later, event={
                 "id": "later", "kind": "incoming", "at": (start + timedelta(minutes=2)).isoformat()})
 
@@ -335,7 +335,7 @@ class TestGolemLoop(unittest.TestCase):
                         self.assertEqual(golem_loop.decision_context(full)["app_render"], render)
                         body = full["tick"]["psychosomatic_snapshot"]["autonomic_state"]
                         self.assertEqual(body["physical_pleasure"], 40)
-                        return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}
+                        return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": request["event"]["id"]}
                     event = {"id": str(index), "at": now.isoformat(), "kind": "incoming", "depiction": mode,
                              "scene_characters": cast, "stimulus": {"physical_pleasure": 40}}
                     golem_loop.wake_character(db, decide, event=event)
@@ -349,7 +349,7 @@ class TestGolemLoop(unittest.TestCase):
             def decide(request):
                 self.assertIn("Keep everything non-sexual", request["app_render"]["how_far_depiction_may_go"])
                 self.assertNotIn("guide", request["app_render"])
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": request["event"]["id"]}
             golem_loop.wake_character(db, decide, event={
                 "id": "scene", "kind": "incoming", "scene_characters": ["rowan"], "depiction": "explicit"})
 
@@ -371,7 +371,7 @@ class TestGolemLoop(unittest.TestCase):
             golem_loop.initialize_character(db, golem.ROOT / "Characters/_template.yaml")
             first = {"id": "a", "kind": "incoming", "context": "Tea?"}
             for event, reply in ((first, "Yes please."), ({**first, "id": "b"}, "Later.")):
-                golem_loop.wake_character(db, lambda r: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": r["event"]["id"], "reply": reply}, event=event)
+                golem_loop.wake_character(db, lambda r: {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": r["event"]["id"], "reply": reply}, event=event)
             retry = golem_loop.wake_character(db, self.fail, event=first)
             self.assertEqual(retry["events"], [{"id": "a", "status": "resolved", "resolved": False,
                                                 "reply": "Yes please."}])
@@ -389,7 +389,7 @@ class TestGolemLoop(unittest.TestCase):
                 # Simulate a row queued by a version that accepted this input.
                 c.execute("INSERT INTO events(id, due, input) VALUES (?, ?, ?)",
                           (bad["id"], datetime.now(timezone.utc).timestamp(), json.dumps(bad)))
-            result = golem_loop.wake_character(db, lambda r: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": r["event"]["id"], "reply": "Hello."},
+            result = golem_loop.wake_character(db, lambda r: {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": r["event"]["id"], "reply": "Hello."},
                                                event={"id": "valid", "kind": "incoming"})
             failed, accepted = result["events"]
             self.assertEqual(failed["status"], "failed")
@@ -437,7 +437,7 @@ class TestGolemLoop(unittest.TestCase):
             self.assertEqual(legacy["emotions"], {affect["primary_emotion"]: affect["emotional_intensity"]})
             self.assertEqual(run(["prepare", "--event", "-"], second), prepared)
             self.assertEqual(run(["prepare"]), prepared)
-            decision = {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "one", "reply": "Coffee?"}
+            decision = {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "one", "reply": "Coffee?"}
             receipt = run(["resolve", "--receipt", "-"], decision)
             self.assertEqual(receipt, {"status": "resolved", "id": "one", "reply": "Coffee?"})
             self.assertEqual(run(["resolve", "--receipt", "-"], decision), receipt)
@@ -445,7 +445,7 @@ class TestGolemLoop(unittest.TestCase):
             second_request = run(["prepare", "--event", "-"], second)["request"]
             self.assertEqual(second_request["event"]["id"], "two")
             self.assertIn("pride", second_request["emotions"])
-            self.assertNotIn("reply", run(["resolve", "--receipt", "-"], {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "two"}))
+            self.assertNotIn("reply", run(["resolve", "--receipt", "-"], {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "two"}))
             self.assertEqual(run(["prepare"]), {"status": "idle"})
 
     def test_prepare_preserves_incoming_boundary_screen(self):
@@ -470,7 +470,7 @@ class TestGolemLoop(unittest.TestCase):
             def decide(request):
                 seen.append(request["emotions"]["anger"])
                 self.assertNotIn("tick", request)
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": request["event"]["id"]}
 
             event = {"kind": "incoming", "id": "news", "stimulus": {"appraisal": {"frustration": 84}}}
             result = golem_loop.wake_character(db, decide, event=event)
@@ -485,7 +485,7 @@ class TestGolemLoop(unittest.TestCase):
 
             def decide(request):
                 seen.append(request)
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": request["event"]["id"]}
 
             # No compact flag: the default already delivers the compact context.
             golem_loop.wake_character(db, decide, event={"kind": "incoming", "id": "quiet",
@@ -531,7 +531,7 @@ class TestGolemLoop(unittest.TestCase):
                 def decide(request):
                     # An absent dialect in the compact context means none.
                     self.assertEqual(request.get("dialect"), expected)
-                    return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"], **change}
+                    return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": request["event"]["id"], **change}
                 golem_loop.wake_character(db, decide, event={"kind": "incoming", "id": str(i)})
 
     def test_incoming_host_receives_private_context_separately_on_retry(self):
@@ -555,7 +555,7 @@ class TestGolemLoop(unittest.TestCase):
                                  {k: v for k, v in event.items() if k != "kind"})
                 self.assertIn("Someone has spoken to you", request["event"]["what_this_turn_is"])
                 self.assertEqual(set(request["reply_guidance"]), {"stance", "disclosure", "relationship"})
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "visitor", "reply": "Which street?"}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "visitor", "reply": "Which street?"}
 
             result = golem_loop.wake_character(db, resume)
             self.assertEqual(result["events"][0]["reply"], "Which street?")
@@ -584,7 +584,7 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertEqual(golem_loop.advance(connection, config, start + timedelta(minutes=2))["status"],
                                  "waiting_for_host")
                 decision = {
-                    "body_check": {"ate": False, "slept": False, "sensation": "none"}, 
+                    "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, 
                     "id": first["id"], "action": "Starts practicing piano.",
                     "outcome": "Leaves a difficult passage for later.",
                     "learning": {"topic": "Piano", "observation": "Practicing hands separately helps."},
@@ -610,7 +610,7 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertEqual(request["recent"][0]["action"], decision["action"])
                 self.assertEqual(request["learned"], [{**decision["learning"], "event_id": first["id"]}])
                 self.assertEqual(request["tick"]["next_history"]["event_sequence"], 2)
-                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "practice"}, request["tick"]["next_history"], start)
+                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "practice"}, request["tick"]["next_history"], start)
                 self.assertEqual(golem_loop.advance(connection, config, start + timedelta(minutes=3))["id"],
                                  "back-home")
 
@@ -632,7 +632,7 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertIn("Check available food and recent meals", golem_loop.decision_context(request)["goal_guidance"])
                 self.assertTrue(request["behavior_guidance"]["body_pressure_is_not_an_action_order"])
                 self.assertIn("mirror", request["behavior_guidance"]["avoid_automatic_echo_or_repetition"])
-                decision = {"id": result["id"], "body_check": {"ate": True, "slept": False, "sensation": "none"},
+                decision = {"id": result["id"], "body_check": {"ate": True, "slept": False, "sensation": "none", "peaked": False},
                             "action": "Eats after finishing work."}
                 for misplaced_effect in ({"food_intake": 30}, {"stimulus": {"food_intake": 30}}):
                     with self.subTest(misplaced_effect=misplaced_effect):
@@ -677,7 +677,7 @@ class TestGolemLoop(unittest.TestCase):
                 context = golem_loop.decision_context(request)
                 self.assertEqual(context["pressing_needs"][0]["need"], "hunger")
                 # An idle decision can no longer ignore a pressing need silently.
-                decision = {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": result["id"], "action": "Keeps working through the evening."}
+                decision = {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": result["id"], "action": "Keeps working through the evening."}
                 with self.assertRaisesRegex(ValueError, "need_deferral"):
                     golem_loop.resolve(connection, decision, request["tick"]["next_history"], start)
                 self.assertEqual(golem_loop.pending_request(connection)["event"]["id"], result["id"])
@@ -702,7 +702,7 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertEqual(golem_loop.operator_flags(connection, now=start + timedelta(hours=2)), [])
             with golem_loop.transaction(db) as connection:
                 request = golem_loop.pending_request(connection)
-                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"], "action": "Reads quietly.",
+                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": request["event"]["id"], "action": "Reads quietly.",
                                                 "need_deferral": [{"need": item["need"], "reason": "Settles it soon."}
                                                                   for item in request["pressing_needs"]]},
                                    request["tick"]["next_history"], later)
@@ -713,7 +713,7 @@ class TestGolemLoop(unittest.TestCase):
                 request = golem_loop.pending_request(connection)
                 self.assertNotIn("pressing_needs", request)
                 self.assertEqual(golem_loop.operator_flags(connection, now=later), [])
-                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"], "action": "Reads quietly."},
+                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": request["event"]["id"], "action": "Reads quietly."},
                                    request["tick"]["next_history"], later)
                 self.assertNotIn("pressing_since", golem_loop.runtime_config(connection))
 
@@ -733,8 +733,8 @@ class TestGolemLoop(unittest.TestCase):
                 decision = {"id": result["id"], "action": "Reads quietly."}
                 with self.assertRaisesRegex(ValueError, "body_check"):
                     golem_loop.resolve(connection, decision, history, start)
-                for malformed in ({"ate": False}, {"ate": False, "slept": False, "sensation": "warm"},
-                                  {"ate": "no", "slept": False, "sensation": "none"},
+                for malformed in ({"ate": False}, {"ate": False, "slept": False, "sensation": "warm", "peaked": False},
+                                  {"ate": "no", "slept": False, "sensation": "none", "peaked": False},
                                   {"ate": False, "slept": False, "sensation": "none", "extra": 1}):
                     with self.subTest(malformed=malformed):
                         with self.assertRaisesRegex(ValueError, "body_check"):
@@ -742,20 +742,20 @@ class TestGolemLoop(unittest.TestCase):
                 # The paperwork must not contradict the structured record.
                 with self.assertRaisesRegex(ValueError, "contradicts the record"):
                     golem_loop.resolve(connection, {**decision,
-                                                    "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                                                    "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                                                     "experience": {"stimulus": {"food_intake": 40}}}, history, start)
                 with self.assertRaisesRegex(ValueError, "without a sleeping activity"):
                     golem_loop.resolve(connection, {**decision,
-                                                    "body_check": {"ate": False, "slept": True, "sensation": "none"}},
+                                                    "body_check": {"ate": False, "slept": True, "sensation": "none", "peaked": False}},
                                        history, start)
                 with self.assertRaisesRegex(ValueError, "without a bodily field"):
                     golem_loop.resolve(connection, {**decision,
-                                                    "body_check": {"ate": False, "slept": False, "sensation": "felt"}},
+                                                    "body_check": {"ate": False, "slept": False, "sensation": "felt", "peaked": False}},
                                        history, start)
                 self.assertEqual(golem_loop.pending_request(connection)["event"]["id"], result["id"])
                 # An all-negative assertion resolves and is counted in the assertion metrics.
                 resolved = golem_loop.resolve(connection, {**decision, "body_check": {
-                    "ate": False, "slept": False, "sensation": "none"}}, history, start)
+                    "ate": False, "slept": False, "sensation": "none", "peaked": False}}, history, start)
                 stats = resolved["body_check_stats"]
                 self.assertEqual((stats["turns"], stats["all_quiet"]), (1, 1))
                 stored = golem_loop.runtime_config(connection)
@@ -765,7 +765,7 @@ class TestGolemLoop(unittest.TestCase):
                 request = golem_loop.pending_request(connection)
                 resolved = golem_loop.resolve(connection, {
                     "id": request["event"]["id"], "action": "Holds the warm cup.",
-                    "body_check": {"ate": False, "slept": False, "sensation": "felt"},
+                    "body_check": {"ate": False, "slept": False, "sensation": "felt", "peaked": False},
                     "experience": {"stimulus": {"physical_pleasure": 30}}},
                     request["tick"]["next_history"], start)
                 self.assertEqual((resolved["body_check_stats"]["felt"], resolved["body_check_stats"]["turns"]), (1, 2))
@@ -790,7 +790,7 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertIn("Every decision must include body_check", scene["reply_guidance"]["stance"])
                 self.assertIn('"sensation": "none" or "felt"', scene["reply_guidance"]["stance"])
                 golem_loop.resolve(connection, {"id": "hello",
-                                                "body_check": {"ate": False, "slept": False, "sensation": "none"}},
+                                                "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}},
                                    scene["tick"]["next_history"], turn_at)
             with golem_loop.transaction(db) as connection:
                 config = json.loads(connection.execute("SELECT data FROM runtime").fetchone()["data"])
@@ -825,7 +825,7 @@ class TestGolemLoop(unittest.TestCase):
 
             # A faint state reads as a background hum, not silence.
             turn("warm", start, {"physical_pleasure": 8},
-                 decision={"body_check": {"ate": False, "slept": False, "sensation": "felt"},
+                 decision={"body_check": {"ate": False, "slept": False, "sensation": "felt", "peaked": False},
                            "experience": {"stimulus": {"physical_pleasure": 20,
                                                         "somatic_map": {"palm": {"warmth": 30}}}}},
                  check=lambda request: self.assertIn("faint bodily comfort", request["expression_guidance"]))
@@ -839,13 +839,13 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertLessEqual(echo[0]["seconds_ago"], 60)
 
             turn("next", start + timedelta(seconds=30),
-                 decision={"body_check": {"ate": False, "slept": False, "sensation": "none"}},
+                 decision={"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}},
                  check=check_echo)
 
             # A quiet decision adds nothing to the echo: it still holds only
             # her own self-reported sensation, never a host-authored stimulus.
             turn("quiet", start + timedelta(minutes=3),
-                 decision={"body_check": {"ate": False, "slept": False, "sensation": "none"}})
+                 decision={"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}})
             def check_still_hers(request):
                 echo = golem_loop.decision_context(request)["body_echo"]
                 self.assertEqual([(e["what_you_felt"], e["value"], e["how_strong"]) for e in echo],
@@ -889,7 +889,7 @@ class TestGolemLoop(unittest.TestCase):
                                    config["history"], start)
                 golem_loop.advance(connection, config, start)
                 request = golem_loop.pending_request(connection)
-                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none"}, 
+                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, 
                     "id": "sleep-start", "action": "Chooses to sleep.",
                     "activity": {"op": "start", "id": "overnight", "kind": "sleep",
                                  "state": "sleeping", "duration_seconds": 8 * 3600},
@@ -910,7 +910,7 @@ class TestGolemLoop(unittest.TestCase):
                 request = golem_loop.pending_request(connection)
                 self.assertEqual(request["activity"]["status"], "due")
                 self.assertEqual(request["tick"]["next_history"]["sleep_debt"], 0)
-                completion = {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": result["id"], "activity": {"op": "complete", "id": "overnight"}}
+                completion = {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": result["id"], "activity": {"op": "complete", "id": "overnight"}}
                 first = golem_loop.resolve(connection, completion, request["tick"]["next_history"], due)
                 again = golem_loop.resolve(connection, completion, request["tick"]["next_history"], due)
                 self.assertTrue(first["resolved"])
@@ -945,7 +945,7 @@ class TestGolemLoop(unittest.TestCase):
                 golem_loop.enqueue(connection, {"id": "rest-start", "kind": "world"}, config["history"], start)
                 golem_loop.advance(connection, config, start)
                 request = golem_loop.pending_request(connection)
-                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "rest-start", "activity": {
+                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "rest-start", "activity": {
                     "op": "start", "id": "break", "kind": "rest", "state": "resting",
                     "duration_seconds": 3600}}, request["tick"]["next_history"], start)
                 interrupt_at = start + timedelta(minutes=20)
@@ -956,7 +956,7 @@ class TestGolemLoop(unittest.TestCase):
                 config = json.loads(connection.execute("SELECT data FROM runtime").fetchone()["data"])
                 result = golem_loop.advance(connection, config, interrupt_at)
                 request = golem_loop.pending_request(connection)
-                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": result["id"], "activity": {
+                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": result["id"], "activity": {
                     "op": "interrupt", "id": "break", "state": "awake"}},
                     request["tick"]["next_history"], interrupt_at)
                 row = connection.execute("SELECT status FROM activities WHERE id='break'").fetchone()
@@ -971,7 +971,7 @@ class TestGolemLoop(unittest.TestCase):
                                                 "at": resume_at.isoformat()}, config["history"], resume_at)
                 result = golem_loop.advance(connection, config, resume_at)
                 request = golem_loop.pending_request(connection)
-                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": result["id"], "activity": {
+                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": result["id"], "activity": {
                     "op": "resume", "id": "break", "duration_seconds": 900}},
                     request["tick"]["next_history"], resume_at)
                 row = connection.execute("SELECT status,revision FROM activities WHERE id='break'").fetchone()
@@ -991,7 +991,7 @@ class TestGolemLoop(unittest.TestCase):
                 golem_loop.enqueue(connection, {"id": "meal-start", "kind": "world"}, config["history"], start)
                 golem_loop.advance(connection, config, start)
                 request = golem_loop.pending_request(connection)
-                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "meal-start", "activity": {
+                golem_loop.resolve(connection, {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "meal-start", "activity": {
                     "op": "start", "id": "meal-1", "kind": "meal", "state": "awake",
                     "duration_seconds": 1800, "data": {"effects": {"food_intake": 30}}}},
                     request["tick"]["next_history"], start)
@@ -1044,7 +1044,7 @@ class TestGolemLoop(unittest.TestCase):
 
             def decide(request):
                 self.assertEqual(request, golem_loop.decision_context(original))
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "attempt", "experience": {"benefit": 75, "cost": 60,
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "attempt", "experience": {"benefit": 75, "cost": 60,
                         "appraisal": {"interest": 80, "unease": 70}},
                         "plans": [{"id": "retry", "topic": "performing", "at": request["at"]}]}
 
@@ -1054,7 +1054,7 @@ class TestGolemLoop(unittest.TestCase):
                 requests.append(request)
                 if request["event"]["id"] == "attempt":
                     return decide(request)
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "retry"}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "retry"}
 
             golem_loop.wake_character(db, host, event=event)
             self.assertEqual([r["event"]["id"] for r in requests], ["attempt", "retry"])
@@ -1077,7 +1077,7 @@ class TestGolemLoop(unittest.TestCase):
             for turn, observed in enumerate([{"benefit": 5, "cost": 2}, {"benefit": 1, "cost": 0}]):
                 event = {"id": str(turn), "topic": "rehearsal", "kind": "world"}
                 golem_loop.wake_character(db, lambda request: {
-                    "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                    "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                     "id": request["event"]["id"],
                     "experience": {**observed, "appraisal": {"interest": 80, "unease": 80}},
                 }, event=event)
@@ -1103,7 +1103,7 @@ class TestGolemLoop(unittest.TestCase):
                 if event_id == "first":
                     entered.set()
                     self.assertTrue(release.wait(5))
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": event_id}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": event_id}
 
             with ThreadPoolExecutor(max_workers=2) as pool:
                 def wake(event_id):
@@ -1131,7 +1131,7 @@ class TestGolemLoop(unittest.TestCase):
             }}
             with self.assertRaisesRegex(ValueError, "voice.baseline"):
                 golem_loop.wake_character(db, lambda req: {
-                    "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                    "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                     "id": "favor", "reply": "Counts the minutes until THE LAST TRAIN leaves town!",
                 }, event=event)
             with golem_loop.transaction(db) as connection:
@@ -1139,7 +1139,7 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertEqual(request["tick"]["conversation_intent"]["intent"], "decline")
                 self.assertEqual(request["tick"]["golem_meta"]["pressure_tier"], "Low")
 
-            outcome = golem_loop.wake_character(db, lambda req: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "favor", "reply": "Ask me tomorrow."})
+            outcome = golem_loop.wake_character(db, lambda req: {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "favor", "reply": "Ask me tomorrow."})
             self.assertEqual(outcome["events"][0]["reply"], "Ask me tomorrow.")
             with golem_loop.transaction(db) as connection:
                 self.assertEqual(golem_loop.runtime_config(connection)["history"]["event_sequence"], 1)
@@ -1157,12 +1157,12 @@ class TestGolemLoop(unittest.TestCase):
             threat = {"id": "menace", "kind": "incoming", "stimulus": {"threat_level": 90}}
             with self.assertRaisesRegex(ValueError, "reactive_anti_concession"):
                 golem_loop.wake_character(db, lambda req: {
-                    "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                    "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                     "id": "menace", "reply": "You're right, I was wrong. Fair enough.",
                 }, event=threat)
             with golem_loop.transaction(db) as connection:
                 self.assertIsNotNone(golem_loop.pending_request(connection))
-            outcome = golem_loop.wake_character(db, lambda req: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "menace", "reply": "I never said you're right. Leave me alone."})
+            outcome = golem_loop.wake_character(db, lambda req: {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "menace", "reply": "I never said you're right. Leave me alone."})
             self.assertEqual(outcome["events"][0]["reply"], "I never said you're right. Leave me alone.")
 
     def test_consistency_guard_allows_privacy_and_rejects_system_jargon(self):
@@ -1174,11 +1174,11 @@ class TestGolemLoop(unittest.TestCase):
             loss = {"id": "bereavement", "kind": "incoming", "stimulus": {"appraisal": {"loss": 90}}}
             with self.assertRaisesRegex(ValueError, "off_page_matrix"):
                 golem_loop.wake_character(db, lambda req: {
-                    "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                    "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                     "id": "bereavement", "reply": "My polyvagal mode is sympathetic_mobilized.",
                 }, event=loss)
             reply = "I'm overjoyed for you. Tell me how it happened."
-            outcome = golem_loop.wake_character(db, lambda req: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "bereavement", "reply": reply})
+            outcome = golem_loop.wake_character(db, lambda req: {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "bereavement", "reply": reply})
             self.assertEqual(outcome["events"][0]["reply"], reply)
 
     def test_consistency_guard_accepts_in_character_reply(self):
@@ -1190,7 +1190,7 @@ class TestGolemLoop(unittest.TestCase):
             golem_loop.initialize_character(db, card_path, history_at=now.isoformat())
             event = {"id": "chat", "kind": "incoming", "at": now.isoformat(),
                      "stimulus": {"appraisal": {"interest": 60}}}
-            outcome = golem_loop.wake_character(db, lambda req: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": req["event"]["id"], "reply": "Tell me more."},
+            outcome = golem_loop.wake_character(db, lambda req: {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": req["event"]["id"], "reply": "Tell me more."},
                                                event=event)
             self.assertEqual(outcome["events"][0]["reply"], "Tell me more.")
             with golem_loop.transaction(db) as connection:
@@ -1220,7 +1220,7 @@ class TestGolemLoop(unittest.TestCase):
             self.assertEqual(send("a", "1", boundary)["status"], "boundary")
             self.assertEqual(send("a", "1", boundary)["status"], "boundary")
             allowed = golem_loop.wake_character(db, lambda req: {
-                "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                 "id": req["event"]["id"], "learning": {"topic": "music", "observation": "a private lesson"},
                 "activity": {"op": "start", "id": "practice", "kind": "practice",
                              "state": "awake", "duration_seconds": 3600},
@@ -1327,7 +1327,7 @@ class TestGolemLoop(unittest.TestCase):
             def decide(req):
                 with golem_loop.transaction(db) as conn:
                     seen_requests.append(golem_loop.pending_request(conn))
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": req["event"]["id"], "action": "Responds.", "reply": "Noted."}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": req["event"]["id"], "action": "Responds.", "reply": "Noted."}
 
             golem_loop.wake_character(
                 db, decide,
@@ -1379,12 +1379,12 @@ class TestGolemLoop(unittest.TestCase):
                 eid = req["event"]["id"]
                 if eid == "day1":
                     return {
-                        "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                        "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                         "id": eid,
                         "reply": "I tightened the bicycle brake cable on Elm Street.",
                         "outcome": "A test ride confirmed the repair. The weather turned cloudy.",
                     }
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": eid, "reply": "Okay."}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": eid, "reply": "Okay."}
 
             golem_loop.wake_character(
                 db, decide,
@@ -1428,7 +1428,7 @@ class TestGolemLoop(unittest.TestCase):
             card.write_text("name: Rowan\n")
             golem_loop.initialize_character(db, card)
             event = {"id": "news", "kind": "incoming"}
-            decision = {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "news", "reply": "My polyvagal mode changed.",
+            decision = {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "news", "reply": "My polyvagal mode changed.",
                         "experience": {"stimulus": {"emotions": {"sadness": 90}}}}
             with self.assertRaisesRegex(ValueError, "off_page_matrix"):
                 golem_loop.wake_character(db, lambda _: decision, event=event)
@@ -1448,7 +1448,7 @@ class TestGolemLoop(unittest.TestCase):
 
             def save(event_id, entry):
                 event = {"id": event_id, "kind": "world"}
-                return golem_loop.wake_character(db, lambda _: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": event_id, "remember": entry}, event=event)
+                return golem_loop.wake_character(db, lambda _: {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": event_id, "remember": entry}, event=event)
 
             save("first", memory)
             save("repeat", memory)
@@ -1469,7 +1469,7 @@ class TestGolemLoop(unittest.TestCase):
             memory = {"id": "walk", "summary": "Walked in the rain", "cues": ["rain"]}
             other = {**memory, "summary": "Stayed inside"}
             def save(entries):
-                return golem_loop.wake_character(db, lambda _: {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": "rain", "remember": entries}, event=event)
+                return golem_loop.wake_character(db, lambda _: {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "rain", "remember": entries}, event=event)
             def durable():
                 with sqlite3.connect(db) as connection:
                     row = connection.execute("SELECT data FROM durable_state WHERE id=1").fetchone()
@@ -1522,7 +1522,7 @@ class TestGolemLoop(unittest.TestCase):
                 eid = req["event"]["id"]
                 if eid == "t1":
                     return {
-                        "body_check": {"ate": False, "slept": False, "sensation": "none"}, 
+                        "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, 
                         "id": eid,
                         "reply": "Noted, dark roast it is.",
                         "remember": {
@@ -1531,7 +1531,7 @@ class TestGolemLoop(unittest.TestCase):
                             "cues": ["coffee", "espresso", "elena"],
                         },
                     }
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": eid, "reply": "Sure."}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": eid, "reply": "Sure."}
 
             out = golem_loop.wake_character(
                 db, decide,
@@ -1567,8 +1567,8 @@ class TestGolemLoop(unittest.TestCase):
                 splits.append(req)
                 eid = req["dynamic_turn"]["event"]["id"]
                 if eid == "s2":
-                    return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": eid, "reply": "Switching tone.", "dialect": "terse"}
-                return {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": eid, "reply": "Steady."}
+                    return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": eid, "reply": "Switching tone.", "dialect": "terse"}
+                return {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": eid, "reply": "Steady."}
 
             golem_loop.wake_character(
                 db, decide, split_cache=True,

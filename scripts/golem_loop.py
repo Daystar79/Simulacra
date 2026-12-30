@@ -289,7 +289,8 @@ def execute(db, args):
         if args.command == "init":
             return setup(connection, args, now)
         ensure_activity_schema(connection)
-        config = runtime_config(connection, getattr(args, "character_id", None))
+        config = runtime_config(connection, getattr(args, "character_id", None),
+                                skip_identity_verify=(args.command == "identity-update"))
         if getattr(args, "characters_dir", None) and not config.get("profile") and not config.get("lifecycle"):
             raise ValueError("Use --db for this legacy runtime or import it into a new character directory")
         tag = {"character_id": config["character_id"]} if config.get("character_id") else {}
@@ -339,8 +340,12 @@ def execute(db, args):
             from golem_loop_modules import residue
             return {**tag, **residue.rejection_summary(connection, getattr(args, "limit", 100))}
         if args.command == "identity-update":
-            from golem_loop_modules.cache import authorize_identity_update, load_cached_character
-            _, card, _ = load_cached_character(config, connection)
+            from golem_loop_modules.cache import authorize_identity_update
+            import golem as _golem
+            # Load the changed card directly, bypassing the identity-hash
+            # verification that runtime_config performs, so the command can
+            # authorize the very change it is meant to sanction.
+            card = _golem.load_character(Path(config["card"]), config.get("slug"))
             return {**tag, **authorize_identity_update(
                 connection, config, card,
                 actor=getattr(args, "actor", "operator"),
@@ -354,11 +359,17 @@ def execute(db, args):
                 connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
             ensure_episode_index(connection)
             recall.ensure_memory_terms(connection)
+            # Sync authored memories from the character log so recall is
+            # populated immediately after migration, not on the first turn.
+            state, _, _ = load_cached_character(config, connection)
+            recall.sync_authored(connection, state.get("memories", {}), state.get("_memory_version", ""))
             return {**tag, "migrate": {
                 "behavior_defaulted": seeded,
                 "behavior_capabilities_backfilled": backfilled,
                 "behavior_settings": config.get("behavior_settings"),
                 "episode_terms": connection.execute("SELECT count(*) FROM episode_terms").fetchone()[0],
+                "recall_cards": connection.execute("SELECT count(*) FROM recall_cards").fetchone()[0],
+                "memory_cues": connection.execute("SELECT count(*) FROM memory_cues").fetchone()[0],
                 "memory_terms": connection.execute("SELECT count(*) FROM memory_terms").fetchone()[0],
                 "note": "Schema, behavior tables, and recall indexes are applied on first read; "
                         "this command builds them eagerly and reports the result",
@@ -442,6 +453,11 @@ def execute(db, args):
             saved = add_memory(durable, memory)
             if saved:
                 save_durable(connection, durable)
+                # Index the new memory immediately so recall finds it without
+                # waiting for the character_log.yaml mtime to change.
+                state, _, _ = load_cached_character(config, connection)
+                recall.sync_authored(connection, state.get("memories", {}),
+                                     state.get("_memory_version", ""))
             return {**tag, "memory_saved": saved}
         activities = [dict(row) | {"data": json.loads(row["data"])} for row in connection.execute(
             "SELECT * FROM activities ORDER BY started_at")]

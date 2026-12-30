@@ -9,7 +9,7 @@ from scripts import golem_loop as loop
 from scripts.golem_loop_modules import residue
 from golem_loop_modules.decision_packet import PacketError
 
-CHECK = {"ate": False, "slept": False, "sensation": "none"}
+CHECK = {"ate": False, "slept": False, "sensation": "none", "peaked": False}
 
 
 class RejectionTelemetryTests(unittest.TestCase):

@@ -12,7 +12,7 @@ from scripts.golem_loop_modules.cache import (
     identity_core_hash, identity_seed_hash, verify_identity_core, authorize_identity_update,
 )
 
-CHECK = {"ate": False, "slept": False, "sensation": "none"}
+CHECK = {"ate": False, "slept": False, "sensation": "none", "peaked": False}
 
 
 class IdentityImmutabilityTests(unittest.TestCase):

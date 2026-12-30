@@ -16,7 +16,7 @@ from scripts.golem_loop_modules import reading
 from scripts.golem_loop_modules.decision_packet import PacketError
 from scripts.golem_loop_modules.projection import intimacy_render
 
-BODY_CHECK = {"ate": False, "slept": False, "sensation": "none"}
+BODY_CHECK = {"ate": False, "slept": False, "sensation": "none", "peaked": False}
 
 
 def _cli(root, *args, payload=None, check=True):

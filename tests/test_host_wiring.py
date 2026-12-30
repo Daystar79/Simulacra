@@ -17,7 +17,7 @@ from scripts import golem_loop
 from scripts.golem_loop_modules import reading
 
 ROOT = golem.ROOT
-BODY_CHECK = {"ate": False, "slept": False, "sensation": "none"}
+BODY_CHECK = {"ate": False, "slept": False, "sensation": "none", "peaked": False}
 
 
 def _run(cmd, *, cwd=None, input_text=None, check=True, env=None):

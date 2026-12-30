@@ -456,7 +456,7 @@ Golem now maps noticeable structured touch to the supplied site and treats the l
 
 ## BUG-8: `golem loop migrate` leaves the authored recall index empty
 
-**Status:** Open — reported 2026-12-29. Verified against `main` at `e082586`.
+**Status:** FIXED 2026-12-29. `migrate` now calls `recall.sync_authored()` in the same transaction and reports `recall_cards`, `memory_cues`, and `memory_terms` counts.
 **Severity:** Moderate. No memory is deleted, but after migrating an existing database the recall index is empty until a later turn performs a recall lookup.
 
 ### Evidence (measured)
@@ -479,14 +479,13 @@ In the `migrate` branch, load the character with `load_cached_character()` and c
 
 ### Disposition
 
-Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
-suggested fix is the owner's choice. Workaround: run a manual `recall.sync_authored()` after migration, or prepare a turn that performs a recall lookup.
+Fixed 2026-12-29. `migrate` calls `recall.sync_authored()` and returns the indexed counts.
 
 ---
 
 ## BUG-9: `golem loop remember` saves a memory without indexing it for recall
 
-**Status:** Open — reported 2026-12-29. Verified against `main` at `e082586`.
+**Status:** FIXED 2026-12-29. `remember` now calls `recall.sync_authored()` after saving, and the `_memory_version` stamp in `cache.py` includes the durable revision/updated_at so the sync is not skipped.
 **Severity:** High for continuity. The memory is stored and the command reports success, but recall does not return it on subsequent turns.
 
 ### Evidence (measured)
@@ -508,14 +507,13 @@ Include the durable revision and `updated_at` in `_memory_version` in both paths
 
 ### Disposition
 
-Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
-suggested fix is the owner's choice. Workaround: touch `character_log.yaml` and run `recall.sync_authored()`.
+Fixed 2026-12-29. `remember` calls `recall.sync_authored()` and the stamp includes durable revision.
 
 ---
 
 ## BUG-10: `food_intake` has no scale guidance in the decision packet
 
-**Status:** Open — reported 2026-12-29. Verified against `main` at `e082586`.
+**Status:** FIXED 2026-12-29. The 1:1 rule and portion guidance are now in `BODY_FEEDBACK_GUIDANCE` (projection.py) and `LLM_SLM_CONTRACT.md`.
 **Severity:** Moderate. A host can under-score a full meal, leaving the character hungry after eating while the food itself was applied correctly.
 
 ### Evidence (measured)
@@ -536,14 +534,13 @@ Put the 1:1 rule next to `food_intake` in the decision guidance and in `Framewor
 
 ### Disposition
 
-Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
-suggested fix is the owner's choice. Workaround: scale guidance was added to Talia's host setup.
+Fixed 2026-12-29. Scale guidance added to `BODY_FEEDBACK_GUIDANCE` and `LLM_SLM_CONTRACT.md`.
 
 ---
 
 ## BUG-11: `configure-behavior` resets the autonomous timer even when only contacts change
 
-**Status:** Open — reported 2026-12-29; observed ~17:38 PST. Verified against `main` at `e082586`.
+**Status:** FIXED 2026-12-29. `behavior.configure` preserves `behavior_due_at` when the interval is unchanged and behavior was explicitly configured (tracked via `behavior_defaulted` flag).
 **Severity:** Low to moderate. Every settings edit postpones the next autonomous turn; repeated edits can delay autonomous behavior repeatedly.
 
 ### Evidence (measured)
@@ -561,14 +558,13 @@ Read the previous `behavior_settings` before overwriting them. Preserve `behavio
 
 ### Disposition
 
-Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
-suggested fix is the owner's choice. Workaround used once: restore the previous deadline from a backup; this required a direct database edit.
+Fixed 2026-12-29. Deadline preserved when interval unchanged and not default-seeded.
 
 ---
 
 ## BUG-12: Idle turns say emotional safety is unestablished despite a recorded bond
 
-**Status:** Open — reported 2026-12-29. Verified against `main` at `e082586`.
+**Status:** FIXED 2026-12-29. `expression_guidance` now accepts `has_speaker`; on idle turns (no speaker) the interlocutor safety/distance cues are omitted.
 **Severity:** Moderate. Every awake idle turn frames the character as if she were with an untrusted stranger, and the same missing bond means PR #60's calming effect does not apply to those turns.
 
 ### Evidence (measured)
@@ -591,14 +587,13 @@ Pass whether the event has an interlocutor into `expression_guidance()`. When it
 
 ### Disposition
 
-Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
-suggested fix is the owner's choice.
+Fixed 2026-12-29. Idle turns no longer carry the interlocutor safety cue.
 
 ---
 
 ## BUG-13: A pacing-blocked reach-out resolves with no visible reason in the receipt
 
-**Status:** Open — reported 2026-12-29. Verified against `main` at `e082586`.
+**Status:** FIXED 2026-12-29. `completed_event` now includes the full `behavior_resolution` object in the receipt.
 **Severity:** Moderate. The host cannot tell from the receipt whether her message was queued or dropped, and the blocked message is not retried.
 
 ### Evidence (measured)
@@ -620,14 +615,13 @@ Include `behavior_resolution` (at least `status` and `delivery_id`) in the compa
 
 ### Disposition
 
-Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
-suggested fix is the owner's choice.
+Fixed 2026-12-29. Receipt now includes `behavior_resolution`.
 
 ---
 
 ## BUG-14: An idle turn during active sleep demands `need_deferral` for `sleep_debt`
 
-**Status:** Open — reported 2026-12-29; observed ~12:54 PST. Verified against `main` at `e082586`.
+**Status:** FIXED 2026-12-29. An ongoing sleep/rest activity now counts as addressing `sleep_debt`/`fatigue` on idle turns.
 **Severity:** Low to moderate. A plain decision to keep sleeping is rejected, and the workaround records a deferral even though she is already meeting the need.
 
 ### Evidence (measured)
@@ -650,14 +644,13 @@ Treat an active ongoing sleep activity that the decision does not interrupt or c
 
 ### Disposition
 
-Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
-suggested fix is the owner's choice.
+Fixed 2026-12-29. Ongoing sleep/rest addresses the need without a deferral.
 
 ---
 
 ## BUG-15: An existing character cannot receive a previously unset birthday
 
-**Status:** Open — reported 2026-12-29; observed ~17:56 PST. Verified against `main` at `e082586`.
+**Status:** FIXED 2026-12-29. Seed-absent fields are tracked in `identity_seed_absent_fields`; filling in a previously-absent birthday is allowed via the audited `identity-update` path.
 **Severity:** Moderate. A character who was created without a birthday cannot later record one, and editing the card locks out normal commands until the edit is reverted.
 
 ### Evidence (measured)
@@ -677,14 +670,13 @@ Store the original seed values, or at least record which seed fields were absent
 
 ### Disposition
 
-Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
-suggested fix is the owner's choice.
+Fixed 2026-12-29. One-time birthday fill allowed via audited path.
 
 ---
 
 ## BUG-16: `identity-update` CLI cannot authorize a changed profile card
 
-**Status:** Open — reported 2026-12-29. Verified against `main` at `e082586`.
+**Status:** FIXED 2026-12-29. The `identity-update` command now loads the changed card directly via `golem.load_character`, bypassing the old-hash verification with `skip_identity_verify=True`.
 **Severity:** Moderate. The documented command for authorizing a legitimate change fails for the very change it is meant to authorize, and the operator has to call an internal function instead.
 
 ### Evidence (measured)
@@ -704,5 +696,4 @@ Give the `identity-update` command a dedicated loading path that checks the char
 
 ### Disposition
 
-Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
-suggested fix is the owner's choice.
+Fixed 2026-12-29. `identity-update` bypasses old-hash verification and loads the changed card directly.

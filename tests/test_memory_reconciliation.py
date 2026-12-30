@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from scripts import golem_loop as loop
 from scripts.golem_loop_modules.db import reconcile_memory_stores, load_durable
 
-CHECK = {"ate": False, "slept": False, "sensation": "none"}
+CHECK = {"ate": False, "slept": False, "sensation": "none", "peaked": False}
 
 
 class ReconciliationTests(unittest.TestCase):

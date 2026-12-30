@@ -12,7 +12,7 @@ from scripts import golem, golem_loop as loop
 from golem_loop_modules import lifecycle
 from golem_loop_modules.decision_packet import PacketError
 
-CHECK = {"ate": False, "slept": False, "sensation": "none"}
+CHECK = {"ate": False, "slept": False, "sensation": "none", "peaked": False}
 
 
 class PacketTests(unittest.TestCase):
@@ -21,13 +21,13 @@ class PacketTests(unittest.TestCase):
         ```json
         {event_id:"hand" response:{action:"wait", [think]discard[/think]
           does:"Pauses.", feels:"Warm." dialogue:"Hi<think>hidden</think>, \"A,}\"!"
-          experience:{body_check:{ate:"False", slept:false, sensation:"felt",},
+          experience:{body_check:{ate:"False", slept:false, sensation:"felt", peaked:false,},
                       social_comfort:3,},},}
         ```'''
         self.assertEqual(loop.parse_decision_packet(raw), {
             "id": "hand", "action": "wait",
             "presentation": {"does": "Pauses.", "feels": "Warm.", "says": 'Hi, "A,}"!'},
-            "body_check": {**CHECK, "sensation": "felt"},
+            "body_check": {**CHECK, "sensation": "felt", "peaked": False},
             "experience": {"stimulus": {"social_comfort": 3}},
         })
 
@@ -80,7 +80,7 @@ class RetryTests(unittest.TestCase):
             self.assertEqual(request["body"]["where_you_feel_it"]["left hand"]["pressure"], 6)
             with sqlite3.connect(self.db, timeout=0) as conn:
                 conn.execute("BEGIN IMMEDIATE")
-            return '{event_id:"hand" dialogue:"Hello.",ate:false slept:"false" sensation:"none",}'
+            return '{event_id:"hand" dialogue:"Hello.",ate:false slept:"false" sensation:"none" peaked:false,}'
 
         with patch.object(lifecycle, "body_tick", wraps=lifecycle.body_tick) as tick:
             result = self.wake(decide, retry)

@@ -77,6 +77,7 @@ def ensure_default(config, now):
         config["behavior_settings"] = {"interval_seconds": DEFAULT_INTERVAL_SECONDS,
                                        "capabilities": sorted(set(BASE) - {"contact"}), "contacts": {}}
         config["behavior_due_at"] = now.timestamp() + DEFAULT_INTERVAL_SECONDS
+        config["behavior_defaulted"] = True
         return True
     return False
 
@@ -136,9 +137,19 @@ def configure(db, config, settings, now):
         interval_limit = policy.get("min_interval_seconds", 3600)
         if type(interval_limit) is not int or not 1 <= interval_limit <= 86400:
             raise ValueError("min_interval_seconds must be from 1 to 86400")
+    # Preserve the existing deadline when behavior was explicitly configured
+    # (not default-seeded) and the interval is unchanged; only set a new
+    # deadline for initial config, re-enabling, or a changed interval.
+    existing_settings = config.get("behavior_settings")
+    existing_due = config.get("behavior_due_at")
+    was_defaulted = config.get("behavior_defaulted", False)
     config["behavior_settings"] = {"interval_seconds": interval, "capabilities": sorted(set(capabilities)),
                                    "contacts": contacts}
-    config["behavior_due_at"] = now.timestamp() + interval
+    config.pop("behavior_defaulted", None)
+    if not (existing_settings and existing_due
+            and not was_defaulted
+            and existing_settings.get("interval_seconds") == interval):
+        config["behavior_due_at"] = now.timestamp() + interval
     db.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     return {"status": "configured"}
 

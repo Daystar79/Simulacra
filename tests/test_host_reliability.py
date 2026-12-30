@@ -136,7 +136,7 @@ class TestPacketTiers(unittest.TestCase):
                 request = golem_loop.pending_request(connection)
                 packet = golem_loop.decision_context(request)
                 result = golem_loop.resolve(connection, {
-                    "id": event["id"], "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                    "id": event["id"], "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                     "presentation": {"does": "She sets down her cup.", "feels": "She smiles despite herself.",
                                      "tell": "Her fingers loosen around the handle.", "says": "You're right about the door."},
                 }, request["tick"]["next_history"], start)
@@ -207,7 +207,7 @@ class TestDecisionResidue(unittest.TestCase):
             def choose(request):
                 return {
                     "id": request["event"]["id"],
-                    "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                    "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                     "action": "Leaves the ledger on the bench.",
                     "outcome": "The ledger stays where Elena can reach it.",
                     "reply": "It's on the bench.",
@@ -235,7 +235,7 @@ class TestDecisionResidue(unittest.TestCase):
                               request["packet_tiers"]["this_turn"]["most_relevant"]["what_this_is"])
                 return {
                     "id": request["event"]["id"],
-                    "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                    "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                     "reply": "Still on the bench.",
                 }
 
@@ -255,7 +255,7 @@ class TestDecisionResidue(unittest.TestCase):
             }
             golem_loop.wake_character(db, lambda request: {
                 "id": request["event"]["id"],
-                "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                 "action": "Sets the quartz filament spool aside.",
                 "reply": "Quartz spool is on the shelf.",
             }, event=old)
@@ -270,7 +270,7 @@ class TestDecisionResidue(unittest.TestCase):
                 seen["residue"] = request.get("decision_residue")
                 return {
                     "id": request["event"]["id"],
-                    "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                    "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                     "reply": "No mail.",
                 }
 
@@ -294,7 +294,7 @@ class TestBodyFeedbackDefaults(unittest.TestCase):
             def first(request):
                 return {
                     "id": request["event"]["id"],
-                    "body_check": {"ate": False, "slept": False, "sensation": "felt"},
+                    "body_check": {"ate": False, "slept": False, "sensation": "felt", "peaked": False},
                     "experience": {"stimulus": {"physical_pleasure": 40}},
                     "reply": "That's warm.",
                 }
@@ -309,7 +309,7 @@ class TestBodyFeedbackDefaults(unittest.TestCase):
                 self.assertGreater(seen["pleasure"], 30)
                 return {
                     "id": request["event"]["id"],
-                    "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                    "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                     "experience": {},
                 }
 
@@ -357,7 +357,7 @@ class TestBodyFeedbackDefaults(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "body_check"):
                     golem_loop.resolve(connection, {
                         "id": request["event"]["id"],
-                        "body_check": {"ate": False, "slept": False, "sensation": "warm"},
+                        "body_check": {"ate": False, "slept": False, "sensation": "warm", "peaked": False},
                     }, history, start)
 
     def test_only_acute_pressure_enforces_the_reactive_speech_cap(self):

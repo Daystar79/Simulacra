@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from scripts import golem_loop as loop, relationship_memory
 from scripts.golem_loop_modules import behavior, drives
 
-BODY_CHECK = {"ate": False, "slept": False, "sensation": "none"}
+BODY_CHECK = {"ate": False, "slept": False, "sensation": "none", "peaked": False}
 
 
 class TestEndogenousBehavior(unittest.TestCase):
@@ -592,7 +592,7 @@ class TestEndogenousBehavior(unittest.TestCase):
     def test_body_feedback_can_pull_focus_and_sleep_clears_it(self):
         self.turn(self.event("in-the-room", 0), lambda _: {
             "focus": "event:in-the-room",
-            "body_check": {**BODY_CHECK, "sensation": "felt"},
+            "body_check": {**BODY_CHECK, "sensation": "felt", "peaked": False},
             "experience": {"stimulus": {"senses": {"hearing": {"intensity": 85, "quality": "sharp"}}}},
         })
         self.assertEqual(self.operation("status")["foreground_focus"]["id"], "body:hearing")

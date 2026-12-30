@@ -322,14 +322,15 @@ Note: `psychosomatic_snapshot.autonomic_state.primary_somatic_zones` always cont
   "body_check": {
     "ate": false,
     "slept": false,
-    "sensation": "none"
+    "sensation": "none",
+    "peaked": false
   }
 }
 ```
 
 - `character_id` is **required** whenever the request includes `character_id` (all multi-character profiles).
 - `reply` is **optional** in her own time and on `plan` turns (omit it when acting privately).
-- Include `body_check` with exact keys `{"ate": bool, "slept": bool, "sensation": "none"|"felt"}`. A completed scheduled meal or sleep turn with no newly reported bodily effects can omit the object. Golem derives it from the recorded transition.
+- Include `body_check` with exact keys `{"ate": bool, "slept": bool, "sensation": "none"|"felt", "peaked": bool}`. `peaked` is true exactly when the turn's body state records a peak (`body.orgasm`); it is rejected in both directions when it contradicts the record. A completed scheduled meal or sleep turn with no newly reported bodily effects can omit the object. Golem derives it from the recorded transition.
 
 ### 4.2 Full Optional Decision Fields
 
@@ -344,7 +345,7 @@ Note: `psychosomatic_snapshot.autonomic_state.primary_somatic_zones` always cont
 | `action` / `outcome` | `string` | Private/bookkeeping action taken and observed result (especially in her own time and on `plan` turns or unobserved background work). |
 | `experience.stimulus.senses` | `object` | Physical observations by modality. Each observation has an integer `intensity` from 0 to 100, an optional `quality`, an optional `sustained` boolean, and optional specific `cues` for recall. A taste observation can include `aroma` with its own intensity, smell quality, and cues for the same food or drink. Incoming events can supply observations under `stimulus.senses`. Sensations and associated memories surface through the existing `current_cues` and `recalled_memories` fields. [Sensory inputs](../scripts/README.md#five-sense-perception) |
 | `experience.stimulus.memory_cues` | `array` | Deliberate private recall. Supply short phrases for a tune, image, event, or other detail the character is trying to remember. The next prepared turn searches once. Golem reserves current bodily cues for physical observations. |
-| `experience` | `object` | Post-turn feedback: `stimulus` (put `food_intake`, `exertion`, `physical_pain`, `emotional_distress`, `physical_pleasure`, `social_comfort`, `playful_stimulation`, `visceral_comfort`, `sexual_pleasure`, `tactile_contact` (int `0..100`), `thermal_contact` (signed int `-100..100`), `musculoskeletal_soreness`, `ocular_fatigue`, `headache`, `somatic_map` (dict), `emotions` (dict) here — **never at top level**), `appraisal` (`interest`, `attraction`, `disgust`, `unease`, `uncertainty`, `anticipation`, `loss`, `frustration`, `delight`, `relief`), `benefit` / `cost`, `relationship_change`. |
+| `experience` | `object` | Post-turn feedback: `stimulus` (put `food_intake`, `exertion`, `physical_pain`, `emotional_distress`, `physical_pleasure`, `social_comfort`, `playful_stimulation`, `visceral_comfort`, `sexual_pleasure`, `tactile_contact` (int `0..100`), `thermal_contact` (signed int `-100..100`), `musculoskeletal_soreness`, `ocular_fatigue`, `headache`, `somatic_map` (dict), `emotions` (dict) here — **never at top level**). `food_intake` subtracts point-for-point from hunger (1:1); a full meal roughly equals the current hunger level, a snack is about 10-25 points, `appraisal` (`interest`, `attraction`, `disgust`, `unease`, `uncertainty`, `anticipation`, `loss`, `frustration`, `delight`, `relief`), `benefit` / `cost`, `relationship_change`. |
 | `activity` | Currently underway or due timed activity (`id`, `kind`, `your_body_during_it`, `where_it_stands`, `started_at`, `due_at`, `duration_seconds`, `data`). The ID and kind stay, because completing or extending it means naming them. |
 | `need_deferral` | `object` or `list` | Required in her own time if any `pressing_needs` item is not addressed: `{"need": "hunger"\|"fatigue"\|"sleep_debt", "reason": "Finishing the wiring first."}`. |
 | `remember` | `object` or `list` | Promote durable memory: `{"summary": "...", "cues": ["keyword"], "kind": "detailed"\|"footnote"\|"dream", "reason": "..."}`. |
@@ -366,7 +367,7 @@ If a decision violates any hard check, `resolve` raises `ValueError` (CLI exits 
 
 | Failure / Rule ID | Trigger | How to Fix on Retry |
 |---|---|---|
-| Missing / bad `body_check` | Missing object, wrong types, extra keys, or a value that contradicts `food_intake` / `sleeping` / `experience.stimulus` | Still a hard rejection. Match `body_check` to what is actually recorded in the same JSON. An omitted or unusable stimulus channel is not this failure; see the incomplete-stimulus row. |
+| Missing / bad `body_check` | Missing object, wrong types, extra keys, or a value that contradicts `food_intake` / `sleeping` / `experience.stimulus` / the recorded peak | Still a hard rejection. Match `body_check` to what is actually recorded in the same JSON. An omitted or unusable stimulus channel is not this failure; see the incomplete-stimulus row. |
 | Misplaced stimulus fields | Putting `food_intake`, `headache`, `social_comfort`, etc. at top level | Move them under `experience.stimulus.<field>`. |
 | `off_page_matrix` | Framework terms, psychological labels (`coping mechanism`, `healing journey`), or Golem telemetry words (`somatic`, `cortisol`, `ocular fatigue`, `autonomic`) in `reply` | Translate into lived plain speech (e.g. *"my eyes burn"*). |
 | `technical_dialect_bleed` | Clinical/systems/ops jargon (`telemetry`, `calibrate`, `bandwidth`, `protocol`, `nervous system`, `reconcile`, or ≥2 clustered borderline terms, or `Status: ...` headers) on a `plain`/`colloquial` card, or clinical drift at `stress >= 40` | Rewrite in short, concrete everyday words (check `voice_contract.allowed_terms`). |
@@ -414,7 +415,7 @@ Return ONE valid JSON object only — no markdown fences, no commentary.
 
 Rules:
 1. Always include: "id" (from dynamic_turn.event.id), "character_id" (if present), and
-   "body_check": {"ate": false, "slept": false, "sensation": "none"}.
+   "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false}. Set "peaked": true exactly when dynamic_turn body state records orgasm this turn.
 2. Only set body_check.sensation to "felt" if you also include a body field inside
    experience.stimulus. Never place body fields at the top level.
 3. Read dynamic_turn.voice_guidance first. It says how your voice sits right now, how it

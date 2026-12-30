@@ -197,11 +197,12 @@ def validated_body_check(decision):
     body_check = decision.get("body_check")
     if not isinstance(body_check, dict):
         raise PacketError('Decision requires a signed body_check: '
-                         '{"ate": bool, "slept": bool, "sensation": "none"|"felt"}')
-    if set(body_check) != {"ate", "slept", "sensation"}:
-        raise PacketError("body_check requires exactly the ate, slept, and sensation channels")
-    if type(body_check["ate"]) is not bool or type(body_check["slept"]) is not bool:
-        raise PacketError("body_check ate and slept must be booleans")
+                         '{"ate": bool, "slept": bool, "sensation": "none"|"felt", "peaked": bool}')
+    if set(body_check) != {"ate", "slept", "sensation", "peaked"}:
+        raise PacketError("body_check requires exactly the ate, slept, sensation, and peaked channels")
+    if type(body_check["ate"]) is not bool or type(body_check["slept"]) is not bool \
+            or type(body_check["peaked"]) is not bool:
+        raise PacketError("body_check ate, slept, and peaked must be booleans")
     if body_check["sensation"] not in ("none", "felt"):
         raise PacketError('body_check sensation must be "none" or "felt"')
     return body_check
@@ -241,9 +242,9 @@ def turn_schema(request):
     properties = {
         "id": {"type": "string", "const": event.get("id")},
         "body_check": {
-            "type": "object", "required": ["ate", "slept", "sensation"],
+            "type": "object", "required": ["ate", "slept", "sensation", "peaked"],
             "properties": {"ate": {"type": "boolean"}, "slept": {"type": "boolean"},
-                           "sensation": {"enum": ["none", "felt"]}},
+                           "sensation": {"enum": ["none", "felt"]}, "peaked": {"type": "boolean"}},
         },
     }
     for key in _OBJECT_KEYS:
@@ -393,7 +394,7 @@ def record_body_check_stats(connection, body_check):
     through every scene is visible in the numbers instead of a surprise."""
     config = runtime_config(connection)
     stats = config.setdefault("body_check_stats",
-                              {"turns": 0, "ate": 0, "slept": 0, "felt": 0, "all_quiet": 0})
+                              {"turns": 0, "ate": 0, "slept": 0, "felt": 0, "peaked": 0, "all_quiet": 0})
     stats["turns"] += 1
     if body_check["ate"]:
         stats["ate"] += 1
@@ -401,7 +402,10 @@ def record_body_check_stats(connection, body_check):
         stats["slept"] += 1
     if body_check["sensation"] == "felt":
         stats["felt"] += 1
-    if not body_check["ate"] and not body_check["slept"] and body_check["sensation"] == "none":
+    if body_check.get("peaked"):
+        stats["peaked"] += 1
+    if not body_check["ate"] and not body_check["slept"] and not body_check.get("peaked") \
+            and body_check["sensation"] == "none":
         stats["all_quiet"] += 1
     connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     return stats
@@ -551,11 +555,19 @@ def enqueue(connection, event, history, now, *, actor_id=None):
         # A user message always outranks a behavior_timer that was already
         # prepared: demote the timer to queued so the next wake answers the
         # user first. Its prepared request is dropped; re-selection
-        # re-prepares it with a fresh tick.
+        # re-prepares it with a fresh tick. A pending idle turn is demoted
+        # the same way — an idle event carries no trigger field, so the
+        # behavior_timer-only clause would miss it.
         connection.execute(
             "UPDATE events SET status='queued', request=NULL "
-            "WHERE status='pending' AND json_extract(input,'$.trigger')='behavior_timer'",
+            "WHERE status='pending' AND (json_extract(input,'$.trigger')='behavior_timer' "
+            "OR json_extract(input,'$.kind')='idle')",
         )
+    # Any queued event means the character is engaged: push the idle clock
+    # forward so a due idle does not fire mid-conversation on the next wake.
+    config = runtime_config(connection)
+    config["idle_at"] = (now + timedelta(seconds=config["idle_seconds"])).timestamp()
+    connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     return {"id": event_id, "queued": True}
 
 
@@ -912,7 +924,8 @@ def resolve(connection, decision, history, now):
             "learning", "remember", "dream", "notebook", "reply",
             "presentation",
         )}
-        decision["body_check"] = {"ate": False, "slept": False, "sensation": "none"}
+        decision["body_check"] = {"ate": False, "slept": False, "sensation": "none",
+                                 "peaked": bool(request["tick"]["psychosomatic_snapshot"]["autonomic_state"].get("orgasm"))}
         raw_experience = {}
         remember_entries = []
         learning = None
@@ -984,7 +997,8 @@ def resolve(connection, decision, history, now):
     )
     if ("body_check" not in decision and completed_bodily_activity
             and not ("food_intake" in experience_fields or BODY_STIMULUS_FIELDS & observed_fields.keys())):
-        body_check = {"ate": scheduled_intake, "slept": slept_during_tick, "sensation": "none"}
+        body_check = {"ate": scheduled_intake, "slept": slept_during_tick, "sensation": "none",
+                      "peaked": bool(request["tick"]["psychosomatic_snapshot"]["autonomic_state"].get("orgasm"))}
     else:
         body_check = validated_body_check(decision)
     if meal_recorded and body_check["ate"] is False:
@@ -1004,6 +1018,8 @@ def resolve(connection, decision, history, now):
     # - slept=False during sleep and sensation="none" with bodily stimulus are
     #   NOT rejected: the host may legitimately override these, and the body
     #   tick already integrates stimulus independently of the assertion.
+    # - peaked is checked after the body response is final (below), both ways
+    #   against the turn's recorded peak, so words and body cannot drift apart.
     pressing = request.get("pressing_needs") or []
     if pressing and request["event"].get("kind") == "idle":
         deferral = decision.get("need_deferral")
@@ -1039,6 +1055,14 @@ def resolve(connection, decision, history, now):
                 addressed.update(("sleep_debt", "fatigue"))
             elif state == "resting":
                 addressed.add("fatigue")
+        # An ongoing sleep/rest activity (not interrupted or completed by this
+        # decision) already addresses sleep_debt/fatigue, mirroring the
+        # ongoing-meal rule for hunger below.
+        ongoing_activity = active_activity(connection) or {}
+        if ongoing_activity.get("state") == "sleeping":
+            addressed.update(("sleep_debt", "fatigue"))
+        elif ongoing_activity.get("state") == "resting":
+            addressed.add("fatigue")
         intake = experience_fields.get("food_intake", observed_fields.get("food_intake"))
         if any(item["need"] == "hunger" for item in pressing):
             ongoing = (active_activity(connection) if activity_transition else request.get("activity")) or {}
@@ -1103,6 +1127,15 @@ def resolve(connection, decision, history, now):
         )
     elif draft_reply is not None:
         require_consistent_reply(request["tick"], draft_reply, request=request, card=card)
+    # The body response is now final (the prepare tick's response, updated by this
+    # decision's own stimulus). peaked is checked both ways against the turn's
+    # recorded peak so the signed assertion and the body cannot drift apart.
+    final_body = (result.get("body_response") or request.get("body_response") or {}).get("after") or {}
+    peaked_recorded = bool(final_body.get("orgasm"))
+    if body_check["peaked"] and not peaked_recorded:
+        raise PacketError("body_check.peaked is asserted without a recorded peak this turn")
+    if peaked_recorded and not body_check["peaked"]:
+        raise PacketError("A peak is recorded this turn; body_check.peaked contradicts the record")
     if {"goal_events", "motivation_events", "dialect"} & decision.keys():
         config = runtime_config(connection)
         if "goal_events" in decision:

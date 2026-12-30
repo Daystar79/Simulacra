@@ -74,7 +74,7 @@ def _stored_character_cache(connection, key):
     state, card, durable = inner.get("state"), inner.get("card"), inner.get("durable")
     if not isinstance(state, dict) or not isinstance(card, dict):
         return None
-    state["_memory_version"] = json.dumps([key[1], key[5]])
+    state["_memory_version"] = json.dumps([key[1], key[5], key[6] if len(key) > 6 else None])
     entry = {"state": state, "card": card, "durable": durable}
     _RESIDENT_CHARACTERS[key] = entry
     return entry
@@ -140,7 +140,7 @@ def load_cached_character(config, connection=None):
     check_character_files(config, card, durable)
     if config.get("character_id"):
         state["character_id"] = config["character_id"]
-    state["_memory_version"] = json.dumps([key[1], key[5]])
+    state["_memory_version"] = json.dumps([key[1], key[5], durable_stamp])
     entry = {"card": card, "state": state, "durable": durable}
     _RESIDENT_CHARACTERS[key] = entry
     if connection is not None:
@@ -224,12 +224,17 @@ def verify_identity_core(config: dict, card: dict) -> None:
 
     The seed hash (name, birthday, call_name) must never change — a mismatch
     means outside tampering with the character's fundamental identity.
+    Exception: a seed field that was absent at creation may be filled in once
+    via the audited identity-update path (tracked in identity_seed_absent_fields).
     The core hash may differ if an authorized identity update was recorded
     (see authorize_identity_update); an unrecorded core-hash change is also
     tampering.
     """
     stored_seed = config.get("identity_seed_hash")
     if stored_seed is not None and identity_seed_hash(card) != stored_seed:
+        absent = set(config.get("identity_seed_absent_fields") or [])
+        if absent and _seed_diff_is_fill_only(config, card, absent):
+            return
         raise ValueError(
             "Character card seed identity (name, birthday) has changed. "
             "This cannot be altered through any sanctioned path."
@@ -248,18 +253,35 @@ def verify_identity_core(config: dict, card: dict) -> None:
             )
 
 
+def _seed_diff_is_fill_only(config: dict, card: dict, absent: set) -> bool:
+    """True when the seed hash differs only by filling in a previously-absent field."""
+    stored_seed = config.get("identity_seed_hash")
+    if stored_seed is None:
+        return False
+    # Reconstruct what the seed hash would be with the absent fields removed
+    # from the current card; if it matches the stored hash, the only change
+    # is that an absent field is now present.
+    stripped = {k: v for k, v in card.items() if k not in absent}
+    return identity_seed_hash(stripped) == stored_seed
+
+
 def authorize_identity_update(connection, config: dict, card: dict, *, actor: str, reason: str) -> dict:
     """Sanctioned path for identity evolution: record the new core hash as authorized.
 
     This is how growth inside the system (shock, trauma, accumulated life) is
     legitimately reflected in the card: an explicit, audited update rather than
-    silent adoption via mtime rehydrate.
+    silent adoption via mtime rehydrate. A seed field that was absent at
+    creation (e.g. birthday) may be filled in once through this path.
     """
     new_core = identity_core_hash(card)
     new_seed = identity_seed_hash(card)
     stored_seed = config.get("identity_seed_hash")
     if stored_seed is not None and new_seed != stored_seed:
-        raise ValueError("Seed identity fields (name, birthday) cannot be changed.")
+        absent = set(config.get("identity_seed_absent_fields") or [])
+        if not (absent and _seed_diff_is_fill_only(config, card, absent)):
+            raise ValueError("Seed identity fields (name, birthday) cannot be changed.")
+        # Allow filling in a previously-absent seed field; record it.
+        config["identity_seed_hash"] = new_seed
     authorized = config.setdefault("identity_core_authorized_hashes", [])
     if new_core not in authorized:
         authorized.append(new_core)
@@ -350,7 +372,7 @@ def extract_memory_cues(event, stimulus, memories):
     return matched
 
 
-def runtime_config(connection, character_id=None):
+def runtime_config(connection, character_id=None, *, skip_identity_verify=False):
     config = json.loads(connection.execute("SELECT data FROM runtime WHERE id = 1").fetchone()["data"])
     config = migrate_runtime_row(connection, config)
     if config.get("profile"):
@@ -385,9 +407,10 @@ def runtime_config(connection, character_id=None):
             config["identity_seed_hash"] = identity_seed_hash(loaded)
             config["identity_core_hash"] = identity_core_hash(loaded)
             config["identity_core_authorized_hashes"] = [config["identity_core_hash"]]
+            config["identity_seed_absent_fields"] = [f for f in IDENTITY_SEED_FIELDS if f not in loaded]
             connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     elif (not config.get("lifecycle") and config.get("identity_seed_hash")
-          and config.get("profile")):
+          and config.get("profile") and not skip_identity_verify):
         card_path = Path(config["card"])
         if card_path.is_file():
             verify_identity_core(config, golem.load_character(card_path, config.get("slug")))
@@ -431,6 +454,7 @@ def setup(connection, args, now):
     config["identity_seed_hash"] = identity_seed_hash(loaded_card)
     config["identity_core_hash"] = identity_core_hash(loaded_card)
     config["identity_core_authorized_hashes"] = [config["identity_core_hash"]]
+    config["identity_seed_absent_fields"] = [f for f in IDENTITY_SEED_FIELDS if f not in loaded_card]
     load_cached_character(config, connection)
     connection.execute("CREATE TABLE runtime (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)")
     connection.execute("""

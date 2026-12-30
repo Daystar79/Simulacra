@@ -1083,7 +1083,7 @@ class TestRemainingLabelSpecies(unittest.TestCase):
             def decide(request):
                 seen.append(request)
                 return {"id": request["event"]["id"], "character_id": "mira",
-                        "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                        "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                         "behavior": {"choice": "inactive", "reason": "She wants quiet."}}
             loop.wake_character(db, decide, max_events=1)
             self.assertTrue(seen)
@@ -1097,7 +1097,7 @@ class TestRemainingLabelSpecies(unittest.TestCase):
             def answer(request):
                 seen.append(request)
                 return {"id": request["event"]["id"], "character_id": "mira",
-                        "body_check": {"ate": False, "slept": False, "sensation": "none"},
+                        "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
                         "reply": "Give me a minute with the linkage."}
             loop.wake_character(db, answer, max_events=1, event={
                 "id": "knock", "kind": "incoming", "relationship_target": "ari",

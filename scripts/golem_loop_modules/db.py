@@ -436,6 +436,7 @@ def maybe_compact_database(connection, config, now) -> dict[str, Any] | None:
 
 def completed_event(connection, event_id):
     row = connection.execute("""SELECT status, decision,
+        json_extract(request, '$.behavior_resolution') AS behavior_resolution,
         json_extract(request, '$.behavior_resolution.status') AS behavior_status,
         json_extract(request, '$.behavior_resolution.action_id') AS world_action_id,
         json_extract(request, '$.behavior_resolution.next_wake_at') AS next_wake_at
@@ -446,6 +447,8 @@ def completed_event(connection, event_id):
     receipt = {"id": event_id, "status": row["status"]}
     if row["next_wake_at"]:
         receipt["next_wake_at"] = row["next_wake_at"]
+    if row["behavior_resolution"]:
+        receipt["behavior_resolution"] = json.loads(row["behavior_resolution"])
     if "error" in decision:
         receipt["error"] = decision["error"]
     reply = decision.get("reply")

@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 from scripts import golem_loop as loop
 from scripts.golem_loop_modules import learning
 
-BODY_CHECK = {"ate": False, "slept": False, "sensation": "none"}
+BODY_CHECK = {"ate": False, "slept": False, "sensation": "none", "peaked": False}
 
 
 class TestAutonomousActionsAcceptance(unittest.TestCase):

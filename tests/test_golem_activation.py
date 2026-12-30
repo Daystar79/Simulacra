@@ -326,7 +326,7 @@ class TestGolemActivation(unittest.TestCase):
             def decide(request):
                 with golem_loop.transaction(db) as conn:
                     snapshots.append(golem_loop.pending_request(conn)["tick"]["psychosomatic_snapshot"]["autonomic_state"])
-                decision = {"body_check": {"ate": False, "slept": False, "sensation": "none"}, "id": request["event"]["id"]}
+                decision = {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": request["event"]["id"]}
                 if decision["id"] == "30":
                     decision["appraisal"] = {"interest": 80, "attraction": 70}
                 return decision

@@ -49,7 +49,7 @@ voice:
     Elena: "Drops pleasantries; blunt two-beat replies."
 """
 
-BODY_OK = {"ate": False, "slept": False, "sensation": "none"}
+BODY_OK = {"ate": False, "slept": False, "sensation": "none", "peaked": False}
 
 
 def _make_tick(stress=15, arousal=20, regime="deliberative", involuntary="none",

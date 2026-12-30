@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from scripts import golem_loop  # noqa: F401  (sets up the scripts path)
 from scripts.golem_loop_modules import reading
 
-BODY_CHECK = {"ate": False, "slept": False, "sensation": "none"}
+BODY_CHECK = {"ate": False, "slept": False, "sensation": "none", "peaked": False}
 
 
 def _runtime_config(connection):

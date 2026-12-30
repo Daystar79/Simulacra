@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from scripts import golem_loop as loop
 from golem_loop_modules import lifecycle, operator_queue
 
-CHECK = {"ate": False, "slept": False, "sensation": "none"}
+CHECK = {"ate": False, "slept": False, "sensation": "none", "peaked": False}
 
 
 class OperatorQueueTests(unittest.TestCase):

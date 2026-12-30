@@ -166,12 +166,12 @@ def _normalize(data):
             _move(exp, "body_check", data, "body_check")
             if not exp:
                 del data["experience"]
-    for key in ("ate", "slept", "sensation"):
+    for key in ("ate", "slept", "sensation", "peaked"):
         if key in data:
             _move(data, key, _object(data, "body_check"), key)
     if "body_check" in data:
         report = _object(data, "body_check")
-        for key in ("ate", "slept"):
+        for key in ("ate", "slept", "peaked"):
             value = report.get(key)
             if isinstance(value, str) and value.strip().lower() in ("true", "false"):
                 report[key] = value.strip().lower() == "true"

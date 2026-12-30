@@ -29,6 +29,8 @@ HUNGER_GUIDANCE = (
 BODY_FEEDBACK_GUIDANCE = (
     "Before sending the decision, check what actually happened to the character's body this turn. "
     "Report food eaten in experience.stimulus.food_intake unless a timed activity already applies it. "
+    "food_intake is subtracted point-for-point from hunger (1:1); a full meal roughly equals the "
+    "current hunger level, a snack is about 10-25 points. "
     "If the character chooses to fall asleep now, start an activity with state=sleeping and duration_seconds. "
     "Report new bodily sensations in experience.stimulus, using physical_pleasure for pleasant bodily sensations, "
     "sexual_pleasure for a confirmed adult's distinctly felt sexual enjoyment, and somatic_map for localized "
@@ -41,8 +43,10 @@ BODY_FEEDBACK_GUIDANCE = (
     "ocular_fatigue, or headache. Use senses for direct sight, hearing, smell, taste, and touch observations. "
     "Choose scores from what the character experienced. Omit body input on a turn with no new "
     "bodily effect. Send these fields even when the character has no outward reply. Every decision must "
-    "include body_check: {\"ate\": true or false, \"slept\": true or false, \"sensation\": \"none\" or \"felt\"} "
+    "include body_check: {\"ate\": true or false, \"slept\": true or false, \"sensation\": \"none\" or \"felt\", \"peaked\": true or false} "
     "- asserted from what actually happened to the character's body this turn, even when all negative. "
+    "peaked is true exactly when the body state this turn records a peak (body.orgasm); it is rejected both ways "
+    "when it contradicts the record. "
     "Resolve rejects a decision without it."
 )
 VOICE_DISCIPLINE_GUIDANCE = (
@@ -289,7 +293,7 @@ def body_echo(recent, at):
     return echoes[:3]
 
 
-def expression_guidance(snapshot, medium=None):
+def expression_guidance(snapshot, medium=None, *, has_speaker=True):
     """Translate measured body constraints into options for the host's rendering."""
     body = snapshot["autonomic_state"]
     telemetry = body.get("somatic_telemetry")
@@ -305,7 +309,7 @@ def expression_guidance(snapshot, medium=None):
         cue = "Consider a held stance, a delayed step, or the effort it takes to sustain eye contact."
     elif telemetry["energy_expenditure"] >= 40 or telemetry["register_shift"] >= 56:
         cue = "Consider where breath interrupts a phrase or effort shifts the speaker’s usual register."
-    elif bond.get("emotional_safety", 0) < 35:
+    elif has_speaker and bond.get("emotional_safety", 0) < 35:
         cue = "Consider preserving distance, looking back to the task, or letting a question go unanswered."
     elif body.get("lingering_arousal"):
         cue = "Residual warmth can stay private while attention returns to the current topic or task."
@@ -318,7 +322,7 @@ def expression_guidance(snapshot, medium=None):
     if medium == "text":
         if body.get("involuntary_response") == "freeze" or telemetry["postural_bracing"] >= 40:
             cue = "In text, pressure might shorten an answer or leave the message unanswered."
-        elif bond.get("emotional_safety", 0) < 35:
+        elif has_speaker and bond.get("emotional_safety", 0) < 35:
             cue = "Keep private details off the page if the character would answer only the practical question."
         else:
             cue = "In text, a specific remembered detail or a second question can carry interest when it fits."
@@ -327,7 +331,7 @@ def expression_guidance(snapshot, medium=None):
             cue = "On a voice call, breath may break a phrase early or shift its pitch."
         else:
             cue = "On a voice call, use a pause, a change of subject, or an unhurried reply if it fits."
-    if not bond.get("emotional_safety"):
+    if has_speaker and not bond.get("emotional_safety"):
         cue += " Emotional safety is unestablished with this person. Curiosity can support a conversation while private disclosures and intimacy wait for evidence of trust."
     # Graded cues: a state at 8 is a background hum, not silence. Bands rise
     # faint (1-19), present (20-39), strong (40+), each with its own language.
@@ -662,7 +666,8 @@ def pending_request(connection):
     if "depiction" in request["event"]:
         request["app_render"] = intimacy_render(request, profile, adult_partners)
         request["event"]["depiction"] = request["app_render"]["depiction"]
-    guidance = expression_guidance(request["tick"]["psychosomatic_snapshot"], request["event"].get("medium"))
+    guidance = expression_guidance(request["tick"]["psychosomatic_snapshot"], request["event"].get("medium"),
+                                   has_speaker=request["event"].get("kind") == "incoming")
     if guidance:
         request["expression_guidance"] = guidance
     return request

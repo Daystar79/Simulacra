@@ -57,7 +57,6 @@ from golem_loop_modules.cache import (  # noqa: E402, F401
     setup,
 )
 from golem_loop_modules.db import (  # noqa: E402, F401
-    _SCHEMA_ENSURED,
     character_database,
     check_character_files,
     clear_activity_and_archive,

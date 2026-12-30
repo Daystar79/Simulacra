@@ -92,6 +92,9 @@ _RESOLVED_INCOMING = "status='resolved' AND json_extract(input,'$.kind')='incomi
 
 
 def ensure_contact_indexes(connection):
+    from golem_loop_modules import tables_present
+    if tables_present(connection, "incoming_due", "incoming_speaker_due"):
+        return
     connection.execute(f"CREATE INDEX IF NOT EXISTS incoming_due ON events(due) WHERE {_RESOLVED_INCOMING}")
     connection.execute(f"""CREATE INDEX IF NOT EXISTS incoming_speaker_due
         ON events(({_EVENT_SPEAKER}),due) WHERE {_RESOLVED_INCOMING}""")
@@ -105,19 +108,15 @@ def last_incoming(connection, at, speaker=None):
         ORDER BY due DESC,rowid DESC LIMIT 1""", args).fetchone()
 
 
-_SCHEMA_ENSURED: dict[str, int] = {}
-
-
 def ensure_activity_schema(connection):
     """Non-destructive migration for persistent runtimes created before activities."""
-    db_file = connection.execute("PRAGMA database_list").fetchone()["file"]
-    if db_file:
-        try:
-            stamp = os.stat(db_file).st_mtime_ns
-        except OSError:
-            stamp = None
-        if stamp is not None and _SCHEMA_ENSURED.get(db_file) == stamp:
-            return
+    from golem_loop_modules import tables_present
+    # Fast path: one probe instead of re-running every CREATE per turn. The
+    # duration_seconds probe keeps the legacy column migration working.
+    if tables_present(connection, "activities", "memories", "memory_log_queue") and connection.execute(
+        "SELECT count(*) FROM pragma_table_info('activities') WHERE name='duration_seconds'"
+    ).fetchone()[0]:
+        return
     connection.execute("""CREATE TABLE IF NOT EXISTS activities (
         id TEXT PRIMARY KEY,
         kind TEXT NOT NULL,
@@ -160,13 +159,14 @@ def ensure_activity_schema(connection):
     residue.ensure_schema(connection)
     if connection.execute("SELECT 1 FROM sqlite_master WHERE name='events' AND type='table'").fetchone():
         ensure_contact_indexes(connection)
-    if db_file and stamp is not None:
-        _SCHEMA_ENSURED[db_file] = stamp
 
 
 def ensure_durable_schema(connection):
     """The durable character state lives in the database, not a YAML log:
     evolved snapshot, skills, memories, relational baselines, goal updates."""
+    from golem_loop_modules import tables_present
+    if tables_present(connection, "durable_state"):
+        return
     connection.execute("""CREATE TABLE IF NOT EXISTS durable_state (
         id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL
     )""")

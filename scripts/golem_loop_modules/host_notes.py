@@ -7,6 +7,9 @@ KINDS = ("continuity", "daylight")
 
 
 def initialize(connection):
+    from golem_loop_modules import tables_present
+    if tables_present(connection, "host_notes"):
+        return
     connection.execute("""CREATE TABLE IF NOT EXISTS host_notes (
         id TEXT PRIMARY KEY NOT NULL,
         kind TEXT NOT NULL CHECK(kind IN ('continuity','daylight')),

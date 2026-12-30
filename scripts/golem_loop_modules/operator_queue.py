@@ -18,6 +18,9 @@ def _fmt_now(now: Optional[datetime] = None) -> str:
 
 
 def initialize(conn: sqlite3.Connection) -> None:
+    from golem_loop_modules import tables_present
+    if tables_present(conn, "operator_queue_state", "operator_actions"):
+        return
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS operator_queue_state (

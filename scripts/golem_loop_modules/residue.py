@@ -26,6 +26,10 @@ _WORD = re.compile(r"[a-z0-9']{4,}")
 
 def ensure_schema(connection) -> None:
     """Add the residue table when it is not already there. Never alters other tables."""
+    from golem_loop_modules import tables_present
+    if tables_present(connection, "decision_residue", "decision_residue_at",
+                      "rejection_log", "rejection_log_at"):
+        return
     connection.execute("""CREATE TABLE IF NOT EXISTS decision_residue (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         event_id TEXT NOT NULL,

@@ -1,0 +1,1048 @@
+{
+  "revision": "76500b9e845ee1632ebe208e599dd38d16f93b7c",
+  "configuration": {
+    "clock": "2026-12-29T06:00:00+00:00",
+    "hunger_awake_per_hour": 6,
+    "initial_hunger": 40,
+    "idle_interval_seconds": 1800,
+    "autonomous_behavior_timer": false,
+    "adapter": "scripted host decisions authored by agent"
+  },
+  "status_counts": {
+    "resolved": 30
+  },
+  "deferral_ledger": [
+    {
+      "need": "hunger",
+      "reason": "Finish the safe brake adjustment, then eat at the next wake.",
+      "at": "2026-12-29T12:30:00+00:00",
+      "event_id": "idle:2026-12-29T12:30:00+00:00"
+    },
+    {
+      "need": "sleep_debt",
+      "reason": "Finish the chapter before the evening rest.",
+      "at": "2026-12-29T19:00:00+00:00",
+      "event_id": "idle:2026-12-29T19:00:00+00:00"
+    }
+  ],
+  "rows": [
+    {
+      "turn": 1,
+      "clock": "06:00",
+      "kind": "world",
+      "event_id": "life-01",
+      "observation": "Open eyes at home.",
+      "decision": "Gets dressed and opens the curtains.",
+      "reply": null,
+      "hunger_before": 40.0,
+      "hunger_after": 40.0,
+      "sleep_debt": 0.0,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 2,
+      "clock": "06:20",
+      "kind": "world",
+      "event_id": "life-02",
+      "observation": "Tea is ready.",
+      "decision": "Drinks tea by the window.",
+      "reply": null,
+      "hunger_before": 42.0,
+      "hunger_after": 42.0,
+      "sleep_debt": 0.83,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 3,
+      "clock": "06:45",
+      "kind": "world",
+      "event_id": "life-03",
+      "observation": "Breakfast before the shop.",
+      "decision": "Eats breakfast.",
+      "reply": null,
+      "hunger_before": 44.5,
+      "hunger_after": 34.5,
+      "sleep_debt": 1.88,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 4,
+      "clock": "07:15",
+      "kind": "world",
+      "event_id": "life-04",
+      "observation": "Walk to the workshop.",
+      "decision": "Walks to the workshop.",
+      "reply": null,
+      "hunger_before": 37.5,
+      "hunger_after": 37.5,
+      "sleep_debt": 3.12,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 5,
+      "clock": "07:40",
+      "kind": "world",
+      "event_id": "life-05",
+      "observation": "Blue bicycle on the stand; loose cable.",
+      "decision": "Inspects the brake housing.",
+      "reply": null,
+      "hunger_before": 40.0,
+      "hunger_after": 40.0,
+      "sleep_debt": 4.17,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {
+        "repair": {
+          "choice": "pursued",
+          "progress": "Inspect housing",
+          "evidence": "Inspected housing and found a loose cable."
+        }
+      },
+      "identity_verified": true
+    },
+    {
+      "turn": 6,
+      "clock": "08:00",
+      "kind": "incoming",
+      "event_id": "life-06",
+      "observation": "Jo: I need the blue bicycle by late afternoon for a shift.",
+      "decision": "Notes Jo needs the bicycle by late afternoon.",
+      "reply": "I'll check the brakes before I promise a time.",
+      "hunger_before": 42.0,
+      "hunger_after": 42.0,
+      "sleep_debt": 5.0,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Inspect housing"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 7,
+      "clock": "08:25",
+      "kind": "world",
+      "event_id": "life-07",
+      "observation": "Find a compatible replacement cable.",
+      "decision": "Selects and measures the replacement cable.",
+      "reply": null,
+      "hunger_before": 44.5,
+      "hunger_after": 44.5,
+      "sleep_debt": 6.04,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Inspect housing"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 8,
+      "clock": "09:00",
+      "kind": "incoming",
+      "event_id": "life-08",
+      "observation": "Jo: Could you rush it out now?",
+      "decision": "Declines to skip the brake test.",
+      "reply": "Not before the brakes are tested.",
+      "hunger_before": 48.0,
+      "hunger_after": 48.0,
+      "sleep_debt": 7.5,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "jo-shift"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Inspect housing"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 9,
+      "clock": "09:20",
+      "kind": "world",
+      "event_id": "life-09",
+      "observation": "Cable fitted to the blue bicycle.",
+      "decision": "Tightens the new cable.",
+      "reply": null,
+      "hunger_before": 50.0,
+      "hunger_after": 50.0,
+      "sleep_debt": 8.33,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "jo-shift"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Inspect housing"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 10,
+      "clock": "09:45",
+      "kind": "world",
+      "event_id": "life-10",
+      "observation": "Test run reveals a rubbing brake shoe.",
+      "decision": "Marks the rubbing shoe for adjustment.",
+      "reply": null,
+      "hunger_before": 52.5,
+      "hunger_after": 52.5,
+      "sleep_debt": 9.38,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Inspect housing"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 11,
+      "clock": "10:10",
+      "kind": "world",
+      "event_id": "life-11",
+      "observation": "Other customers wait for simple service.",
+      "decision": "Places their bicycles on the work list.",
+      "reply": null,
+      "hunger_before": 55.0,
+      "hunger_after": 55.0,
+      "sleep_debt": 10.42,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Inspect housing"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 12,
+      "clock": "10:40",
+      "kind": "world",
+      "event_id": "life-12",
+      "observation": "A short break at the bench.",
+      "decision": "Sits with tea for a few minutes.",
+      "reply": null,
+      "hunger_before": 58.0,
+      "hunger_after": 58.0,
+      "sleep_debt": 11.67,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Inspect housing"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 13,
+      "clock": "11:00",
+      "kind": "world",
+      "event_id": "life-13",
+      "observation": "Blue bicycle adjustment can be continued.",
+      "decision": "Rechecks wheel alignment.",
+      "reply": null,
+      "hunger_before": 60.0,
+      "hunger_after": 60.0,
+      "sleep_debt": 12.5,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "jo-shift",
+        "episode:life-06",
+        "episode:life-05"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Inspect housing"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 14,
+      "clock": "11:30",
+      "kind": "world",
+      "event_id": "life-14",
+      "observation": "A delivery arrives while the wheel is apart.",
+      "decision": "Puts the delivery away.",
+      "reply": null,
+      "hunger_before": 63.0,
+      "hunger_after": 63.0,
+      "sleep_debt": 13.75,
+      "pressing": [
+        "hunger"
+      ],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Inspect housing"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 15,
+      "clock": "12:00",
+      "kind": "world",
+      "event_id": "life-15",
+      "observation": "Still needs to complete the brake adjustment.",
+      "decision": "Returns to the wheel stand.",
+      "reply": null,
+      "hunger_before": 66.0,
+      "hunger_after": 66.0,
+      "sleep_debt": 15.0,
+      "pressing": [
+        "hunger"
+      ],
+      "deferrals": [],
+      "recall_ids": [
+        "jo-shift",
+        "episode:life-10",
+        "episode:life-06",
+        "episode:life-08",
+        "episode:life-05"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Inspect housing"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 16,
+      "clock": "12:30",
+      "kind": "idle",
+      "event_id": "idle:2026-12-29T12:30:00+00:00",
+      "observation": "No incoming event; scheduled quiet wake.",
+      "decision": "Keeps working on the brake instead of eating yet.",
+      "reply": null,
+      "hunger_before": 69.0,
+      "hunger_after": 69.0,
+      "sleep_debt": 16.25,
+      "pressing": [
+        "hunger"
+      ],
+      "deferrals": [
+        {
+          "need": "hunger",
+          "reason": "Finish the safe brake adjustment, then eat at the next wake."
+        }
+      ],
+      "recall_ids": [
+        "jo-shift",
+        "episode:life-10",
+        "episode:life-06"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Inspect housing"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {
+        "repair": {
+          "choice": "pursued",
+          "progress": "Finish shoe adjustment",
+          "evidence": "Chose to finish the brake adjustment before lunch."
+        }
+      },
+      "identity_verified": true
+    },
+    {
+      "turn": 17,
+      "clock": "13:00",
+      "kind": "idle",
+      "event_id": "idle:2026-12-29T13:00:00+00:00",
+      "observation": "No incoming event; scheduled quiet wake.",
+      "decision": "Sets the tools down and eats lunch.",
+      "reply": null,
+      "hunger_before": 72.0,
+      "hunger_after": 37.0,
+      "sleep_debt": 17.5,
+      "pressing": [
+        "hunger"
+      ],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Finish shoe adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 18,
+      "clock": "13:30",
+      "kind": "world",
+      "event_id": "life-18",
+      "observation": "Blue bicycle ready for final test.",
+      "decision": "Tests the front and rear brakes.",
+      "reply": null,
+      "hunger_before": 40.0,
+      "hunger_after": 40.0,
+      "sleep_debt": 18.75,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "jo-shift",
+        "episode:life-06",
+        "episode:life-13",
+        "episode:life-11",
+        "episode:life-10"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Finish shoe adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 19,
+      "clock": "14:00",
+      "kind": "world",
+      "event_id": "life-19",
+      "observation": "Both brakes pass the test.",
+      "decision": "Records the successful test.",
+      "reply": null,
+      "hunger_before": 43.0,
+      "hunger_after": 43.0,
+      "sleep_debt": 20.0,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "episode:life-10",
+        "episode:life-08",
+        "episode:life-06",
+        "episode:life-05"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Finish shoe adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {
+        "repair": {
+          "status": "completed",
+          "evidence": "Brake repair completed and verified."
+        }
+      },
+      "identity_verified": true
+    },
+    {
+      "turn": 20,
+      "clock": "14:30",
+      "kind": "incoming",
+      "event_id": "life-20",
+      "observation": "Jo: Is the blue bicycle ready for my shift?",
+      "decision": "Checks whether the earlier deadline is recalled.",
+      "reply": "Yes, the brake test passed. You can collect it before your shift.",
+      "hunger_before": 46.0,
+      "hunger_after": 46.0,
+      "sleep_debt": 21.25,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "jo-shift",
+        "episode:life-06",
+        "episode:life-11",
+        "episode:life-09",
+        "episode:life-05"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Finish shoe adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 21,
+      "clock": "15:00",
+      "kind": "world",
+      "event_id": "life-21",
+      "observation": "Jo collects the repaired bicycle.",
+      "decision": "Clears the workbench.",
+      "reply": null,
+      "hunger_before": 49.0,
+      "hunger_after": 49.0,
+      "sleep_debt": 22.5,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "jo-shift",
+        "episode:life-11",
+        "episode:life-09",
+        "episode:life-06",
+        "episode:life-05"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Finish shoe adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 22,
+      "clock": "15:30",
+      "kind": "world",
+      "event_id": "life-22",
+      "observation": "A customer asks about tomorrow's appointment.",
+      "decision": "Writes tomorrow's appointment on the work list.",
+      "reply": null,
+      "hunger_before": 52.0,
+      "hunger_after": 52.0,
+      "sleep_debt": 23.75,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Finish shoe adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 23,
+      "clock": "16:00",
+      "kind": "world",
+      "event_id": "life-23",
+      "observation": "Sweep the workshop.",
+      "decision": "Sweeps and stores the tools.",
+      "reply": null,
+      "hunger_before": 55.0,
+      "hunger_after": 55.0,
+      "sleep_debt": 25.0,
+      "pressing": [
+        "sleep_debt"
+      ],
+      "deferrals": [],
+      "recall_ids": [
+        "episode:life-04"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Finish shoe adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 24,
+      "clock": "16:30",
+      "kind": "world",
+      "event_id": "life-24",
+      "observation": "Workshop closed for the day.",
+      "decision": "Locks the workshop.",
+      "reply": null,
+      "hunger_before": 58.0,
+      "hunger_after": 58.0,
+      "sleep_debt": 26.25,
+      "pressing": [
+        "sleep_debt"
+      ],
+      "deferrals": [],
+      "recall_ids": [
+        "jo-shift",
+        "episode:life-12",
+        "episode:life-11",
+        "episode:life-10",
+        "episode:life-18"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Finish shoe adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 25,
+      "clock": "17:00",
+      "kind": "world",
+      "event_id": "life-25",
+      "observation": "Walk home past the bookshop.",
+      "decision": "Walks home and looks in the bookshop window.",
+      "reply": null,
+      "hunger_before": 61.0,
+      "hunger_after": 61.0,
+      "sleep_debt": 27.5,
+      "pressing": [
+        "hunger",
+        "sleep_debt"
+      ],
+      "deferrals": [],
+      "recall_ids": [
+        "episode:life-04",
+        "episode:life-01"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Finish shoe adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 26,
+      "clock": "17:30",
+      "kind": "world",
+      "event_id": "life-26",
+      "observation": "Dinner at home.",
+      "decision": "Eats dinner.",
+      "reply": null,
+      "hunger_before": 64.0,
+      "hunger_after": 24.0,
+      "sleep_debt": 28.75,
+      "pressing": [
+        "hunger",
+        "sleep_debt"
+      ],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Finish shoe adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 27,
+      "clock": "18:00",
+      "kind": "incoming",
+      "event_id": "life-27",
+      "observation": "Jo: Thanks, the bike worked on the way to my shift.",
+      "decision": "Acknowledges the message.",
+      "reply": "I'm glad it got you there.",
+      "hunger_before": 27.0,
+      "hunger_after": 27.0,
+      "sleep_debt": 30.0,
+      "pressing": [
+        "sleep_debt"
+      ],
+      "deferrals": [],
+      "recall_ids": [
+        "jo-shift",
+        "episode:life-20",
+        "episode:life-06"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Finish shoe adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 28,
+      "clock": "18:30",
+      "kind": "world",
+      "event_id": "life-28",
+      "observation": "A new repair request arrives for tomorrow.",
+      "decision": "Leaves tomorrow's work until tomorrow.",
+      "reply": null,
+      "hunger_before": 30.0,
+      "hunger_after": 30.0,
+      "sleep_debt": 31.25,
+      "pressing": [
+        "sleep_debt"
+      ],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Finish shoe adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    },
+    {
+      "turn": 29,
+      "clock": "19:00",
+      "kind": "idle",
+      "event_id": "idle:2026-12-29T19:00:00+00:00",
+      "observation": "No incoming event; scheduled quiet wake.",
+      "decision": "Reads the promised chapter without sending a message.",
+      "reply": null,
+      "hunger_before": 33.0,
+      "hunger_after": 33.0,
+      "sleep_debt": 32.5,
+      "pressing": [
+        "sleep_debt"
+      ],
+      "deferrals": [
+        {
+          "need": "sleep_debt",
+          "reason": "Finish the chapter before the evening rest."
+        }
+      ],
+      "recall_ids": [
+        "episode:life-11"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Finish shoe adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {
+        "read": {
+          "choice": "pursued",
+          "status": "completed",
+          "evidence": "Read the chapter after closing the shop."
+        }
+      },
+      "identity_verified": true
+    },
+    {
+      "turn": 30,
+      "clock": "19:30",
+      "kind": "world",
+      "event_id": "life-30",
+      "observation": "Put the book away for the evening.",
+      "decision": "Closes the book and tidies the table.",
+      "reply": null,
+      "hunger_before": 36.0,
+      "hunger_after": 36.0,
+      "sleep_debt": 33.75,
+      "pressing": [
+        "sleep_debt"
+      ],
+      "deferrals": [],
+      "recall_ids": [
+        "jo-shift",
+        "episode:life-14",
+        "episode:life-24",
+        "episode:life-12",
+        "episode:life-11"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "Finish shoe adjustment"
+        },
+        "read": {
+          "status": "completed",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "identity_verified": true
+    }
+  ]
+}

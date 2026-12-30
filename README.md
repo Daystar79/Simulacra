@@ -1,12 +1,27 @@
 # Simulacra
 
-**A framework for persistent virtual people: embodied cognition, memory, choice, and change over time.**
+**The computational expression of the [Great Wheel Project](https://thegreatwheel.com/): a framework for persistent virtual individuals, embodied cognition, memory, choice and change over time.**
 
 Simulacra is a file-native cognitive architecture for creating and running virtual individuals with continuing identities, rather than a collection of scripted character responses. A virtual person begins with an authored identity but can accumulate experiences, develop or abandon goals, change relationships, learn from outcomes, and act without waiting for a user prompt. The framework also supports long-form fiction, where the same cognitive and continuity rules guide character behavior across scenes.
 
 **“Virtual people” describes the design goal and functional architecture, not a claim of proven consciousness or legal/moral personhood.** Simulacra models aspects of human cognition and Golem simulates physiology; the distinguishing objective is to let persistent individuals make context-dependent decisions and carry their consequences forward.
 
-[Python plan for model independence and embodiment](MODEL_INDEPENDENCE.md)
+The philosophical Wheel maps recurring states of lived experience; the spiral represents how prior experience changes the next encounter. Simulacra and Golem explore this principle through a persistent state–decision–consequence loop. The project evaluates functional behavior rather than attempting to establish subjective experience.
+
+## Documentation
+
+| Start here | What it covers |
+| --- | --- |
+| [Architecture](ARCHITECTURE.md) | Components, information flow, runtime/host boundaries |
+| [Design principles](DESIGN_PRINCIPLES.md) | Invariants, evaluation and failure modes |
+| [State model](STATE_MODEL.md) | Authored identity, live state, durable history and migration |
+| [Host integration](HOST_INTEGRATION.md) | Provisioning, decision packets, scheduling, retries and permissions |
+| [Research and experiments](RESEARCH.md) | Hypotheses, controls and reporting standards |
+| [Model independence](MODEL_INDEPENDENCE.md) | Versioned Python/Rust alignment plan and historical measurements |
+| [Installation](INSTALLATION.md) · [Setup](SETUP.md) | Operational guides |
+| [Project scope](PROJECT_SCOPE.md) · [LLM/SLM contract](Framework/LLM_SLM_CONTRACT.md) | Normative specification and packet contract |
+
+The explanatory pages link to the underlying specification and implementation; they do not replace the machine-consumed rules, contracts or schemas. The separate project site provides accessible research context, not runtime instructions.
 
 ## How the architecture works
 
@@ -32,7 +47,7 @@ These are **architectural capabilities, not a guarantee of human-equivalent cogn
 
 ## Draft a scene
 
-1. Start with the book-writing guide and load the cards and durable logs for the characters present. [Drafting guide](Framework/Main.md) · [Character templates](Characters/README.md)
+1. Start with the book-writing guide and load the cards and applicable drafting ledgers for the characters present; live host state remains in SQLite. [Drafting guide](Framework/Main.md) · [Character templates](Characters/README.md)
 2. Check continuity against the movement brief. Work through the bodily response first, then the character's interpretation, social mask, and competing motives. Acute pressure can interrupt deliberation. [Drafting workflow](Framework/Drafting_Workflow.md) · [Continuity ledger](Framework/Continuity_Ledger.md)
 3. Render dialogue and action in the manuscript. Keep the underlying framework vocabulary in the working notes. On approval, commit durable changes to the character log. [Rules index](Framework/rules_index.yaml)
 

@@ -388,7 +388,7 @@ def expression_guidance(snapshot, medium=None, *, has_speaker=True):
         cue += " Let the recovery affect pacing only as far as the character and scene warrant."
     if body.get("lingering_arousal"):
         cue += " Carryover can outlast its original cue or listener. Let the current relationship and purpose guide the reply."
-    return (cue + " Choose at most one salient bodily tell, or leave it private. Use only cues the listener "
+    return (cue + " The cue named under pressing_body_cue is the one pressing hardest; decide whether to show it or keep it private. Use only cues the listener "
             "could perceive. Decide what the character would say or leave "
             "unsaid. For welcome flirting or affection, let a particular action carry the subtext. "
             "Use a pet name only when established for this speaker and listener. "
@@ -493,13 +493,18 @@ def pending_request(connection):
             relationship_target=resolve_relationship_target(request["event"]),
             drift=request.get("behavior_guidance", {}).get("voice_drift"),
         )
+    request["static_guidance"] = {
+        "hunger": HUNGER_GUIDANCE,
+        "body_feedback": BODY_FEEDBACK_GUIDANCE,
+        "voice_discipline": VOICE_DISCIPLINE_GUIDANCE,
+    }
     if request["event"]["kind"] == "incoming":
         request["reply_guidance"] = {
             "stance": (
                 "What does the speaker claim, and what does the character already believe or know? "
                 "Acknowledge the speaker's experience in character. Agree where it fits, keep any "
                 "difference, and revise a belief only as far as the new evidence warrants. "
-                + HUNGER_GUIDANCE + " " + BODY_FEEDBACK_GUIDANCE + " " + VOICE_DISCIPLINE_GUIDANCE
+                "The standing rules for hunger, body feedback, and voice discipline are in static_guidance."
             ),
             "disclosure": (
                 "What has this listener actually heard or witnessed? Treat host_notes and recalled "
@@ -561,7 +566,7 @@ def pending_request(connection):
             "A relationship or request can matter while another obligation takes priority."
         )
         if idle:
-            guidance += " " + HUNGER_GUIDANCE
+            guidance += " Follow the standing hunger rule in static_guidance.hunger."
             guidance += (
                 " This is the character's own time. Use awake or resting for daytime downtime. If they choose "
                 "to sleep or nap, start a timed activity in sleeping state with duration_seconds. They can "
@@ -634,7 +639,7 @@ def pending_request(connection):
         recorded_bodily_activity = request["event"].get("activity_due") and (
             activity.get("state") == "sleeping" or "food_intake" in activity.get("data", {}).get("effects", {})
         )
-        body_guidance = BODY_FEEDBACK_GUIDANCE
+        body_guidance = "Follow the standing body-feedback rules in static_guidance.body_feedback."
         if recorded_bodily_activity:
             body_guidance = (
                 "The record can supply body_check for a completed scheduled meal or sleep without new body observations. "
@@ -1657,20 +1662,25 @@ def _plain_scene_time(scene_time):
     if not isinstance(scene_time, dict):
         return scene_time
     renames = {
-        "seconds_since_last_incoming": "seconds_since_someone_last_spoke",
         "since_last_incoming": "since_someone_last_spoke",
         "subjective_since_last_incoming": "how_long_that_felt",
         "subjective_elapsed": "how_long_it_felt",
-        "time_scale": "how_time_is_moving_for_you",
         "now_local": "now_where_you_are",
         "local_weekday": "weekday",
         "local_date": "date",
         "local_time": "time",
     }
+    # Raw seconds and the scale factor are machinery: Golem already humanized
+    # the durations, and models misjudge raw numbers. They stay in the stored
+    # request only.
+    dropped = {"elapsed_seconds", "seconds_since_last_incoming", "time_scale"}
     plain = {}
     for key, value in scene_time.items():
+        if key in dropped:
+            continue
         if key == "previous_contact" and isinstance(value, dict):
-            contact = {renames.get(k, k): v for k, v in value.items() if k != "event_id"}
+            contact = {renames.get(k, k): v for k, v in value.items()
+                       if k not in ("event_id", "elapsed_seconds")}
             plain["last_time_with_this_person"] = contact
         else:
             plain[renames.get(key, key)] = value
@@ -2042,10 +2052,19 @@ def decision_context(request):
                 and not (key == "body_temperature" and value == 50)):
             context_body[key] = value
     if body.get("somatic_map"):
-        # Where she feels it, in the words a person uses for her own body.
-        context_body["where_you_feel_it"] = {
-            _words(region): sensations
-            for region, sensations in body["somatic_map"].items()}
+        # Golem picks the one sensation pressing hardest; the model only
+        # decides whether to voice it. The full map stays in the stored request.
+        best = max(
+            ((intensity, region, sensation)
+             for region, sensations in body["somatic_map"].items()
+             for sensation, intensity in sensations.items()),
+            default=None)
+        if best:
+            intensity, region, sensation = best
+            band = cue_band(intensity)
+            context_body["pressing_body_cue"] = (
+                f"What presses on your body hardest right now: {sensation} in your {_words(region)}"
+                + (f" — {band} ({intensity}/100)." if band else f" ({intensity}/100)."))
     if body.get("somatic_telemetry"):
         readings = {"hrv": "pulse_variation",
                     "peripheral_perfusion": "circulation_in_hands_and_feet",
@@ -2078,9 +2097,12 @@ def decision_context(request):
         "mask": _plain_mask(snapshot.get("social_mask", {})),
         **({"psychology": _model_psychology(snapshot["psychology"])}
            if snapshot.get("psychology") else {}),
-        "competing_drives": [_plain_drive(
+        **({"competing_drives": [_plain_drive(
             drive, dormant=(snapshot.get("psychology") or {}).get("mode") == "dormant")
-            for drive in snapshot["priority_arbitration"].get("competing_drives", [])],
+            for drive in snapshot["priority_arbitration"].get("competing_drives", [])]}
+           # A single drive is already named by the leading pull, so the
+           # list collapses; empty containers carry no decision information.
+           if len(snapshot["priority_arbitration"].get("competing_drives", [])) > 1 else {}),
         "relational_vectors": {person: _plain_bond(vector) for person, vector
                                in (snapshot.get("relational_vectors") or {}).items()},
         "recent": _plain_recent(recent),
@@ -2099,7 +2121,7 @@ def decision_context(request):
             and impulse != (snapshot.get("psychology") or {}).get("impulse")
             and (snapshot.get("autonomic_state") or {}).get("cognitive_regime") != "reactive"):
         context["urge_plain"] = impulse
-    for key in ("character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives", "world", "attention", "initiative_result",
+    for key in ("character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives", "world", "attention", "initiative_result", "static_guidance",
                 "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "decision_residue", "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "pressing_needs", "body_echo", "expectations",
                 "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations", "relationship_state", "reply_guidance", "expression_guidance", "voice_guidance", "app_render"):
         if request.get(key):
@@ -2247,6 +2269,7 @@ STATIC_PREFIX_KEYS = (
     "motivations",
     "incentives",
     "current_goals",
+    "static_guidance",
 )
 
 

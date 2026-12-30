@@ -214,19 +214,19 @@ class TestGoalEvolution(unittest.TestCase):
         })
         self.assertNotIn("seconds_since_someone_last_spoke", first["scene_time"])
         day_two = turn("reflect", 2, "world", {})
-        self.assertEqual(day_two["scene_time"]["elapsed_seconds"], 172800)
-        self.assertEqual(day_two["scene_time"]["seconds_since_someone_last_spoke"], 172800)
+        self.assertNotIn("elapsed_seconds", day_two["scene_time"])
+        self.assertNotIn("seconds_since_someone_last_spoke", day_two["scene_time"])
+        self.assertNotIn("how_time_is_moving_for_you", day_two["scene_time"])
         self.assertEqual(day_two["scene_time"]["elapsed"], "2 days")
         self.assertEqual(day_two["scene_time"]["since_someone_last_spoke"], "2 days")
-        self.assertEqual(day_two["scene_time"]["how_time_is_moving_for_you"], 1.0)
         self.assertEqual(day_two["scene_time"]["how_long_it_felt"], "2 days")
         self.assertEqual(day_two["motivations"]["music"],
                          {"reason": "Enjoys playing", "strength": 30, "where_it_stands": "This is quiet in you just now, not gone."})
         self.assertEqual(day_two["motivation_evidence"]["music"]["at"], start.isoformat())
         self.assertIn("resting", day_two["current_goals"]["perform"]["where_it_stands"])
         day_three = turn("return", 3, "incoming", {})
-        self.assertEqual(day_three["scene_time"]["elapsed_seconds"], 86400)
-        self.assertEqual(day_three["scene_time"]["seconds_since_someone_last_spoke"], 259200)
+        self.assertNotIn("elapsed_seconds", day_three["scene_time"])
+        self.assertNotIn("seconds_since_someone_last_spoke", day_three["scene_time"])
         self.assertEqual(day_three["scene_time"]["elapsed"], "about a day")
         self.assertEqual(day_three["scene_time"]["since_someone_last_spoke"], "3 days")
 
@@ -251,11 +251,11 @@ class TestGoalEvolution(unittest.TestCase):
         turn("practice", 110, "world")
         turn("visitor", 119, "incoming", relationship_target="Nia")
         resumed = turn("return", 121, "incoming", relationship_target="Ari")
-        self.assertEqual(resumed["scene_time"]["elapsed_seconds"], 120)
+        self.assertNotIn("elapsed_seconds", resumed["scene_time"])
         self.assertEqual(resumed["scene_time"]["elapsed"], "2 minutes")
-        self.assertEqual(resumed["scene_time"]["seconds_since_someone_last_spoke"], 120)
+        self.assertNotIn("seconds_since_someone_last_spoke", resumed["scene_time"])
         self.assertEqual(resumed["scene_time"]["last_time_with_this_person"], {
-            "at": start.isoformat(), "elapsed_seconds": 7260,
+            "at": start.isoformat(),
             "elapsed": "2 hours", "how_long_it_felt": "2 hours", "topic": "confidence",
         })
         self.assertFalse(any(item["id"] == "confidence" for item in resumed["recent"]))

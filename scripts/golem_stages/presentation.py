@@ -150,6 +150,9 @@ def stage_presentation(t):
         # it in conscious_rationalization would dictate what she shows.
 
     safety = clamp(safety_of(t.bond))
+    # The packet labels whether openness is the body's estimate or an explicit
+    # score, so the model knows an estimate can be overridden only deliberately.
+    openness_is_estimate = "willingness_to_be_seen" not in t.stimulus
     intimacy = 0
     if safety:
         intimacy = clamp(t.stimulus.get("willingness_to_be_seen",
@@ -240,6 +243,7 @@ def stage_presentation(t):
         "relational_vectors": {
             t.target: {
                 "intimacy": intimacy,
+                "openness_is_estimate": openness_is_estimate,
                 "emotional_safety": safety,
                 "attraction_physical": t.phys_attr,
                 "attraction_emotional": t.emot_attr,

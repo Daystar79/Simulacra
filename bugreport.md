@@ -9,6 +9,13 @@ Scope: bugs found and verified against the live Talia profile
 mechanism at the time of reporting, and the owner's disposition.
 All three bugs are fixed in the repository changes described below.
 
+Filed 2026-12-29 by Simulacra at Cian's instruction.
+
+Scope: BUG-8 onward, collected from `bugs.md` and verified against the live
+Talia profile (`talia_comedy`, runtime.sqlite3), disposable copies of it, and
+the code on `main` at `e082586` (including PR #60, merged as `a56e936`).
+File and line references in these entries are as of `e082586`.
+
 ---
 
 ## BUG-1: Stage/action beats bleed into spoken text in character replies
@@ -444,3 +451,258 @@ activity. Full suite passes (216+ tests, 1 expected skip).
 A structured touch at intensity 6 reached the sensory packet but left its site unrepresented in the somatic map. At intensity 60, the older scalar could trigger sensations at unrelated sites. The physical input also carried no contribution to the oxytocin response.
 
 Golem now maps noticeable structured touch to the supplied site and treats the legacy scalar as unlocalized skin contact. Gentle contact from a trusted person under low threat can produce local warmth and easing, a small onset pulse, and an oxytocin target increase when sustained. Character calibration and relationship scores stay as authored or learned. Regression tests cover the original magnitudes, unrelated contact, and same-turn reporting through the host loop.
+
+---
+
+## BUG-8: `golem loop migrate` leaves the authored recall index empty
+
+**Status:** Open — reported 2026-12-29. Verified against `main` at `e082586`.
+**Severity:** Moderate. No memory is deleted, but after migrating an existing database the recall index is empty until a later turn performs a recall lookup.
+
+### Evidence (measured)
+
+- A copy of Talia's November 25 database was migrated with current `main`. Before migration, `recall_cards`, `memory_cues`, `memory_terms`, and `episode_terms` did not exist. The migrated database held 6 detailed memories in durable state.
+- After `migrate`, `episode_terms` had 35,225 rows, while `recall_cards`, `memory_cues`, and `memory_terms` each had 0. The command still returned success.
+- A recall lookup with no haystack or cues left the index empty. A recall lookup with text and a cue populated it: 6 `recall_cards`, 35 `memory_cues`, 133 `memory_terms`.
+- Live, this was first seen during the 2026-12-29 restore of `talia_comedy` (migrated backup saved 10:52 PST).
+
+### Mechanism
+
+1. `execute()` opens the transaction, ensures the schema, and loads the runtime config (`scripts/golem_loop.py:284-292`). `ensure_activity_schema()` creates the recall tables through `recall.ensure_schema()` (`scripts/golem_loop_modules/db.py:152`, `scripts/golem_loop_modules/recall.py:113-130`).
+2. The `migrate` branch builds episodic indexes and the `memory_terms` table, then reports counts (`scripts/golem_loop.py:350-365`). Creating `memory_terms` only indexes cards already present in `recall_cards` (`scripts/golem_loop_modules/recall.py:78-90`). This branch never calls `recall.sync_authored()`.
+3. The CLI help for `migrate` says it applies "schema, recall-index, and behavior-default migrations" (`scripts/golem_loop.py:920`), and its returned note says the command "builds them eagerly" (`scripts/golem_loop.py:363-364`).
+4. The only caller of `recall.sync_authored()` is `recall_stored_memories()` (`scripts/golem_loop_modules/learning.py:273-275`), reached from a prepared turn (`scripts/golem_loop_modules/lifecycle.py:1442-1444`). That function returns before syncing when there is no haystack and no explicit cue (`scripts/golem_loop_modules/learning.py:269-272`). A first turn that never reaches this lookup therefore does not necessarily populate the index either.
+
+### Suggested fix
+
+In the `migrate` branch, load the character with `load_cached_character()` and call `recall.sync_authored()` in the same transaction, using `state["memories"]` and `state["_memory_version"]`. Return the indexed counts. Add a regression test that migrates a legacy database and checks authored recall before any turn.
+
+### Disposition
+
+Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
+suggested fix is the owner's choice. Workaround: run a manual `recall.sync_authored()` after migration, or prepare a turn that performs a recall lookup.
+
+---
+
+## BUG-9: `golem loop remember` saves a memory without indexing it for recall
+
+**Status:** Open — reported 2026-12-29. Verified against `main` at `e082586`.
+**Severity:** High for continuity. The memory is stored and the command reports success, but recall does not return it on subsequent turns.
+
+### Evidence (measured)
+
+- While adding recovered family memories to `talia_comedy`, recall for "Kimber" did not return the newly saved memory. The workaround was to `touch character_log.yaml` without changing its content and then run `recall.sync_authored()`; the indexed count went from 6 to 13.
+- On a copy of the current live database, `remember` saved a test memory and returned `"memory_saved": true`. The durable revision changed from 16 to 17. The index stayed at 14 `recall_cards`, and a recall lookup using that memory's cue returned nothing. The sync stamp was unchanged.
+- Changing only the modification time of the copy's `character_log.yaml` changed the stamp. The next lookup indexed the test memory and returned it (15 `recall_cards`).
+
+### Mechanism
+
+1. `remember` adds the approved memory and writes it to `durable_state` with `save_durable()`, then returns without indexing it (`scripts/golem_loop.py:433-445`). By contrast, a memory created during `resolve` is indexed immediately with `recall.index_entry()` (`scripts/golem_loop_modules/lifecycle.py:1174`).
+2. The loaded durable row is authoritative; the YAML log is imported only once (`scripts/golem_loop_modules/cache.py:104-112`). The character cache key correctly includes the durable revision and `updated_at` (`scripts/golem_loop_modules/cache.py:113-125`), so the hydrated character does contain the new memory.
+3. The recall stamp does not include either value. Both cache paths set `state["_memory_version"]` to the log path and log mtime only (`scripts/golem_loop_modules/cache.py:77`, line 143).
+4. `recall.sync_authored()` returns immediately when the stored stamp equals the current one (`scripts/golem_loop_modules/recall.py:142-145`). Later turns therefore keep skipping the re-sync.
+
+### Suggested fix
+
+Include the durable revision and `updated_at` in `_memory_version` in both paths of `cache.py`, or use a hash of the memory content, and call `recall.sync_authored()` inside `remember` after saving. Add a regression test covering `remember` followed by recall without touching the YAML file.
+
+### Disposition
+
+Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
+suggested fix is the owner's choice. Workaround: touch `character_log.yaml` and run `recall.sync_authored()`.
+
+---
+
+## BUG-10: `food_intake` has no scale guidance in the decision packet
+
+**Status:** Open — reported 2026-12-29. Verified against `main` at `e082586`.
+**Severity:** Moderate. A host can under-score a full meal, leaving the character hungry after eating while the food itself was applied correctly.
+
+### Evidence (measured)
+
+- Live `talia_comedy`: at 11:14 PST turn `t0u` started at hunger 100 and recorded `food_intake` 45 for a full plate of rib-eye and eggs. Turn `t1u` at 11:15 PST started at hunger 55 and recorded another 15. The next turn, `t2u` at 11:22 PST, read hunger 41. She continued to say she was still hungry, which Cian read as eating not landing.
+- At 12:21 PST, `t30u` recorded a further 35, starting from hunger 44.
+
+### Mechanism
+
+1. `stage_maintenance()` clamps `food_intake`, subtracts it point for point from accumulated hunger, and floors the result at 0 (`scripts/golem_stages/maintenance.py:70-73`). Validation accepts any integer from 0 to 100 (`scripts/golem_loop_modules/lifecycle.py:1095-1096`).
+2. The decision packet already carries current hunger in `maintenance_needs` (`scripts/golem_loop_modules/lifecycle.py:1617-1625`), but its body-feedback guidance only says where to report food eaten (`scripts/golem_loop_modules/projection.py:29-32`). It does not connect the intake number to current hunger.
+3. `Framework/LLM_SLM_CONTRACT.md:347` lists `food_intake` among stimulus channels without explaining the scale.
+4. Correction to the original `bugs.md` note: the 1:1 rule is documented in the top-level `SKILL.md`. `SKILL.md:53` says a `food_intake` of 30 reduces hunger by 30 points, and `SKILL.md:77` says meals subtract the supplied 0–100 score. The other host examples still use small values: `scripts/README.md:236` uses 30 for eating, and `Muse.AI/SKILL.md:82` and line 96 use 30 and 25. None of these says what portion counts as a full meal.
+
+### Suggested fix
+
+Put the 1:1 rule next to `food_intake` in the decision guidance and in `Framework/LLM_SLM_CONTRACT.md`, with portion guidance relative to the current hunger in `maintenance_needs` (a full meal brings the character close to satisfied; a snack removes roughly 10–25 points). Apply the same guidance to timed meals. Alternatively, allow a meal to specify `satiety: full|partial|snack` and let the engine compute the intake.
+
+### Disposition
+
+Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
+suggested fix is the owner's choice. Workaround: scale guidance was added to Talia's host setup.
+
+---
+
+## BUG-11: `configure-behavior` resets the autonomous timer even when only contacts change
+
+**Status:** Open — reported 2026-12-29; observed ~17:38 PST. Verified against `main` at `e082586`.
+**Severity:** Low to moderate. Every settings edit postpones the next autonomous turn; repeated edits can delay autonomous behavior repeatedly.
+
+### Evidence (measured)
+
+- Adding the Rob contact to live `talia_comedy` moved her next idle turn from 18:04 PST to 18:38 PST. The previous `behavior_due_at` was restored from the pre-change backup under the character lock.
+- On a copy, the timer was set to 10 minutes ahead. Running `configure-behavior` with the same interval and capabilities and one additional contact returned `"status": "configured"` and moved the deadline to 3,600 seconds ahead, about 3,000 seconds later.
+
+### Mechanism
+
+`behavior.configure()` replaces `behavior_settings` with the supplied settings and unconditionally writes `config["behavior_due_at"] = now.timestamp() + interval` (`scripts/golem_loop_modules/behavior.py:139-142`). It does not compare the new interval with the existing one. Disabling behavior removes the deadline (`scripts/golem_loop_modules/behavior.py:109-111`); normal scheduling advances it only when an autonomous turn is created (`scripts/golem_loop_modules/lifecycle.py:1371-1373`).
+
+### Suggested fix
+
+Read the previous `behavior_settings` before overwriting them. Preserve `behavior_due_at` when behavior is already enabled, a deadline exists, and the interval is unchanged. Set a new deadline only for initial configuration, re-enabling, or a changed interval.
+
+### Disposition
+
+Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
+suggested fix is the owner's choice. Workaround used once: restore the previous deadline from a backup; this required a direct database edit.
+
+---
+
+## BUG-12: Idle turns say emotional safety is unestablished despite a recorded bond
+
+**Status:** Open — reported 2026-12-29. Verified against `main` at `e082586`.
+**Severity:** Moderate. Every awake idle turn frames the character as if she were with an untrusted stranger, and the same missing bond means PR #60's calming effect does not apply to those turns.
+
+### Evidence (measured)
+
+- When this was reported, an idle packet had no speaker and its `expression_guidance` contained "Emotional safety is unestablished with this person. Curiosity can support a conversation while private disclosures and intimacy wait for evidence of trust." The same packet's `behavior_context.relational_context.Rob` showed `emotional_safety` 98.
+- Reproduced on a copy with current `main`: a newly prepared idle turn produced the same sentence, preceded by "Consider preserving distance, looking back to the task, or letting a question go unanswered." Its `relational_vectors` contained only `caller`, with intimacy 0 and emotional safety 0. In the same packet, `relational_context.Rob` showed emotional safety 99 and intimacy 100.
+- The live conversational turn `t0u` carried Rob's actual bond and did not contain this sentence.
+
+### Mechanism
+
+1. Autonomous idle events contain only an id, kind, and trigger (`scripts/golem_loop_modules/lifecycle.py:1370-1373`). `resolve_relationship_target()` finds no `relationship_target` or `caller_or_target` (`scripts/golem_loop_modules/projection.py:82-93`), so `body_tick()` loads no stored bond (`scripts/golem_loop_modules/lifecycle.py:594-611`).
+2. The tick falls back to the target `caller` (`scripts/golem_stages/intake.py:37`) and emits a relational vector for it (`scripts/golem_stages/presentation.py:240-248`).
+3. `expression_guidance()` receives only the snapshot and medium (`scripts/golem_loop_modules/projection.py:292`, called at line 665). It takes the first relational vector and appends the unestablished-safety sentence whenever emotional safety is missing or zero (`scripts/golem_loop_modules/projection.py:300-331`). The same empty bond can select the distance cue at lines 308–309. Sleeping turns return earlier (`scripts/golem_loop_modules/projection.py:298-299`), so only awake idle turns get this wording.
+4. `behavior.context()` separately builds `relational_context` for the speaker and every contact (`scripts/golem_loop_modules/behavior.py:195-207`), which is why the two parts of one packet disagree.
+5. PR #60 (`a56e936`) does not fix this. `--actor-id` fills `relationship_target` only for incoming events (`scripts/golem_loop_modules/lifecycle.py:520-521`; `scripts/golem_loop.py:867`, line 928). The body-calming change uses the present speaker's bond (`746816e`, `scripts/golem_stages/autonomic.py:45-48`).
+
+### Suggested fix
+
+Pass whether the event has an interlocutor into `expression_guidance()`. When it does not, omit the interlocutor-specific safety and distance cues and describe her time as her own. Keep the existing warning for a conversational turn with a genuinely unknown person. Do not assign a specific contact to every idle turn unless the character's own activity concerns that contact.
+
+### Disposition
+
+Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
+suggested fix is the owner's choice.
+
+---
+
+## BUG-13: A pacing-blocked reach-out resolves with no visible reason in the receipt
+
+**Status:** Open — reported 2026-12-29. Verified against `main` at `e082586`.
+**Severity:** Moderate. The host cannot tell from the receipt whether her message was queued or dropped, and the blocked message is not retried.
+
+### Evidence (measured)
+
+- On a copy, two contact decisions to the same test recipient were resolved with `resolve --receipt` a few seconds apart, within the default 3,600-second `min_interval_seconds`. Both receipts contained only `character_id`, the event `id`, and `"status": "resolved"`.
+- The stored rows were `pending` for the first message and `blocked` for the second. The stored requests held the matching `behavior_resolution` values, each with a `delivery_id`.
+- After marking the first message sent on the copy, `behavior-claim` returned `{"delivery": null}` and `behavior-deliveries` returned an empty list.
+
+### Mechanism
+
+1. `delivery_policy()` returns `blocked` for quiet hours and for pacing: another delivery to that recipient is pending, in flight, or unknown, or one was sent within `min_interval_seconds` (`scripts/golem_loop_modules/behavior.py:146-161`). It does not distinguish among those causes. `record_choice()` stores the row and its status in the request (`scripts/golem_loop_modules/behavior.py:296-304`; `scripts/golem_loop_modules/lifecycle.py:898-903`) and records a `behavior_gate` rejection (`scripts/golem_loop_modules/lifecycle.py:905-907`).
+2. The full `resolve` result does include `behavior_status` (`scripts/golem_loop_modules/lifecycle.py:1200`), but not a specific reason.
+3. The compact receipt comes from `completed_event()`, which reads `behavior_status` only to decide whether to include a reply and does not return it (`scripts/golem_loop_modules/db.py:437-454`; `scripts/golem_loop.py:400-414`).
+4. `behavior.claim()` returns only pending deliveries or `None` (`scripts/golem_loop_modules/behavior.py:310-321`; `scripts/golem_loop.py:307-308`). `behavior-deliveries` also excludes blocked rows (`scripts/golem_loop.py:311-314`). The blocked status is still available in the next packet's `behavior_context.recent_delivery` (`scripts/golem_loop_modules/behavior.py:184-187`).
+
+### Suggested fix
+
+Include `behavior_resolution` (at least `status` and `delivery_id`) in the compact receipt whenever a behavior was resolved. Add a specific reason, such as pacing, quiet hours, sleeping, or recipient unavailable, and apply the same receipt fields to replayed receipts.
+
+### Disposition
+
+Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
+suggested fix is the owner's choice.
+
+---
+
+## BUG-14: An idle turn during active sleep demands `need_deferral` for `sleep_debt`
+
+**Status:** Open — reported 2026-12-29; observed ~12:54 PST. Verified against `main` at `e082586`.
+**Severity:** Low to moderate. A plain decision to keep sleeping is rejected, and the workaround records a deferral even though she is already meeting the need.
+
+### Evidence (measured)
+
+- Live `talia_comedy` started sleep activity `sleep:t33u` (14,400 seconds) at 12:23 PST. The heartbeat raised `idle:2026-12-29T20:54:21` at 12:54 PST while she was asleep, with `sleep_debt` 49.
+- The turn was resolved with the deferral reason "She is already asleep in the sleep activity started at t33u; nothing to defer, engine asked anyway." That entry remains in her `need_deferrals` ledger.
+- Replayed on current `main` from the 12:56 PST backup copy, in which that idle turn was still pending and the sleep was active: resolving without the deferral failed with "Pressing need(s) sleep_debt on an idle turn require an addressing activity or an explicit need_deferral with a reason; the choice stays hers". The same decision with the deferral was accepted.
+
+### Mechanism
+
+1. Prepare lists `sleep_debt` as pressing whenever its level exceeds 24 (`scripts/golem_loop_modules/lifecycle.py:89-93`, lines 148–160), without considering current activity (`scripts/golem_loop_modules/lifecycle.py:1615-1631`).
+2. On resolve, sleep debt and fatigue are marked as addressed only when the current decision itself makes an activity transition into sleeping or resting (`scripts/golem_loop_modules/lifecycle.py:1035-1041`). Continuing an existing sleep makes no such transition.
+3. Hunger already has the asymmetric case handled: an ongoing meal's planned `food_intake` counts as addressing hunger (`scripts/golem_loop_modules/lifecycle.py:1042-1048`).
+4. Meanwhile the behavior menu during sleep allows only `inactive` (`scripts/golem_loop_modules/behavior.py:171-175`), so the character cannot choose another activity on that turn.
+5. Any supplied deferral is written to the ledger as a chosen deferral (`scripts/golem_loop_modules/lifecycle.py:1057-1062`, lines 179–187).
+
+### Suggested fix
+
+Treat an active ongoing sleep activity that the decision does not interrupt or complete as addressing `sleep_debt` and `fatigue`, and an ongoing rest as addressing `fatigue`, mirroring the ongoing-meal rule for hunger. Keep requiring an addressing action when the decision ends the sleep or when no sleep is active.
+
+### Disposition
+
+Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
+suggested fix is the owner's choice.
+
+---
+
+## BUG-15: An existing character cannot receive a previously unset birthday
+
+**Status:** Open — reported 2026-12-29; observed ~17:56 PST. Verified against `main` at `e082586`.
+**Severity:** Moderate. A character who was created without a birthday cannot later record one, and editing the card locks out normal commands until the edit is reverted.
+
+### Evidence (measured)
+
+- Live `talia_comedy` was created without a birthday. On 2026-12-29 she chose December 29 as her birthday. Her live age was updated to 31, but her birthday could not be added.
+- On a copy, adding `birthday: '1995-12-29'` caused `status`, `prepare`, and `identity-update` to fail with "Character card seed identity (name, birthday) has changed. This cannot be altered through any sanctioned path." Calling the internal `authorize_identity_update()` also failed with "Seed identity fields (name, birthday) cannot be changed."
+
+### Mechanism
+
+1. `IDENTITY_SEED_FIELDS` includes `name`, `call_name`, and `birthday` (`scripts/golem_loop_modules/cache.py:192-194`). The seed hash includes each of those fields only if it is present (`scripts/golem_loop_modules/cache.py:206-214`), but only the hash is stored, so the runtime cannot tell an initially absent birthday from a previously set one.
+2. `verify_identity_core()` rejects any seed-hash mismatch (`scripts/golem_loop_modules/cache.py:231-236`), and `runtime_config()` runs that check for profiles (`scripts/golem_loop_modules/cache.py:389-393`). `authorize_identity_update()` rejects the same mismatch (`scripts/golem_loop_modules/cache.py:258-262`).
+3. Birthday is carried into every packet as an identity fact (`scripts/golem_loop_modules/cache.py:293-300`), so leaving it unset also leaves it out of her context.
+
+### Suggested fix
+
+Store the original seed values, or at least record which seed fields were absent. Add an audited one-time operator authorization that fills in a previously unset birthday. Continue to reject changes to an existing birthday unless a separate, explicitly approved correction path is added.
+
+### Disposition
+
+Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
+suggested fix is the owner's choice.
+
+---
+
+## BUG-16: `identity-update` CLI cannot authorize a changed profile card
+
+**Status:** Open — reported 2026-12-29. Verified against `main` at `e082586`.
+**Severity:** Moderate. The documented command for authorizing a legitimate change fails for the very change it is meant to authorize, and the operator has to call an internal function instead.
+
+### Evidence (measured)
+
+- On a copy of the live profile, changing `cultural_bias` caused `status`, `prepare`, and `identity-update --actor operator --reason ...` to fail with "Character card identity core has changed outside the sanctioned path. Use the identity-update command to authorize legitimate identity evolution, or restore the original card fields."
+- On the same copy, calling `authorize_identity_update()` directly with the raw runtime config and the newly loaded card returned `"authorized": true`. `status` then succeeded.
+
+### Mechanism
+
+1. Before dispatching any profile command, `execute()` calls `runtime_config()`, which verifies the card against the stored identity hashes (`scripts/golem_loop.py:291-292`; `scripts/golem_loop_modules/cache.py:389-393`). The `identity-update` branch is reached only after that check.
+2. That branch also loads the character through `load_cached_character()`, which verifies the identity again (`scripts/golem_loop.py:341-347`; `scripts/golem_loop_modules/cache.py:133-135`).
+3. The test that authorizes an actual change reads the raw runtime config and bypasses verification, as its own comment says (`tests/test_identity_immutability.py:92-99`). The CLI test runs `identity-update` on an unchanged profile and therefore passes (`tests/test_identity_immutability.py:105-118`).
+
+### Suggested fix
+
+Give the `identity-update` command a dedicated loading path that checks the character ID, profile, and host context, then loads the changed card without requiring the old core hash. Pass that card to `authorize_identity_update()`, which must continue to reject seed-identity changes and must record the actor and reason. Add a CLI regression test that changes `cultural_bias` and then authorizes it.
+
+### Disposition
+
+Open. Filed on 2026-12-29 at Cian's request. No code fix is included in this filing; the
+suggested fix is the owner's choice.

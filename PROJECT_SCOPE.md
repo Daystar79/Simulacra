@@ -1,7 +1,9 @@
 # Project Scope and Objectives: Simulacra
 
 **File Version:** 2.0.1 (Authoritative Product Alignment)  
-**Target Audience:** Autonomous AI Agents, LLM Orchestrators, and Downstream Integration Tools  
+**Target Audience:** Autonomous AI Agents, LLM Orchestrators, and Downstream Integration Tools
+
+Simulacra and Golem are the computational expression of the [Great Wheel Project](https://thegreatwheel.com/). This normative scope describes design constraints, not proof of subjective experience. For the human-readable overview see [Architecture](ARCHITECTURE.md) and [State model](STATE_MODEL.md).  
 
 ---
 
@@ -54,7 +56,7 @@ It separates **character psychology and somatic simulation** from **downstream p
 Autonomic nervous system reactions, polyvagal states (`ventral_grounded`, `sympathetic_mobilized`, `dorsal_freeze`, `dissociated_tunnel`), sensory tunneling anchors, and multi-zone somatic cascades (Z1–Z6) complete **before** labeled cognition or dialogue. The 4-channel vector (`Feels` → `Thinks` → `Says` → `Does`) preserves this neurobiological order in every tick.
 
 ### 3.2 Dual-Aspect Psyche & The Inner Split
-Characters operate on paired **Wound ↔ Gift** vectors and experience authentic human internal division:
+Characters operate on paired **Wound ↔ Gift** vectors and model competing internal interpretations:
 - **Subconscious Visceral Truth:** What the gut and nervous system know (e.g. terror of exposure).
 - **Conscious Rationalization:** The self-deceptive narrative the ego constructs to maintain composure and control.
 - **Defense Postures:** Specific survival strategies under threat (`intellectualize`, `fawn_placate`, `deflect_banter`, `cold_withdrawal`, `preemptive_strike`, `brace_stonewall`).
@@ -70,10 +72,10 @@ The engine tracks `internal_friction` (0–100) to measure cognitive dissonance 
 ### 3.5 Interpersonal Momentum & Ambivalence
 Relational vectors track directional velocity (`relational_momentum`: `building`, `deepening`, `stable`, `eroding`, `brittle`, `suspended`, `fractured`) and simultaneous conflicting feelings (`relational_ambivalence`).
 
-### 3.6 Unified 2-Tier State Model
-State is managed across two persistence tiers:
+### 3.6 State lifetimes: authored, durable and live
+The persistent host distinguishes three state lifetimes:
 1. **Immutable Build Identity (`Characters/[slug].yaml`):** Full character profile, including voice, baseline weights, wound/gift, defense postures, motivations, goals, and incentives.
-2. **Durable Runtime Log (`Characters/[slug]_log.yaml`):** Persistent evolution across movements/sessions (focus, weights, skills, detailed memories, relational baselines with momentum). Overrides card defaults.
+2. **Durable runtime state (SQLite `durable_state` and runtime tables):** The authoritative live-host record for evolution across wakes, including memories, relational baselines, goals, learning, events and plans. A legacy YAML log may seed state once during import; it is not subsequently read or written by the loop. Manuscript-only drafting may still use its separate file-native ledger.
 3. **Live Ephemeral Snapshot (`Framework/Schemas/psychosomatic_state.json`):** Per-tick mind-body state (polyvagal mode, cognitive regime, autonomic scales 0–100, inner split, social mask strain/fracture, relational vectors, salience score, internal friction, 4-channel vector). Rewritten every tick.
 
 ### 3.7 Dual-Circuit Cognition & Limbic Short-Circuit
@@ -121,11 +123,11 @@ Sex is **not a special subsystem or operational mode**. It is a standard class o
 If the goal is to emulate a human, **character behavior must not require switches, and state persistence must be automated**:
 
 - **Switchless Psychology:** Humans do not have adult modes or mood switches; they have bodies, histories, bonds, and situations. Character psychology operates 100% switchlessly through continuous state math.
-- **Automated Hands-Free Persistence:** State saving is completely automated. Live snapshots update every turn tick, and durable evolutions automatically merge into `_log.yaml` on scene breaks, movement ends, or session close per the pipeline commit protocol. Manual `/save` commands are eliminated.
+- **Automated Hands-Free Persistence:** State saving is completely automated. Live snapshots update on ticks; accepted persistent-runtime decisions update SQLite through the loop. The manuscript drafting workflow has separate ledger/commit procedures. Manual `/save` commands are eliminated.
 
 | Automated / Developer Inspection Only | Eliminated Manual / Mode Switches |
 |---|---|
-| Automated durable log commit on scene close | Manual `/save` or `/adult on` commands |
+| Durable SQLite commit on accepted live-host decisions; drafting ledger at scene close | Manual `/save` or `/adult on` commands |
 | Automated live tick state snapshots | HEAT / COMPANION behavioral modes |
 | Optional `/state` OOC for dev debugging | "Enable erotica module or they won't act sexual" |
 
@@ -155,7 +157,7 @@ The invariants in §3 are the same for manuscript drafting and for an autonomous
 ## 9. Downstream Projects & Integration Contract
 
 ### 9.1 Context Load Budget
-AI agents operating in downstream projects must follow the context loading protocol:
+For manuscript drafting, AI agents operating in downstream projects follow the context loading protocol below. Live hosts use the stored request and model projection defined in the [LLM/SLM contract](Framework/LLM_SLM_CONTRACT.md), not this drafting boot stack.
 
 ```
 Mandatory Session Boot Stack (~2,760 - 3,500 words):
@@ -172,7 +174,7 @@ Mandatory Session Boot Stack (~2,760 - 3,500 words):
 ### 9.2 Hard Downstream Invariants for AI Agents
 
 1. **Zero System Leaks (Off-Page Contract):** Agents MUST NEVER write framework terminology into draft prose or RP responses.
-2. **Durable vs Live State Isolation:** Card is immutable build identity; Log is durable evolution; Live snapshot is per-tick ephemeral state.
+2. **Durable vs Live State Isolation:** Card defines authored identity; SQLite is durable evolution for a persistent host (drafting ledgers remain separate); live snapshot is per-tick state.
 3. **Age Data Invariant:** Minors (`canon_adult: false` or age < 18) are never sexual subjects.
 4. **Style Locks & Anti-Synthesis:** Paragraphs close on sensory fact, raw action, or unanswered dialogue—NEVER interpretive summary.
 5. **Module Subordination:** Core invariants always supersede module rules.
@@ -180,13 +182,13 @@ Mandatory Session Boot Stack (~2,760 - 3,500 words):
 
 ### 9.3 Implementation Language Boundary (Do Not Forget)
 
-**Simulacra is intentionally left alone as a language-agnostic product.** It is a file-native cognitive layer (markdown specs, YAML data, JSON schema) plus thin Python utilities (deploy, lint, validate). It is **not** a multi-language runtime monorepo.
+**Simulacra is intentionally left alone as a language-agnostic product.** It is a file-native cognitive layer (markdown specs, YAML data, JSON schema) plus the Python Golem engine, SQLite host loop and deployment/validation utilities. It is **not** a multi-language runtime monorepo.
 
 | Lives in this repo | Does **not** live in this repo |
 |---|---|
 | Pipeline / rules / modules contracts | Compiled host engines (C#, Rust, Go, …) |
 | Somatic catalogs and state schemas | GUI / TUI / service shells |
-| Cross-platform Python ops scripts | Provider SDKs or app-specific logic |
+| Python Golem physiology, persistent runtime and ops scripts | Provider SDKs or app-specific logic |
 
 **If a C#, Rust, Go, or other native implementation is needed, it is built downstream** — as a separate product that **consumes** this contract (intent vector, psychosomatic snapshot schema, module hooks, age invariants). Examples of that pattern already exist outside this tree. Those hosts may reimplement execution mechanics; they must not become the source of truth for psych/physical rules. Spec changes still land here first, then deploy or sync to consumers.
 

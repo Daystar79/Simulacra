@@ -1,0 +1,33 @@
+character_id: noor_example
+name: Noor Bell
+age: 34
+birthday: '1992-03-14'
+canon_adult: true
+physical: Usually has a pencil behind one ear and wears a patched canvas apron.
+timezone: UTC
+cognitive_bias: When rushed, she checks the mechanical problem twice instead of admitting
+  she needs a break.
+cognitive_gift: She notices small discrepancies and explains them plainly.
+voice:
+  baseline: Plainspoken, wry, patient about practical matters.
+history_anchors:
+- Runs a neighborhood bicycle repair workshop.
+pleasure_sources:
+- reading
+- repairing bicycles
+- tea
+- a short walk
+motivations:
+  useful_work:
+    reason: Neighbors rely on the workshop for transport.
+  personal_time:
+    reason: A promise to herself to leave room for life away from work.
+goals:
+  repair:
+    objective: Finish the blue bicycle's brake repair safely
+    motivation: useful_work
+  read:
+    objective: Read a chapter at the end of the day
+    motivation: personal_time
+physiology_calibration:
+  hunger_awake_per_hour: 6.0

@@ -1,0 +1,655 @@
+{
+  "method": "Same scripted actions, world events, clock and runtime. Compact UTF-8 JSON bytes, not tokens; database file size, not I/O; no live model.",
+  "conditions": {
+    "minimal": {
+      "revision": "76500b9e845ee1632ebe208e599dd38d16f93b7c",
+      "resolved": 30,
+      "schema_validated": 30,
+      "db_bytes": 782336,
+      "mean_bytes": {
+        "raw_bytes": 19994.3,
+        "projected_bytes": 13949.133333333333,
+        "prefix_bytes": 1936.4333333333334,
+        "dynamic_bytes": 12013.7
+      },
+      "rows": [
+        {
+          "raw_bytes": 17740,
+          "projected_bytes": 11549,
+          "prefix_bytes": 1913,
+          "dynamic_bytes": 9637,
+          "prefix_hash": "a0f9322b15645192bba3eb7d8a36d977c50c509294f397d78ea3623c01689c55",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 18002,
+          "projected_bytes": 11854,
+          "prefix_bytes": 1913,
+          "dynamic_bytes": 9942,
+          "prefix_hash": "a0f9322b15645192bba3eb7d8a36d977c50c509294f397d78ea3623c01689c55",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 18173,
+          "projected_bytes": 12038,
+          "prefix_bytes": 1913,
+          "dynamic_bytes": 10126,
+          "prefix_hash": "a0f9322b15645192bba3eb7d8a36d977c50c509294f397d78ea3623c01689c55",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 18209,
+          "projected_bytes": 12128,
+          "prefix_bytes": 1913,
+          "dynamic_bytes": 10216,
+          "prefix_hash": "a0f9322b15645192bba3eb7d8a36d977c50c509294f397d78ea3623c01689c55",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 18545,
+          "projected_bytes": 12401,
+          "prefix_bytes": 1913,
+          "dynamic_bytes": 10489,
+          "prefix_hash": "a0f9322b15645192bba3eb7d8a36d977c50c509294f397d78ea3623c01689c55",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 21600,
+          "projected_bytes": 15556,
+          "prefix_bytes": 1942,
+          "dynamic_bytes": 13615,
+          "prefix_hash": "2e5d68c0ad53c84149c7f16551ee2894d4ccd7acfd5d20db38eb28b7c7663761",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 19009,
+          "projected_bytes": 12862,
+          "prefix_bytes": 1942,
+          "dynamic_bytes": 10921,
+          "prefix_hash": "2e5d68c0ad53c84149c7f16551ee2894d4ccd7acfd5d20db38eb28b7c7663761",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 21998,
+          "projected_bytes": 15950,
+          "prefix_bytes": 1942,
+          "dynamic_bytes": 14009,
+          "prefix_hash": "2e5d68c0ad53c84149c7f16551ee2894d4ccd7acfd5d20db38eb28b7c7663761",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 19780,
+          "projected_bytes": 13557,
+          "prefix_bytes": 1942,
+          "dynamic_bytes": 11616,
+          "prefix_hash": "2e5d68c0ad53c84149c7f16551ee2894d4ccd7acfd5d20db38eb28b7c7663761",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 19535,
+          "projected_bytes": 13195,
+          "prefix_bytes": 1942,
+          "dynamic_bytes": 11254,
+          "prefix_hash": "2e5d68c0ad53c84149c7f16551ee2894d4ccd7acfd5d20db38eb28b7c7663761",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 19109,
+          "projected_bytes": 12881,
+          "prefix_bytes": 1942,
+          "dynamic_bytes": 10940,
+          "prefix_hash": "2e5d68c0ad53c84149c7f16551ee2894d4ccd7acfd5d20db38eb28b7c7663761",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 19083,
+          "projected_bytes": 12856,
+          "prefix_bytes": 1942,
+          "dynamic_bytes": 10915,
+          "prefix_hash": "2e5d68c0ad53c84149c7f16551ee2894d4ccd7acfd5d20db38eb28b7c7663761",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 20402,
+          "projected_bytes": 14453,
+          "prefix_bytes": 1942,
+          "dynamic_bytes": 12512,
+          "prefix_hash": "2e5d68c0ad53c84149c7f16551ee2894d4ccd7acfd5d20db38eb28b7c7663761",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 19560,
+          "projected_bytes": 13188,
+          "prefix_bytes": 1942,
+          "dynamic_bytes": 11247,
+          "prefix_hash": "2e5d68c0ad53c84149c7f16551ee2894d4ccd7acfd5d20db38eb28b7c7663761",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 20384,
+          "projected_bytes": 14932,
+          "prefix_bytes": 1942,
+          "dynamic_bytes": 12991,
+          "prefix_hash": "2e5d68c0ad53c84149c7f16551ee2894d4ccd7acfd5d20db38eb28b7c7663761",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 22054,
+          "projected_bytes": 16180,
+          "prefix_bytes": 1942,
+          "dynamic_bytes": 14239,
+          "prefix_hash": "2e5d68c0ad53c84149c7f16551ee2894d4ccd7acfd5d20db38eb28b7c7663761",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 21042,
+          "projected_bytes": 14789,
+          "prefix_bytes": 1949,
+          "dynamic_bytes": 12841,
+          "prefix_hash": "578ae71ae2e8e17b188c8045686978524c80a9e6ae613330c532d9d519c8089a",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 20240,
+          "projected_bytes": 14828,
+          "prefix_bytes": 1949,
+          "dynamic_bytes": 12880,
+          "prefix_hash": "578ae71ae2e8e17b188c8045686978524c80a9e6ae613330c532d9d519c8089a",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 20337,
+          "projected_bytes": 14701,
+          "prefix_bytes": 1949,
+          "dynamic_bytes": 12753,
+          "prefix_hash": "578ae71ae2e8e17b188c8045686978524c80a9e6ae613330c532d9d519c8089a",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 22825,
+          "projected_bytes": 17271,
+          "prefix_bytes": 1939,
+          "dynamic_bytes": 15333,
+          "prefix_hash": "059fc09872af56457ee7a7436917ccb4d12a59c8e693bbe4d32baa387c5e9b91",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 20208,
+          "projected_bytes": 14577,
+          "prefix_bytes": 1939,
+          "dynamic_bytes": 12639,
+          "prefix_hash": "059fc09872af56457ee7a7436917ccb4d12a59c8e693bbe4d32baa387c5e9b91",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 19054,
+          "projected_bytes": 12666,
+          "prefix_bytes": 1939,
+          "dynamic_bytes": 10728,
+          "prefix_hash": "059fc09872af56457ee7a7436917ccb4d12a59c8e693bbe4d32baa387c5e9b91",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 19505,
+          "projected_bytes": 13275,
+          "prefix_bytes": 1939,
+          "dynamic_bytes": 11337,
+          "prefix_hash": "059fc09872af56457ee7a7436917ccb4d12a59c8e693bbe4d32baa387c5e9b91",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 20391,
+          "projected_bytes": 14768,
+          "prefix_bytes": 1939,
+          "dynamic_bytes": 12830,
+          "prefix_hash": "059fc09872af56457ee7a7436917ccb4d12a59c8e693bbe4d32baa387c5e9b91",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 19712,
+          "projected_bytes": 13676,
+          "prefix_bytes": 1939,
+          "dynamic_bytes": 11738,
+          "prefix_hash": "059fc09872af56457ee7a7436917ccb4d12a59c8e693bbe4d32baa387c5e9b91",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 19585,
+          "projected_bytes": 13032,
+          "prefix_bytes": 1939,
+          "dynamic_bytes": 11094,
+          "prefix_hash": "059fc09872af56457ee7a7436917ccb4d12a59c8e693bbe4d32baa387c5e9b91",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 22446,
+          "projected_bytes": 16515,
+          "prefix_bytes": 1939,
+          "dynamic_bytes": 14577,
+          "prefix_hash": "059fc09872af56457ee7a7436917ccb4d12a59c8e693bbe4d32baa387c5e9b91",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 19020,
+          "projected_bytes": 12664,
+          "prefix_bytes": 1939,
+          "dynamic_bytes": 10726,
+          "prefix_hash": "059fc09872af56457ee7a7436917ccb4d12a59c8e693bbe4d32baa387c5e9b91",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 21471,
+          "projected_bytes": 15191,
+          "prefix_bytes": 1939,
+          "dynamic_bytes": 13253,
+          "prefix_hash": "059fc09872af56457ee7a7436917ccb4d12a59c8e693bbe4d32baa387c5e9b91",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        },
+        {
+          "raw_bytes": 20810,
+          "projected_bytes": 14941,
+          "prefix_bytes": 1929,
+          "dynamic_bytes": 13013,
+          "prefix_hash": "d0d899e99d52f9d59fc694083a11d8b0e2d0d7e47b5bae23a50078ec69a240d4",
+          "identity_fields": 10,
+          "voice_fields": 3,
+          "attention": "Attention goes first to what's still being carried, and to whether the carrying has finished its purpose."
+        }
+      ]
+    },
+    "full": {
+      "revision": "76500b9e845ee1632ebe208e599dd38d16f93b7c",
+      "resolved": 30,
+      "schema_validated": 30,
+      "db_bytes": 937984,
+      "mean_bytes": {
+        "raw_bytes": 25096.633333333335,
+        "projected_bytes": 20309.1,
+        "prefix_bytes": 7908.433333333333,
+        "dynamic_bytes": 12401.666666666666
+      },
+      "rows": [
+        {
+          "raw_bytes": 22835,
+          "projected_bytes": 17909,
+          "prefix_bytes": 7885,
+          "dynamic_bytes": 10025,
+          "prefix_hash": "429163ba37861b6959e213c8f1678c588f088ba65be90d46e176f80eb063e24a",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 23096,
+          "projected_bytes": 18214,
+          "prefix_bytes": 7885,
+          "dynamic_bytes": 10330,
+          "prefix_hash": "429163ba37861b6959e213c8f1678c588f088ba65be90d46e176f80eb063e24a",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 23280,
+          "projected_bytes": 18398,
+          "prefix_bytes": 7885,
+          "dynamic_bytes": 10514,
+          "prefix_hash": "429163ba37861b6959e213c8f1678c588f088ba65be90d46e176f80eb063e24a",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 23326,
+          "projected_bytes": 18488,
+          "prefix_bytes": 7885,
+          "dynamic_bytes": 10604,
+          "prefix_hash": "429163ba37861b6959e213c8f1678c588f088ba65be90d46e176f80eb063e24a",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 23641,
+          "projected_bytes": 18761,
+          "prefix_bytes": 7885,
+          "dynamic_bytes": 10877,
+          "prefix_hash": "429163ba37861b6959e213c8f1678c588f088ba65be90d46e176f80eb063e24a",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 26725,
+          "projected_bytes": 21916,
+          "prefix_bytes": 7914,
+          "dynamic_bytes": 14003,
+          "prefix_hash": "897f26fe6b180d511cc9c3094eaaa3e7dedc5b53a08e5607b07b932f5d1bc45b",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 24105,
+          "projected_bytes": 19222,
+          "prefix_bytes": 7914,
+          "dynamic_bytes": 11309,
+          "prefix_hash": "897f26fe6b180d511cc9c3094eaaa3e7dedc5b53a08e5607b07b932f5d1bc45b",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 27109,
+          "projected_bytes": 22310,
+          "prefix_bytes": 7914,
+          "dynamic_bytes": 14397,
+          "prefix_hash": "897f26fe6b180d511cc9c3094eaaa3e7dedc5b53a08e5607b07b932f5d1bc45b",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 24884,
+          "projected_bytes": 19917,
+          "prefix_bytes": 7914,
+          "dynamic_bytes": 12004,
+          "prefix_hash": "897f26fe6b180d511cc9c3094eaaa3e7dedc5b53a08e5607b07b932f5d1bc45b",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 24648,
+          "projected_bytes": 19555,
+          "prefix_bytes": 7914,
+          "dynamic_bytes": 11642,
+          "prefix_hash": "897f26fe6b180d511cc9c3094eaaa3e7dedc5b53a08e5607b07b932f5d1bc45b",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 24203,
+          "projected_bytes": 19241,
+          "prefix_bytes": 7914,
+          "dynamic_bytes": 11328,
+          "prefix_hash": "897f26fe6b180d511cc9c3094eaaa3e7dedc5b53a08e5607b07b932f5d1bc45b",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 24178,
+          "projected_bytes": 19216,
+          "prefix_bytes": 7914,
+          "dynamic_bytes": 11303,
+          "prefix_hash": "897f26fe6b180d511cc9c3094eaaa3e7dedc5b53a08e5607b07b932f5d1bc45b",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 25514,
+          "projected_bytes": 20813,
+          "prefix_bytes": 7914,
+          "dynamic_bytes": 12900,
+          "prefix_hash": "897f26fe6b180d511cc9c3094eaaa3e7dedc5b53a08e5607b07b932f5d1bc45b",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 24670,
+          "projected_bytes": 19547,
+          "prefix_bytes": 7914,
+          "dynamic_bytes": 11634,
+          "prefix_hash": "897f26fe6b180d511cc9c3094eaaa3e7dedc5b53a08e5607b07b932f5d1bc45b",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 25479,
+          "projected_bytes": 21292,
+          "prefix_bytes": 7914,
+          "dynamic_bytes": 13379,
+          "prefix_hash": "897f26fe6b180d511cc9c3094eaaa3e7dedc5b53a08e5607b07b932f5d1bc45b",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 27163,
+          "projected_bytes": 22540,
+          "prefix_bytes": 7914,
+          "dynamic_bytes": 14627,
+          "prefix_hash": "897f26fe6b180d511cc9c3094eaaa3e7dedc5b53a08e5607b07b932f5d1bc45b",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 26151,
+          "projected_bytes": 21149,
+          "prefix_bytes": 7921,
+          "dynamic_bytes": 13229,
+          "prefix_hash": "506577e8f6740198a7c32241edeb38e69aaee6606555b8c08e0c44ded6fd5809",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 25337,
+          "projected_bytes": 21188,
+          "prefix_bytes": 7921,
+          "dynamic_bytes": 13268,
+          "prefix_hash": "506577e8f6740198a7c32241edeb38e69aaee6606555b8c08e0c44ded6fd5809",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 25445,
+          "projected_bytes": 21061,
+          "prefix_bytes": 7921,
+          "dynamic_bytes": 13141,
+          "prefix_hash": "506577e8f6740198a7c32241edeb38e69aaee6606555b8c08e0c44ded6fd5809",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 27918,
+          "projected_bytes": 23631,
+          "prefix_bytes": 7911,
+          "dynamic_bytes": 15721,
+          "prefix_hash": "f09f56a5be1889429f0b2da5cdfcc2a59de039f8171b0c47d4949d502ba68d23",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 25304,
+          "projected_bytes": 20937,
+          "prefix_bytes": 7911,
+          "dynamic_bytes": 13027,
+          "prefix_hash": "f09f56a5be1889429f0b2da5cdfcc2a59de039f8171b0c47d4949d502ba68d23",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 24150,
+          "projected_bytes": 19026,
+          "prefix_bytes": 7911,
+          "dynamic_bytes": 11116,
+          "prefix_hash": "f09f56a5be1889429f0b2da5cdfcc2a59de039f8171b0c47d4949d502ba68d23",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 24599,
+          "projected_bytes": 19635,
+          "prefix_bytes": 7911,
+          "dynamic_bytes": 11725,
+          "prefix_hash": "f09f56a5be1889429f0b2da5cdfcc2a59de039f8171b0c47d4949d502ba68d23",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 25486,
+          "projected_bytes": 21128,
+          "prefix_bytes": 7911,
+          "dynamic_bytes": 13218,
+          "prefix_hash": "f09f56a5be1889429f0b2da5cdfcc2a59de039f8171b0c47d4949d502ba68d23",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 24808,
+          "projected_bytes": 20036,
+          "prefix_bytes": 7911,
+          "dynamic_bytes": 12126,
+          "prefix_hash": "f09f56a5be1889429f0b2da5cdfcc2a59de039f8171b0c47d4949d502ba68d23",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 24693,
+          "projected_bytes": 19392,
+          "prefix_bytes": 7911,
+          "dynamic_bytes": 11482,
+          "prefix_hash": "f09f56a5be1889429f0b2da5cdfcc2a59de039f8171b0c47d4949d502ba68d23",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 27542,
+          "projected_bytes": 22875,
+          "prefix_bytes": 7911,
+          "dynamic_bytes": 14965,
+          "prefix_hash": "f09f56a5be1889429f0b2da5cdfcc2a59de039f8171b0c47d4949d502ba68d23",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 24113,
+          "projected_bytes": 19024,
+          "prefix_bytes": 7911,
+          "dynamic_bytes": 11114,
+          "prefix_hash": "f09f56a5be1889429f0b2da5cdfcc2a59de039f8171b0c47d4949d502ba68d23",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 26579,
+          "projected_bytes": 21551,
+          "prefix_bytes": 7911,
+          "dynamic_bytes": 13641,
+          "prefix_hash": "f09f56a5be1889429f0b2da5cdfcc2a59de039f8171b0c47d4949d502ba68d23",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        },
+        {
+          "raw_bytes": 25918,
+          "projected_bytes": 21301,
+          "prefix_bytes": 7901,
+          "dynamic_bytes": 13401,
+          "prefix_hash": "06ce14bf4beb7500f046993f4f794f93bcb12992c1f1df46f2b26f80149abf2c",
+          "identity_fields": 17,
+          "voice_fields": 15,
+          "attention": "Attention goes first to shape: edges, rhythms, boundaries, and what a practice or commitment is really holding."
+        }
+      ]
+    }
+  },
+  "voice_checks_same_full_card_incoming_request": [
+    {
+      "reply": "Certainly. I'll get it done.",
+      "minimal": "allowed",
+      "full": "voice_forbidden_opener"
+    },
+    {
+      "reply": "Thank you for your patience.",
+      "minimal": "allowed",
+      "full": "voice_forbidden_phrase"
+    },
+    {
+      "reply": "My bandwidth is low and I need to calibrate my parameters.",
+      "minimal": "allowed",
+      "full": "technical_dialect_bleed"
+    },
+    {
+      "reply": "No. Not till both brakes work.",
+      "minimal": "allowed",
+      "full": "allowed"
+    }
+  ]
+}

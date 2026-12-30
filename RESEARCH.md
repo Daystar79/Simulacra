@@ -25,3 +25,7 @@ Run the test suite and validator described in [README](README.md#development). F
 ## Worked example: a day in Noor's workshop
 
 A 30-turn fixed-clock demonstration using a fresh synthetic profile, actual Python Golem/Simulacra state transitions and agent-authored scripted host decisions. It checks identity continuity, a persisted hunger deferral, later memory recall and goal state across connections; it does not test spontaneous agency. See the [report](Examples/slice_of_life/slice_of_life_report.md), [reproducible harness](Examples/slice_of_life/slice_of_life.py) and [JSON trace](Examples/slice_of_life/slice_of_life_trace.json). The report pins the source revision and states its limitations.
+
+### Full-card follow-up
+
+The [full Noor card comparison](Examples/slice_of_life/card_comparison_report.md) preserves the original scripted fixture, compares projection and voice enforcement with a template-complete card, and records two independent contextual agent-host trajectories with replayable decision packets. The runs are exploratory, not proof of autonomous agency or an Icarus benchmark.

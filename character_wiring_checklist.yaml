@@ -129,7 +129,7 @@ meta:
   rules:
     - Direct scene observations only; never invent ambient stimulus.
     - Smell + taste blend into flavor; sustained sources adapt; fresh sensory cues trigger memory recall.
-    - While a touch sense trace is active, experience.stimulus.tactile_contact is zeroed; use senses.touch.
+    - While a touch sense trace is active, the runtime mirrors the sensed contact onto experience.stimulus.tactile_contact; hosts still report localized contact via senses.touch.
 
 8_decision_channels:
   general_rules:
@@ -199,7 +199,7 @@ meta:
     tactile_contact:
       key: experience.stimulus.tactile_contact
       shape: integer 0-100
-      when: Localized touch when no touch sense trace is active. Out-of-range values are silently dropped.
+      when: Localized touch when no touch sense trace is active; an active senses.touch trace is also mirrored onto this channel by the runtime. Out-of-range values are silently dropped.
     thermal_contact:
       key: experience.stimulus.thermal_contact
       shape: signed integer -100..100

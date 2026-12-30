@@ -129,7 +129,9 @@ def stage_maintenance(t):
         setattr(t, channel, felt_pleasure(t.stimulus, t.history, channel, t.remaining_pleasure))
     t.tactile_contact = felt_pleasure(t.stimulus, t.history, "tactile_contact", t.remaining_pleasure)
     if "touch" in t.sensory_history or "touch" in t.stimulus.get("senses", {}):
-        t.tactile_contact = 0
+        trace = t.sensory_history.get("touch") or {}
+        sensed = t.sensory_perception.get("touch", {}).get("intensity", trace.get("level", 0))
+        t.tactile_contact = max(t.tactile_contact, clamp(sensed))
     t.sexual_pleasure = (felt_pleasure(t.stimulus, t.history, "sexual_pleasure", t.remaining_pleasure)
                        if t.adult_eligible else 0)
     t.orgasm = False

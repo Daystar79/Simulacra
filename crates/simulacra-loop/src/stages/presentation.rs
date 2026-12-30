@@ -234,6 +234,9 @@ pub fn stage_presentation(t: &mut TickContext) -> Result<()> {
     let safety = phys::clamp_i(
         t.bond.get("emotional_safety").or_else(|| t.bond.get("trust")).and_then(|v| v.as_f64()).unwrap_or(0.0),
     ) as f64;
+    // The packet labels whether openness is the body's estimate or an explicit
+    // score, so the model knows an estimate can be overridden only deliberately.
+    let openness_is_estimate = t.stimulus.get("willingness_to_be_seen").is_none();
     let mut intimacy = 0i64;
     if safety > 0.0 {
         let willingness = get_f(&t.stimulus, "willingness_to_be_seen").unwrap_or_else(|| {
@@ -363,6 +366,7 @@ pub fn stage_presentation(t: &mut TickContext) -> Result<()> {
         t.target.clone(),
         json!({
             "intimacy": intimacy,
+            "openness_is_estimate": openness_is_estimate,
             "emotional_safety": safety as i64,
             "attraction_physical": t.phys_attr,
             "attraction_emotional": t.emot_attr,

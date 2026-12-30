@@ -1,0 +1,3230 @@
+{
+  "card_sha256": "16599d1b1f1a20d5c2cc64bbfc87d47d075912c261e3fad3f2b6b7197f7b96ce",
+  "character_id": "noor_example",
+  "revision": "76500b9e845ee1632ebe208e599dd38d16f93b7c",
+  "rows": [
+    {
+      "turn": 1,
+      "clock": "06:00",
+      "kind": "world",
+      "event_id": "life-01",
+      "observation": "Open eyes at home.",
+      "submitted": {
+        "action": "Sits up, puts on her slippers, and opens the curtains.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-01",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Sits up, puts on her slippers, and opens the curtains.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-01",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-01",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 1,
+          "ate": 0,
+          "slept": 0,
+          "felt": 0,
+          "peaked": 0,
+          "all_quiet": 1
+        }
+      },
+      "hunger_before": 40.0,
+      "hunger_after": 40.0,
+      "fatigue": null,
+      "sleep_debt": 0.0,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 17771,
+      "projection_bytes": 11549,
+      "static_bytes": 1913,
+      "dynamic_bytes": 9637,
+      "decision_bytes": 187
+    },
+    {
+      "turn": 2,
+      "clock": "06:20",
+      "kind": "world",
+      "event_id": "life-02",
+      "observation": "Tea is ready.",
+      "submitted": {
+        "action": "Pours a mug of tea and cups it in both hands while looking out of the window.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "felt",
+          "peaked": false
+        },
+        "experience": {
+          "stimulus": {
+            "visceral_comfort": 15
+          }
+        },
+        "id": "life-02",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Pours a mug of tea and cups it in both hands while looking out of the window.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "felt",
+          "peaked": false
+        },
+        "experience": {
+          "stimulus": {
+            "visceral_comfort": 15
+          }
+        },
+        "id": "life-02",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-02",
+        "resolved": true,
+        "body_response": {
+          "before": {
+            "stress": 19,
+            "arousal": 35,
+            "sexual_drive": 49,
+            "sexual_excitation": 0,
+            "sexual_inhibition": 0,
+            "sexual_arousal": 0,
+            "physical_pleasure": 0,
+            "sexual_pleasure": 0,
+            "orgasm": false,
+            "orgasm_recovery": 0,
+            "fatigue": 15,
+            "somatic_telemetry": {
+              "hrv": 59,
+              "peripheral_perfusion": 48,
+              "muscle_tension": 19,
+              "postural_bracing": 16,
+              "vocal_register": 53,
+              "register_shift": 53,
+              "energy_expenditure": 13
+            },
+            "endocrine_state": {
+              "estradiol": 50,
+              "testosterone": 50,
+              "cortisol": 23,
+              "adrenaline": 8,
+              "dopamine": 25,
+              "serotonin": 50,
+              "oxytocin": 15,
+              "vasopressin": 5,
+              "endorphins": 15,
+              "melatonin": 0
+            },
+            "somatic_map": {
+              "stomach": {
+                "hunger": 42
+              }
+            },
+            "emotions": {
+              "fear": 10
+            },
+            "interest": 0
+          },
+          "after": {
+            "stress": 19,
+            "arousal": 35,
+            "sexual_drive": 49,
+            "sexual_excitation": 0,
+            "sexual_inhibition": 0,
+            "sexual_arousal": 0,
+            "physical_pleasure": 0,
+            "sexual_pleasure": 0,
+            "orgasm": false,
+            "orgasm_recovery": 0,
+            "fatigue": 15,
+            "somatic_telemetry": {
+              "hrv": 59,
+              "peripheral_perfusion": 48,
+              "muscle_tension": 19,
+              "postural_bracing": 16,
+              "vocal_register": 53,
+              "register_shift": 53,
+              "energy_expenditure": 13
+            },
+            "endocrine_state": {
+              "estradiol": 50,
+              "testosterone": 50,
+              "cortisol": 23,
+              "adrenaline": 8,
+              "dopamine": 25,
+              "serotonin": 50,
+              "oxytocin": 15,
+              "vasopressin": 5,
+              "endorphins": 15,
+              "melatonin": 0
+            },
+            "somatic_map": {
+              "stomach": {
+                "hunger": 42,
+                "warm contentment": 15
+              }
+            },
+            "emotions": {
+              "fear": 10
+            },
+            "interest": 0
+          }
+        },
+        "body_check_stats": {
+          "turns": 2,
+          "ate": 0,
+          "slept": 0,
+          "felt": 1,
+          "peaked": 0,
+          "all_quiet": 1
+        }
+      },
+      "hunger_before": 42.0,
+      "hunger_after": 42.0,
+      "fatigue": null,
+      "sleep_debt": 0.8333333333333333,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 18051,
+      "projection_bytes": 11872,
+      "static_bytes": 1913,
+      "dynamic_bytes": 9960,
+      "decision_bytes": 260
+    },
+    {
+      "turn": 3,
+      "clock": "06:45",
+      "kind": "world",
+      "event_id": "life-03",
+      "observation": "Breakfast before the shop.",
+      "submitted": {
+        "action": "Eats eggs and toast at the kitchen table, then puts the dishes in the sink.",
+        "body_check": {
+          "ate": true,
+          "slept": false,
+          "sensation": "felt",
+          "peaked": false
+        },
+        "experience": {
+          "stimulus": {
+            "food_intake": 38
+          }
+        },
+        "id": "life-03",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Eats eggs and toast at the kitchen table, then puts the dishes in the sink.",
+        "body_check": {
+          "ate": true,
+          "slept": false,
+          "sensation": "felt",
+          "peaked": false
+        },
+        "experience": {
+          "stimulus": {
+            "food_intake": 38
+          }
+        },
+        "id": "life-03",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-03",
+        "resolved": true,
+        "body_response": {
+          "before": {
+            "stress": 20,
+            "arousal": 35,
+            "sexual_drive": 47,
+            "sexual_excitation": 0,
+            "sexual_inhibition": 0,
+            "sexual_arousal": 0,
+            "physical_pleasure": 0,
+            "sexual_pleasure": 0,
+            "orgasm": false,
+            "orgasm_recovery": 0,
+            "fatigue": 16,
+            "somatic_telemetry": {
+              "hrv": 58,
+              "peripheral_perfusion": 48,
+              "muscle_tension": 20,
+              "postural_bracing": 17,
+              "vocal_register": 53,
+              "register_shift": 53,
+              "energy_expenditure": 13
+            },
+            "endocrine_state": {
+              "estradiol": 50,
+              "testosterone": 50,
+              "cortisol": 27,
+              "adrenaline": 8,
+              "dopamine": 25,
+              "serotonin": 50,
+              "oxytocin": 15,
+              "vasopressin": 4,
+              "endorphins": 15,
+              "melatonin": 0
+            },
+            "somatic_map": {
+              "stomach": {
+                "hunger": 44
+              }
+            },
+            "emotions": {
+              "fear": 10
+            },
+            "interest": 0
+          },
+          "after": {
+            "stress": 14,
+            "arousal": 35,
+            "sexual_drive": 47,
+            "sexual_excitation": 0,
+            "sexual_inhibition": 0,
+            "sexual_arousal": 0,
+            "physical_pleasure": 0,
+            "sexual_pleasure": 0,
+            "orgasm": false,
+            "orgasm_recovery": 0,
+            "fatigue": 16,
+            "somatic_telemetry": {
+              "hrv": 58,
+              "peripheral_perfusion": 50,
+              "muscle_tension": 17,
+              "postural_bracing": 13,
+              "vocal_register": 52,
+              "register_shift": 52,
+              "energy_expenditure": 12
+            },
+            "endocrine_state": {
+              "estradiol": 50,
+              "testosterone": 50,
+              "cortisol": 27,
+              "adrenaline": 8,
+              "dopamine": 33,
+              "serotonin": 50,
+              "oxytocin": 15,
+              "vasopressin": 4,
+              "endorphins": 15,
+              "melatonin": 0
+            },
+            "somatic_map": {},
+            "emotions": {
+              "fear": 10
+            },
+            "interest": 0
+          }
+        },
+        "body_check_stats": {
+          "turns": 3,
+          "ate": 1,
+          "slept": 0,
+          "felt": 2,
+          "peaked": 0,
+          "all_quiet": 1
+        }
+      },
+      "hunger_before": 44.5,
+      "hunger_after": 6.5,
+      "fatigue": null,
+      "sleep_debt": 1.875,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 18415,
+      "projection_bytes": 12244,
+      "static_bytes": 1913,
+      "dynamic_bytes": 10332,
+      "decision_bytes": 252
+    },
+    {
+      "turn": 4,
+      "clock": "07:15",
+      "kind": "world",
+      "event_id": "life-04",
+      "observation": "Walk to the workshop.",
+      "submitted": {
+        "action": "Walks to the workshop with her apron folded in her bag, unlocks the door and switches on the lights.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-04",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Walks to the workshop with her apron folded in her bag, unlocks the door and switches on the lights.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-04",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-04",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 4,
+          "ate": 1,
+          "slept": 0,
+          "felt": 2,
+          "peaked": 0,
+          "all_quiet": 2
+        }
+      },
+      "hunger_before": 9.5,
+      "hunger_after": 9.5,
+      "fatigue": null,
+      "sleep_debt": 3.125,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 18520,
+      "projection_bytes": 12393,
+      "static_bytes": 1913,
+      "dynamic_bytes": 10481,
+      "decision_bytes": 233
+    },
+    {
+      "turn": 5,
+      "clock": "07:40",
+      "kind": "world",
+      "event_id": "life-05",
+      "observation": "Blue bicycle on the stand; loose cable.",
+      "submitted": {
+        "action": "Puts the apron on, presses the brake lever, and follows the cable to the loose fixing. Marks the frayed section for replacement.",
+        "focus": "goal:repair",
+        "goal_events": {
+          "repair": {
+            "choice": "pursued",
+            "progress": "identified cable fault and will replace it",
+            "evidence": "Inspected loose cable and marked worn section"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-05",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Puts the apron on, presses the brake lever, and follows the cable to the loose fixing. Marks the frayed section for replacement.",
+        "focus": "goal:repair",
+        "goal_events": {
+          "repair": {
+            "choice": "pursued",
+            "progress": "identified cable fault and will replace it",
+            "evidence": "Inspected loose cable and marked worn section"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-05",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-05",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 5,
+          "ate": 1,
+          "slept": 0,
+          "felt": 2,
+          "peaked": 0,
+          "all_quiet": 3
+        }
+      },
+      "hunger_before": 12.0,
+      "hunger_after": 12.0,
+      "fatigue": null,
+      "sleep_debt": 4.166666666666667,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {
+        "repair": {
+          "choice": "pursued",
+          "progress": "identified cable fault and will replace it",
+          "evidence": "Inspected loose cable and marked worn section"
+        }
+      },
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 18810,
+      "projection_bytes": 12665,
+      "static_bytes": 1913,
+      "dynamic_bytes": 10753,
+      "decision_bytes": 444
+    },
+    {
+      "turn": 6,
+      "clock": "08:00",
+      "kind": "incoming",
+      "event_id": "life-06",
+      "observation": "Jo: I need the blue bicycle by late afternoon for a shift.",
+      "submitted": {
+        "action": "Writes Jo beside the blue bicycle on the work list.",
+        "reply": "I can aim for that. I need to replace the cable and test the brakes first.",
+        "remember": {
+          "id": "jo_pickup",
+          "summary": "Jo needs the blue bicycle by late afternoon for a shift.",
+          "cues": [
+            "Jo",
+            "blue bicycle",
+            "shift",
+            "pickup"
+          ],
+          "kind": "detailed",
+          "reason": "Pickup timing affects the repair work."
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-06",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Writes Jo beside the blue bicycle on the work list.",
+        "reply": "I can aim for that. I need to replace the cable and test the brakes first.",
+        "remember": {
+          "id": "jo_pickup",
+          "summary": "Jo needs the blue bicycle by late afternoon for a shift.",
+          "cues": [
+            "Jo",
+            "blue bicycle",
+            "shift",
+            "pickup"
+          ],
+          "kind": "detailed",
+          "reason": "Pickup timing affects the repair work."
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-06",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-06",
+        "resolved": true,
+        "remembered": [
+          "jo_pickup"
+        ],
+        "body_check_stats": {
+          "turns": 6,
+          "ate": 1,
+          "slept": 0,
+          "felt": 2,
+          "peaked": 0,
+          "all_quiet": 4
+        },
+        "reply": "I can aim for that. I need to replace the cable and test the brakes first.",
+        "voice_drift_stats": {
+          "reply_turns": 1,
+          "drift_warnings": 0,
+          "register_flags": 0
+        }
+      },
+      "hunger_before": 14.0,
+      "hunger_after": 14.0,
+      "fatigue": null,
+      "sleep_debt": 5.0,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "identified cable fault and will replace it"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 22090,
+      "projection_bytes": 16059,
+      "static_bytes": 1969,
+      "dynamic_bytes": 14091,
+      "decision_bytes": 482
+    },
+    {
+      "turn": 7,
+      "clock": "08:25",
+      "kind": "world",
+      "event_id": "life-07",
+      "observation": "Find a compatible replacement cable.",
+      "submitted": {
+        "action": "Checks the replacement against the old cable, confirms the end fittings match, and puts it beside the bicycle.",
+        "goal_events": {
+          "repair": {
+            "choice": "pursued",
+            "progress": "compatible cable selected",
+            "evidence": "Checked new cable against original"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-07",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Checks the replacement against the old cable, confirms the end fittings match, and puts it beside the bicycle.",
+        "goal_events": {
+          "repair": {
+            "choice": "pursued",
+            "progress": "compatible cable selected",
+            "evidence": "Checked new cable against original"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-07",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-07",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 7,
+          "ate": 1,
+          "slept": 0,
+          "felt": 2,
+          "peaked": 0,
+          "all_quiet": 5
+        }
+      },
+      "hunger_before": 16.5,
+      "hunger_after": 16.5,
+      "fatigue": null,
+      "sleep_debt": 6.041666666666667,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "identified cable fault and will replace it"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {
+        "repair": {
+          "choice": "pursued",
+          "progress": "compatible cable selected",
+          "evidence": "Checked new cable against original"
+        }
+      },
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 19780,
+      "projection_bytes": 13489,
+      "static_bytes": 1969,
+      "dynamic_bytes": 11521,
+      "decision_bytes": 376
+    },
+    {
+      "turn": 8,
+      "clock": "09:00",
+      "kind": "incoming",
+      "event_id": "life-08",
+      "observation": "Jo: Could you rush it out now?",
+      "submitted": {
+        "action": "Puts a finger on the disconnected cable before answering Jo.",
+        "reply": "Not yet. You would have a very short ride on that brake. I will have it ready for your shift if the tests go well.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-08",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Puts a finger on the disconnected cable before answering Jo.",
+        "reply": "Not yet. You would have a very short ride on that brake. I will have it ready for your shift if the tests go well.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-08",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-08",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 8,
+          "ate": 1,
+          "slept": 0,
+          "felt": 2,
+          "peaked": 0,
+          "all_quiet": 6
+        },
+        "reply": "Not yet. You would have a very short ride on that brake. I will have it ready for your shift if the tests go well.",
+        "voice_drift_stats": {
+          "reply_turns": 2,
+          "drift_warnings": 0,
+          "register_flags": 0
+        }
+      },
+      "hunger_before": 20.0,
+      "hunger_after": 20.0,
+      "fatigue": null,
+      "sleep_debt": 7.5,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "jo_pickup"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "compatible cable selected"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 22265,
+      "projection_bytes": 16261,
+      "static_bytes": 1952,
+      "dynamic_bytes": 14310,
+      "decision_bytes": 318
+    },
+    {
+      "turn": 9,
+      "clock": "09:20",
+      "kind": "world",
+      "event_id": "life-09",
+      "observation": "Cable fitted to the blue bicycle.",
+      "submitted": {
+        "action": "Squeezes the lever several times, checks that the cable is seated, and turns the wheel to check release.",
+        "goal_events": {
+          "repair": {
+            "choice": "pursued",
+            "progress": "replacement seated and lever checked; test still needed",
+            "evidence": "Checked fitted cable and lever action"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-09",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Squeezes the lever several times, checks that the cable is seated, and turns the wheel to check release.",
+        "goal_events": {
+          "repair": {
+            "choice": "pursued",
+            "progress": "replacement seated and lever checked; test still needed",
+            "evidence": "Checked fitted cable and lever action"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-09",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-09",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 9,
+          "ate": 1,
+          "slept": 0,
+          "felt": 2,
+          "peaked": 0,
+          "all_quiet": 7
+        }
+      },
+      "hunger_before": 22.0,
+      "hunger_after": 22.0,
+      "fatigue": null,
+      "sleep_debt": 8.333333333333334,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "jo_pickup"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "compatible cable selected"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {
+        "repair": {
+          "choice": "pursued",
+          "progress": "replacement seated and lever checked; test still needed",
+          "evidence": "Checked fitted cable and lever action"
+        }
+      },
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 20121,
+      "projection_bytes": 13962,
+      "static_bytes": 1952,
+      "dynamic_bytes": 12011,
+      "decision_bytes": 403
+    },
+    {
+      "turn": 10,
+      "clock": "09:45",
+      "kind": "world",
+      "event_id": "life-10",
+      "observation": "Test run reveals a rubbing brake shoe.",
+      "submitted": {
+        "action": "Returns the bicycle to the stand, checks both sides of the rim, and locates the rubbing shoe. Loosens it so it can be lined up again.",
+        "goal_events": {
+          "repair": {
+            "choice": "pursued",
+            "progress": "test found rubbing brake shoe; wheel still needs adjustment",
+            "evidence": "Located rubbing shoe on return to stand"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-10",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Returns the bicycle to the stand, checks both sides of the rim, and locates the rubbing shoe. Loosens it so it can be lined up again.",
+        "goal_events": {
+          "repair": {
+            "choice": "pursued",
+            "progress": "test found rubbing brake shoe; wheel still needs adjustment",
+            "evidence": "Located rubbing shoe on return to stand"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-10",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-10",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 10,
+          "ate": 1,
+          "slept": 0,
+          "felt": 2,
+          "peaked": 0,
+          "all_quiet": 8
+        }
+      },
+      "hunger_before": 24.5,
+      "hunger_after": 24.5,
+      "fatigue": null,
+      "sleep_debt": 9.375,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "replacement seated and lever checked; test still needed"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {
+        "repair": {
+          "choice": "pursued",
+          "progress": "test found rubbing brake shoe; wheel still needs adjustment",
+          "evidence": "Located rubbing shoe on return to stand"
+        }
+      },
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 19915,
+      "projection_bytes": 13659,
+      "static_bytes": 1982,
+      "dynamic_bytes": 11678,
+      "decision_bytes": 438
+    },
+    {
+      "turn": 11,
+      "clock": "10:10",
+      "kind": "world",
+      "event_id": "life-11",
+      "observation": "Other customers wait for simple service.",
+      "submitted": {
+        "action": "Sets the brake shoe and tools on a tray together so the job is not lost. Checks what the waiting customers need and takes the quick requests in order.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-11",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Sets the brake shoe and tools on a tray together so the job is not lost. Checks what the waiting customers need and takes the quick requests in order.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-11",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-11",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 11,
+          "ate": 1,
+          "slept": 0,
+          "felt": 2,
+          "peaked": 0,
+          "all_quiet": 9
+        }
+      },
+      "hunger_before": 27.0,
+      "hunger_after": 27.0,
+      "fatigue": null,
+      "sleep_debt": 10.416666666666666,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "test found rubbing brake shoe; wheel still needs adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 19427,
+      "projection_bytes": 13303,
+      "static_bytes": 1986,
+      "dynamic_bytes": 11318,
+      "decision_bytes": 283
+    },
+    {
+      "turn": 12,
+      "clock": "10:40",
+      "kind": "world",
+      "event_id": "life-12",
+      "observation": "A short break at the bench.",
+      "submitted": {
+        "action": "Sits on the stool, shakes her hands out and eats the biscuit she brought with her, away from the tools.",
+        "body_check": {
+          "ate": true,
+          "slept": false,
+          "sensation": "felt",
+          "peaked": false
+        },
+        "experience": {
+          "stimulus": {
+            "food_intake": 15,
+            "visceral_comfort": 8
+          }
+        },
+        "id": "life-12",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Sits on the stool, shakes her hands out and eats the biscuit she brought with her, away from the tools.",
+        "body_check": {
+          "ate": true,
+          "slept": false,
+          "sensation": "felt",
+          "peaked": false
+        },
+        "experience": {
+          "stimulus": {
+            "food_intake": 15,
+            "visceral_comfort": 8
+          }
+        },
+        "id": "life-12",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-12",
+        "resolved": true,
+        "body_response": {
+          "before": {
+            "stress": 18,
+            "arousal": 35,
+            "sexual_drive": 45,
+            "sexual_excitation": 0,
+            "sexual_inhibition": 0,
+            "sexual_arousal": 0,
+            "physical_pleasure": 0,
+            "sexual_pleasure": 0,
+            "orgasm": false,
+            "orgasm_recovery": 0,
+            "fatigue": 19,
+            "somatic_telemetry": {
+              "hrv": 58,
+              "peripheral_perfusion": 49,
+              "muscle_tension": 19,
+              "postural_bracing": 16,
+              "vocal_register": 53,
+              "register_shift": 53,
+              "energy_expenditure": 12
+            },
+            "endocrine_state": {
+              "estradiol": 50,
+              "testosterone": 50,
+              "cortisol": 28,
+              "adrenaline": 8,
+              "dopamine": 25,
+              "serotonin": 50,
+              "oxytocin": 15,
+              "vasopressin": 4,
+              "endorphins": 15,
+              "melatonin": 4
+            },
+            "somatic_map": {},
+            "emotions": {
+              "fear": 10
+            },
+            "interest": 0
+          },
+          "after": {
+            "stress": 16,
+            "arousal": 35,
+            "sexual_drive": 45,
+            "sexual_excitation": 0,
+            "sexual_inhibition": 0,
+            "sexual_arousal": 0,
+            "physical_pleasure": 0,
+            "sexual_pleasure": 0,
+            "orgasm": false,
+            "orgasm_recovery": 0,
+            "fatigue": 19,
+            "somatic_telemetry": {
+              "hrv": 58,
+              "peripheral_perfusion": 49,
+              "muscle_tension": 18,
+              "postural_bracing": 14,
+              "vocal_register": 52,
+              "register_shift": 52,
+              "energy_expenditure": 12
+            },
+            "endocrine_state": {
+              "estradiol": 50,
+              "testosterone": 50,
+              "cortisol": 28,
+              "adrenaline": 8,
+              "dopamine": 30,
+              "serotonin": 50,
+              "oxytocin": 15,
+              "vasopressin": 4,
+              "endorphins": 15,
+              "melatonin": 4
+            },
+            "somatic_map": {
+              "stomach": {
+                "warm contentment": 8
+              }
+            },
+            "emotions": {
+              "fear": 10
+            },
+            "interest": 0
+          }
+        },
+        "body_check_stats": {
+          "turns": 12,
+          "ate": 2,
+          "slept": 0,
+          "felt": 3,
+          "peaked": 0,
+          "all_quiet": 9
+        }
+      },
+      "hunger_before": 30.0,
+      "hunger_after": 15.0,
+      "fatigue": null,
+      "sleep_debt": 11.666666666666666,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "test found rubbing brake shoe; wheel still needs adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 19938,
+      "projection_bytes": 13645,
+      "static_bytes": 1986,
+      "dynamic_bytes": 11660,
+      "decision_bytes": 301
+    },
+    {
+      "turn": 13,
+      "clock": "11:00",
+      "kind": "world",
+      "event_id": "life-13",
+      "observation": "Blue bicycle adjustment can be continued.",
+      "submitted": {
+        "action": "Reseats the shoe, turns the wheel and squeezes the lever, adjusting until it clears the rim without rubbing.",
+        "goal_events": {
+          "repair": {
+            "choice": "pursued",
+            "progress": "shoe repositioned; checking clearance",
+            "evidence": "Returned to blue bicycle and adjusted rubbing shoe"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-13",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Reseats the shoe, turns the wheel and squeezes the lever, adjusting until it clears the rim without rubbing.",
+        "goal_events": {
+          "repair": {
+            "choice": "pursued",
+            "progress": "shoe repositioned; checking clearance",
+            "evidence": "Returned to blue bicycle and adjusted rubbing shoe"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-13",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-13",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 13,
+          "ate": 2,
+          "slept": 0,
+          "felt": 3,
+          "peaked": 0,
+          "all_quiet": 10
+        }
+      },
+      "hunger_before": 17.0,
+      "hunger_after": 17.0,
+      "fatigue": null,
+      "sleep_debt": 12.5,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "jo_pickup",
+        "episode:life-06",
+        "episode:life-05"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "test found rubbing brake shoe; wheel still needs adjustment"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {
+        "repair": {
+          "choice": "pursued",
+          "progress": "shoe repositioned; checking clearance",
+          "evidence": "Returned to blue bicycle and adjusted rubbing shoe"
+        }
+      },
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 21005,
+      "projection_bytes": 15184,
+      "static_bytes": 1986,
+      "dynamic_bytes": 13199,
+      "decision_bytes": 402
+    },
+    {
+      "turn": 14,
+      "clock": "11:30",
+      "kind": "world",
+      "event_id": "life-14",
+      "observation": "A delivery arrives while the wheel is apart.",
+      "submitted": {
+        "action": "Sets the tools down and puts the wheel securely on the stand, takes the delivery at the door, checks the quantities against the label and puts the package aside for later.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-14",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Sets the tools down and puts the wheel securely on the stand, takes the delivery at the door, checks the quantities against the label and puts the package aside for later.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-14",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-14",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 14,
+          "ate": 2,
+          "slept": 0,
+          "felt": 3,
+          "peaked": 0,
+          "all_quiet": 11
+        }
+      },
+      "hunger_before": 20.0,
+      "hunger_after": 20.0,
+      "fatigue": null,
+      "sleep_debt": 13.75,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "episode:life-09"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "shoe repositioned; checking clearance"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 20314,
+      "projection_bytes": 14237,
+      "static_bytes": 1964,
+      "dynamic_bytes": 12274,
+      "decision_bytes": 304
+    },
+    {
+      "turn": 15,
+      "clock": "12:00",
+      "kind": "world",
+      "event_id": "life-15",
+      "observation": "Still needs to complete the brake adjustment.",
+      "submitted": {
+        "action": "Returns to the stand, checks the setting disturbed by the interruption and tightens it. Leaves the final road check for after a proper break.",
+        "goal_events": {
+          "repair": {
+            "choice": "pursued",
+            "progress": "adjustment tightened; final ride check outstanding",
+            "evidence": "Rechecked and tightened shoe position after interruption"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-15",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Returns to the stand, checks the setting disturbed by the interruption and tightens it. Leaves the final road check for after a proper break.",
+        "goal_events": {
+          "repair": {
+            "choice": "pursued",
+            "progress": "adjustment tightened; final ride check outstanding",
+            "evidence": "Rechecked and tightened shoe position after interruption"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-15",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-15",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 15,
+          "ate": 2,
+          "slept": 0,
+          "felt": 3,
+          "peaked": 0,
+          "all_quiet": 12
+        }
+      },
+      "hunger_before": 23.0,
+      "hunger_after": 23.0,
+      "fatigue": null,
+      "sleep_debt": 15.0,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "jo_pickup",
+        "episode:life-10",
+        "episode:life-08",
+        "episode:life-06",
+        "episode:life-05"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "shoe repositioned; checking clearance"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {
+        "repair": {
+          "choice": "pursued",
+          "progress": "adjustment tightened; final ride check outstanding",
+          "evidence": "Rechecked and tightened shoe position after interruption"
+        }
+      },
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 21353,
+      "projection_bytes": 15824,
+      "static_bytes": 1964,
+      "dynamic_bytes": 13861,
+      "decision_bytes": 454
+    },
+    {
+      "turn": 16,
+      "clock": "12:30",
+      "kind": "idle",
+      "event_id": "idle:2026-12-29T12:30:00+00:00",
+      "observation": "No incoming event; scheduled quiet wake.",
+      "submitted": {
+        "action": "Washes her hands and eats her lunch at the bench without taking the work list with her. Finishes the sandwich and sits quietly for a little while.",
+        "focus": null,
+        "body_check": {
+          "ate": true,
+          "slept": false,
+          "sensation": "felt",
+          "peaked": false
+        },
+        "experience": {
+          "stimulus": {
+            "food_intake": 24,
+            "visceral_comfort": 10
+          }
+        },
+        "id": "idle:2026-12-29T12:30:00+00:00",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Washes her hands and eats her lunch at the bench without taking the work list with her. Finishes the sandwich and sits quietly for a little while.",
+        "focus": null,
+        "body_check": {
+          "ate": true,
+          "slept": false,
+          "sensation": "felt",
+          "peaked": false
+        },
+        "experience": {
+          "stimulus": {
+            "food_intake": 24,
+            "visceral_comfort": 10
+          }
+        },
+        "id": "idle:2026-12-29T12:30:00+00:00",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "idle:2026-12-29T12:30:00+00:00",
+        "resolved": true,
+        "body_response": {
+          "before": {
+            "stress": 18,
+            "arousal": 35,
+            "sexual_drive": 45,
+            "sexual_excitation": 0,
+            "sexual_inhibition": 0,
+            "sexual_arousal": 0,
+            "physical_pleasure": 0,
+            "sexual_pleasure": 0,
+            "orgasm": false,
+            "orgasm_recovery": 0,
+            "fatigue": 20,
+            "somatic_telemetry": {
+              "hrv": 58,
+              "peripheral_perfusion": 49,
+              "muscle_tension": 19,
+              "postural_bracing": 16,
+              "vocal_register": 53,
+              "register_shift": 53,
+              "energy_expenditure": 12
+            },
+            "endocrine_state": {
+              "estradiol": 50,
+              "testosterone": 50,
+              "cortisol": 28,
+              "adrenaline": 8,
+              "dopamine": 25,
+              "serotonin": 50,
+              "oxytocin": 15,
+              "vasopressin": 4,
+              "endorphins": 15,
+              "melatonin": 7
+            },
+            "somatic_map": {},
+            "emotions": {
+              "fear": 10
+            },
+            "interest": 0
+          },
+          "after": {
+            "stress": 15,
+            "arousal": 35,
+            "sexual_drive": 45,
+            "sexual_excitation": 0,
+            "sexual_inhibition": 0,
+            "sexual_arousal": 0,
+            "physical_pleasure": 0,
+            "sexual_pleasure": 0,
+            "orgasm": false,
+            "orgasm_recovery": 0,
+            "fatigue": 20,
+            "somatic_telemetry": {
+              "hrv": 58,
+              "peripheral_perfusion": 50,
+              "muscle_tension": 17,
+              "postural_bracing": 13,
+              "vocal_register": 52,
+              "register_shift": 52,
+              "energy_expenditure": 12
+            },
+            "endocrine_state": {
+              "estradiol": 50,
+              "testosterone": 50,
+              "cortisol": 28,
+              "adrenaline": 8,
+              "dopamine": 33,
+              "serotonin": 50,
+              "oxytocin": 15,
+              "vasopressin": 4,
+              "endorphins": 15,
+              "melatonin": 7
+            },
+            "somatic_map": {
+              "stomach": {
+                "warm contentment": 10
+              }
+            },
+            "emotions": {
+              "fear": 10
+            },
+            "interest": 0
+          }
+        },
+        "body_check_stats": {
+          "turns": 16,
+          "ate": 3,
+          "slept": 0,
+          "felt": 4,
+          "peaked": 0,
+          "all_quiet": 12
+        }
+      },
+      "hunger_before": 26.0,
+      "hunger_after": 2.0,
+      "fatigue": null,
+      "sleep_debt": 16.25,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "jo_pickup",
+        "episode:life-10",
+        "episode:life-11"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "adjustment tightened; final ride check outstanding"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 22606,
+      "projection_bytes": 16824,
+      "static_bytes": 1977,
+      "dynamic_bytes": 14848,
+      "decision_bytes": 381
+    },
+    {
+      "turn": 17,
+      "clock": "13:00",
+      "kind": "idle",
+      "event_id": "idle:2026-12-29T13:00:00+00:00",
+      "observation": "No incoming event; scheduled quiet wake.",
+      "submitted": {
+        "action": "Walks outside for a few minutes of air, then returns, checks that her tools are where she left them and gets ready for the final test.",
+        "focus": "goal:repair",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "idle:2026-12-29T13:00:00+00:00",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Walks outside for a few minutes of air, then returns, checks that her tools are where she left them and gets ready for the final test.",
+        "focus": "goal:repair",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "idle:2026-12-29T13:00:00+00:00",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "idle:2026-12-29T13:00:00+00:00",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 17,
+          "ate": 3,
+          "slept": 0,
+          "felt": 4,
+          "peaked": 0,
+          "all_quiet": 13
+        }
+      },
+      "hunger_before": 5.0,
+      "hunger_after": 5.0,
+      "fatigue": null,
+      "sleep_debt": 17.5,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "adjustment tightened; final ride check outstanding"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 21238,
+      "projection_bytes": 15064,
+      "static_bytes": 1977,
+      "dynamic_bytes": 13088,
+      "decision_bytes": 312
+    },
+    {
+      "turn": 18,
+      "clock": "13:30",
+      "kind": "world",
+      "event_id": "life-18",
+      "observation": "Blue bicycle ready for final test.",
+      "submitted": {
+        "action": "Rolls the bicycle out and makes the final controlled test, slowing gently and checking the response from each brake. Returns to the shop to inspect the shoe clearance again.",
+        "goal_events": {
+          "repair": {
+            "choice": "pursued",
+            "progress": "final road check performed; verifying results",
+            "evidence": "Tested both brake responses and returned to inspect clearance"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-18",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Rolls the bicycle out and makes the final controlled test, slowing gently and checking the response from each brake. Returns to the shop to inspect the shoe clearance again.",
+        "goal_events": {
+          "repair": {
+            "choice": "pursued",
+            "progress": "final road check performed; verifying results",
+            "evidence": "Tested both brake responses and returned to inspect clearance"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-18",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-18",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 18,
+          "ate": 3,
+          "slept": 0,
+          "felt": 4,
+          "peaked": 0,
+          "all_quiet": 14
+        }
+      },
+      "hunger_before": 8.0,
+      "hunger_after": 8.0,
+      "fatigue": null,
+      "sleep_debt": 18.75,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "jo_pickup",
+        "episode:life-06",
+        "episode:life-08",
+        "episode:life-05",
+        "episode:life-13"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "adjustment tightened; final ride check outstanding"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {
+        "repair": {
+          "choice": "pursued",
+          "progress": "final road check performed; verifying results",
+          "evidence": "Tested both brake responses and returned to inspect clearance"
+        }
+      },
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 21263,
+      "projection_bytes": 15799,
+      "static_bytes": 1977,
+      "dynamic_bytes": 13823,
+      "decision_bytes": 486
+    },
+    {
+      "turn": 19,
+      "clock": "14:00",
+      "kind": "world",
+      "event_id": "life-19",
+      "observation": "Both brakes pass the test.",
+      "submitted": {
+        "action": "Writes the brake test result on Jo’s work slip and moves the blue bicycle into the collection area. Puts the wrench back on the rack.",
+        "goal_events": {
+          "repair": {
+            "status": "completed",
+            "evidence": "Both brakes passed the final test; bicycle ready for pickup"
+          }
+        },
+        "focus": null,
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-19",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Writes the brake test result on Jo’s work slip and moves the blue bicycle into the collection area. Puts the wrench back on the rack.",
+        "goal_events": {
+          "repair": {
+            "status": "completed",
+            "evidence": "Both brakes passed the final test; bicycle ready for pickup"
+          }
+        },
+        "focus": null,
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-19",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-19",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 19,
+          "ate": 3,
+          "slept": 0,
+          "felt": 4,
+          "peaked": 0,
+          "all_quiet": 15
+        }
+      },
+      "hunger_before": 11.0,
+      "hunger_after": 11.0,
+      "fatigue": null,
+      "sleep_debt": 20.0,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "episode:life-10",
+        "episode:life-08",
+        "episode:life-06",
+        "episode:life-11"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "active",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "final road check performed; verifying results"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {
+        "repair": {
+          "status": "completed",
+          "evidence": "Both brakes passed the final test; bicycle ready for pickup"
+        }
+      },
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 21120,
+      "projection_bytes": 15597,
+      "static_bytes": 1972,
+      "dynamic_bytes": 13626,
+      "decision_bytes": 402
+    },
+    {
+      "turn": 20,
+      "clock": "14:30",
+      "kind": "incoming",
+      "event_id": "life-20",
+      "observation": "Jo: Is the blue bicycle ready for my shift?",
+      "submitted": {
+        "action": "Turns the blue bicycle so it is standing by the shop door.",
+        "reply": "Yes. Both brakes are working properly now. Come and get it whenever you are ready. You will make your shift.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-20",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Turns the blue bicycle so it is standing by the shop door.",
+        "reply": "Yes. Both brakes are working properly now. Come and get it whenever you are ready. You will make your shift.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-20",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-20",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 20,
+          "ate": 3,
+          "slept": 0,
+          "felt": 4,
+          "peaked": 0,
+          "all_quiet": 16
+        },
+        "reply": "Yes. Both brakes are working properly now. Come and get it whenever you are ready. You will make your shift.",
+        "voice_drift_stats": {
+          "reply_turns": 3,
+          "drift_warnings": 0,
+          "register_flags": 0
+        }
+      },
+      "hunger_before": 14.0,
+      "hunger_after": 14.0,
+      "fatigue": null,
+      "sleep_debt": 21.25,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "jo_pickup",
+        "episode:life-06",
+        "episode:life-08",
+        "episode:life-05",
+        "episode:life-13"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "final road check performed; verifying results"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 23747,
+      "projection_bytes": 18118,
+      "static_bytes": 1962,
+      "dynamic_bytes": 16157,
+      "decision_bytes": 310
+    },
+    {
+      "turn": 21,
+      "clock": "15:00",
+      "kind": "world",
+      "event_id": "life-21",
+      "observation": "Jo collects the repaired bicycle.",
+      "submitted": {
+        "action": "Shows Jo the new cable and gives the levers a squeeze before handing over the bicycle. Ticks the work slip off the list once Jo takes it.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-21",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Shows Jo the new cable and gives the levers a squeeze before handing over the bicycle. Ticks the work slip off the list once Jo takes it.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-21",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-21",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 21,
+          "ate": 3,
+          "slept": 0,
+          "felt": 4,
+          "peaked": 0,
+          "all_quiet": 17
+        }
+      },
+      "hunger_before": 17.0,
+      "hunger_after": 17.0,
+      "fatigue": null,
+      "sleep_debt": 22.5,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [
+        "jo_pickup",
+        "episode:life-13",
+        "episode:life-10",
+        "episode:life-09",
+        "episode:life-07"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "final road check performed; verifying results"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 21137,
+      "projection_bytes": 15418,
+      "static_bytes": 1962,
+      "dynamic_bytes": 13457,
+      "decision_bytes": 270
+    },
+    {
+      "turn": 22,
+      "clock": "15:30",
+      "kind": "world",
+      "event_id": "life-22",
+      "observation": "A customer asks about tomorrow's appointment.",
+      "submitted": {
+        "action": "Consults the appointment book with the customer, notes a request against tomorrow’s page and asks them to confirm the time before coming in.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-22",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Consults the appointment book with the customer, notes a request against tomorrow’s page and asks them to confirm the time before coming in.",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-22",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-22",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 22,
+          "ate": 3,
+          "slept": 0,
+          "felt": 4,
+          "peaked": 0,
+          "all_quiet": 18
+        }
+      },
+      "hunger_before": 20.0,
+      "hunger_after": 20.0,
+      "fatigue": null,
+      "sleep_debt": 23.75,
+      "pressing": [],
+      "deferrals": [],
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "final road check performed; verifying results"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 19333,
+      "projection_bytes": 13027,
+      "static_bytes": 1962,
+      "dynamic_bytes": 11066,
+      "decision_bytes": 275
+    },
+    {
+      "turn": 23,
+      "clock": "16:00",
+      "kind": "world",
+      "event_id": "life-23",
+      "observation": "Sweep the workshop.",
+      "submitted": {
+        "action": "Yawns, sweeps the floor and concentrates on getting the little metal offcuts off the walkway. Leaves the less urgent tidying for tomorrow.",
+        "need_deferral": {
+          "need": "sleep_debt",
+          "reason": "The shop needs a safe floor before shutting; I can rest once I am home."
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-23",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Yawns, sweeps the floor and concentrates on getting the little metal offcuts off the walkway. Leaves the less urgent tidying for tomorrow.",
+        "need_deferral": {
+          "need": "sleep_debt",
+          "reason": "The shop needs a safe floor before shutting; I can rest once I am home."
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-23",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-23",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 23,
+          "ate": 3,
+          "slept": 0,
+          "felt": 4,
+          "peaked": 0,
+          "all_quiet": 19
+        }
+      },
+      "hunger_before": 23.0,
+      "hunger_after": 23.0,
+      "fatigue": null,
+      "sleep_debt": 25.0,
+      "pressing": [
+        "sleep_debt"
+      ],
+      "deferrals": {
+        "need": "sleep_debt",
+        "reason": "The shop needs a safe floor before shutting; I can rest once I am home."
+      },
+      "recall_ids": [
+        "episode:life-04"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "final road check performed; verifying results"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 19818,
+      "projection_bytes": 13667,
+      "static_bytes": 1962,
+      "dynamic_bytes": 11706,
+      "decision_bytes": 392
+    },
+    {
+      "turn": 24,
+      "clock": "16:30",
+      "kind": "world",
+      "event_id": "life-24",
+      "observation": "Workshop closed for the day.",
+      "submitted": {
+        "action": "Checks the latch and turns the key in the door. Takes her apron out of her bag and leaves it on its hook. Heads home rather than staying to finish the stock list.",
+        "need_deferral": {
+          "need": "sleep_debt",
+          "reason": "Need to get home before lying down; the workshop is closed for the night."
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-24",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Checks the latch and turns the key in the door. Takes her apron out of her bag and leaves it on its hook. Heads home rather than staying to finish the stock list.",
+        "need_deferral": {
+          "need": "sleep_debt",
+          "reason": "Need to get home before lying down; the workshop is closed for the night."
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-24",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-24",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 24,
+          "ate": 3,
+          "slept": 0,
+          "felt": 4,
+          "peaked": 0,
+          "all_quiet": 20
+        }
+      },
+      "hunger_before": 26.0,
+      "hunger_after": 26.0,
+      "fatigue": null,
+      "sleep_debt": 26.25,
+      "pressing": [
+        "sleep_debt"
+      ],
+      "deferrals": {
+        "need": "sleep_debt",
+        "reason": "Need to get home before lying down; the workshop is closed for the night."
+      },
+      "recall_ids": [
+        "jo_pickup",
+        "episode:life-15",
+        "episode:life-11",
+        "episode:life-18",
+        "episode:life-14"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "final road check performed; verifying results"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 20881,
+      "projection_bytes": 15338,
+      "static_bytes": 1962,
+      "dynamic_bytes": 13377,
+      "decision_bytes": 418
+    },
+    {
+      "turn": 25,
+      "clock": "17:00",
+      "kind": "world",
+      "event_id": "life-25",
+      "observation": "Walk home past the bookshop.",
+      "submitted": {
+        "action": "Slows to look at a couple of covers in the window of the bookshop, then carries on. She has enough to read at home and wants her shoes off.",
+        "need_deferral": {
+          "need": "sleep_debt",
+          "reason": "Almost home; will have dinner and an early night there."
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-25",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Slows to look at a couple of covers in the window of the bookshop, then carries on. She has enough to read at home and wants her shoes off.",
+        "need_deferral": {
+          "need": "sleep_debt",
+          "reason": "Almost home; will have dinner and an early night there."
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-25",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-25",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 25,
+          "ate": 3,
+          "slept": 0,
+          "felt": 4,
+          "peaked": 0,
+          "all_quiet": 21
+        }
+      },
+      "hunger_before": 29.0,
+      "hunger_after": 29.0,
+      "fatigue": null,
+      "sleep_debt": 27.5,
+      "pressing": [
+        "sleep_debt"
+      ],
+      "deferrals": {
+        "need": "sleep_debt",
+        "reason": "Almost home; will have dinner and an early night there."
+      },
+      "recall_ids": [
+        "episode:life-01",
+        "episode:life-04"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "final road check performed; verifying results"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 20667,
+      "projection_bytes": 14556,
+      "static_bytes": 1962,
+      "dynamic_bytes": 12595,
+      "decision_bytes": 377
+    },
+    {
+      "turn": 26,
+      "clock": "17:30",
+      "kind": "world",
+      "event_id": "life-26",
+      "observation": "Dinner at home.",
+      "submitted": {
+        "action": "Leaves her work clothes off and eats a bowl of stew at home. Has a glass of water and settles back in the chair.",
+        "need_deferral": {
+          "need": "sleep_debt",
+          "reason": "Getting something to eat first, then keeping the evening quiet."
+        },
+        "body_check": {
+          "ate": true,
+          "slept": false,
+          "sensation": "felt",
+          "peaked": false
+        },
+        "experience": {
+          "stimulus": {
+            "food_intake": 31,
+            "visceral_comfort": 14
+          }
+        },
+        "id": "life-26",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Leaves her work clothes off and eats a bowl of stew at home. Has a glass of water and settles back in the chair.",
+        "need_deferral": {
+          "need": "sleep_debt",
+          "reason": "Getting something to eat first, then keeping the evening quiet."
+        },
+        "body_check": {
+          "ate": true,
+          "slept": false,
+          "sensation": "felt",
+          "peaked": false
+        },
+        "experience": {
+          "stimulus": {
+            "food_intake": 31,
+            "visceral_comfort": 14
+          }
+        },
+        "id": "life-26",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-26",
+        "resolved": true,
+        "body_response": {
+          "before": {
+            "stress": 21,
+            "arousal": 35,
+            "sexual_drive": 43,
+            "sexual_excitation": 0,
+            "sexual_inhibition": 0,
+            "sexual_arousal": 0,
+            "physical_pleasure": 0,
+            "sexual_pleasure": 0,
+            "orgasm": false,
+            "orgasm_recovery": 0,
+            "fatigue": 24,
+            "somatic_telemetry": {
+              "hrv": 57,
+              "peripheral_perfusion": 48,
+              "muscle_tension": 20,
+              "postural_bracing": 18,
+              "vocal_register": 52,
+              "register_shift": 52,
+              "energy_expenditure": 13
+            },
+            "endocrine_state": {
+              "estradiol": 50,
+              "testosterone": 50,
+              "cortisol": 30,
+              "adrenaline": 8,
+              "dopamine": 25,
+              "serotonin": 50,
+              "oxytocin": 15,
+              "vasopressin": 4,
+              "endorphins": 15,
+              "melatonin": 16
+            },
+            "somatic_map": {},
+            "emotions": {
+              "fear": 10
+            },
+            "interest": 0
+          },
+          "after": {
+            "stress": 16,
+            "arousal": 35,
+            "sexual_drive": 43,
+            "sexual_excitation": 0,
+            "sexual_inhibition": 0,
+            "sexual_arousal": 0,
+            "physical_pleasure": 0,
+            "sexual_pleasure": 0,
+            "orgasm": false,
+            "orgasm_recovery": 0,
+            "fatigue": 24,
+            "somatic_telemetry": {
+              "hrv": 57,
+              "peripheral_perfusion": 49,
+              "muscle_tension": 18,
+              "postural_bracing": 14,
+              "vocal_register": 52,
+              "register_shift": 52,
+              "energy_expenditure": 12
+            },
+            "endocrine_state": {
+              "estradiol": 50,
+              "testosterone": 50,
+              "cortisol": 30,
+              "adrenaline": 8,
+              "dopamine": 35,
+              "serotonin": 50,
+              "oxytocin": 15,
+              "vasopressin": 4,
+              "endorphins": 15,
+              "melatonin": 16
+            },
+            "somatic_map": {
+              "stomach": {
+                "warm contentment": 14
+              }
+            },
+            "emotions": {
+              "fear": 10
+            },
+            "interest": 0
+          }
+        },
+        "body_check_stats": {
+          "turns": 26,
+          "ate": 4,
+          "slept": 0,
+          "felt": 5,
+          "peaked": 0,
+          "all_quiet": 21
+        }
+      },
+      "hunger_before": 32.0,
+      "hunger_after": 1.0,
+      "fatigue": null,
+      "sleep_debt": 28.75,
+      "pressing": [
+        "sleep_debt"
+      ],
+      "deferrals": {
+        "need": "sleep_debt",
+        "reason": "Getting something to eat first, then keeping the evening quiet."
+      },
+      "recall_ids": [],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "final road check performed; verifying results"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 19985,
+      "projection_bytes": 13525,
+      "static_bytes": 1962,
+      "dynamic_bytes": 11564,
+      "decision_bytes": 424
+    },
+    {
+      "turn": 27,
+      "clock": "18:00",
+      "kind": "incoming",
+      "event_id": "life-27",
+      "observation": "Jo: Thanks, the bike worked on the way to my shift.",
+      "submitted": {
+        "action": "Smiles at Jo’s message and sets the phone face down after answering.",
+        "reply": "Good. Glad you made it. Give me a shout if that cable settles and needs another tweak.",
+        "remember": {
+          "id": "jo_safe_trip",
+          "summary": "Jo confirmed the repaired blue bicycle worked on the way to the shift.",
+          "cues": [
+            "Jo",
+            "blue bicycle",
+            "shift",
+            "brakes"
+          ],
+          "kind": "detailed",
+          "reason": "The repair got someone to work safely."
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-27",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Smiles at Jo’s message and sets the phone face down after answering.",
+        "reply": "Good. Glad you made it. Give me a shout if that cable settles and needs another tweak.",
+        "remember": {
+          "id": "jo_safe_trip",
+          "summary": "Jo confirmed the repaired blue bicycle worked on the way to the shift.",
+          "cues": [
+            "Jo",
+            "blue bicycle",
+            "shift",
+            "brakes"
+          ],
+          "kind": "detailed",
+          "reason": "The repair got someone to work safely."
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-27",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-27",
+        "resolved": true,
+        "remembered": [
+          "jo_safe_trip"
+        ],
+        "body_check_stats": {
+          "turns": 27,
+          "ate": 4,
+          "slept": 0,
+          "felt": 5,
+          "peaked": 0,
+          "all_quiet": 22
+        },
+        "reply": "Good. Glad you made it. Give me a shout if that cable settles and needs another tweak.",
+        "voice_drift_stats": {
+          "reply_turns": 4,
+          "drift_warnings": 0,
+          "register_flags": 0
+        }
+      },
+      "hunger_before": 4.0,
+      "hunger_after": 4.0,
+      "fatigue": null,
+      "sleep_debt": 30.0,
+      "pressing": [
+        "sleep_debt"
+      ],
+      "deferrals": [],
+      "recall_ids": [
+        "jo_pickup",
+        "episode:life-20",
+        "episode:life-08",
+        "episode:life-06"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "final road check performed; verifying results"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 23791,
+      "projection_bytes": 17937,
+      "static_bytes": 1962,
+      "dynamic_bytes": 15976,
+      "decision_bytes": 530
+    },
+    {
+      "turn": 28,
+      "clock": "18:30",
+      "kind": "world",
+      "event_id": "life-28",
+      "observation": "A new repair request arrives for tomorrow.",
+      "submitted": {
+        "action": "Writes down a reminder to check the new repair request at opening time, then puts the phone away. Tomorrow can wait.",
+        "need_deferral": {
+          "need": "sleep_debt",
+          "reason": "A short chapter first; no more workshop jobs tonight."
+        },
+        "focus": "goal:read",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-28",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Writes down a reminder to check the new repair request at opening time, then puts the phone away. Tomorrow can wait.",
+        "need_deferral": {
+          "need": "sleep_debt",
+          "reason": "A short chapter first; no more workshop jobs tonight."
+        },
+        "focus": "goal:read",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "life-28",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-28",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 28,
+          "ate": 4,
+          "slept": 0,
+          "felt": 5,
+          "peaked": 0,
+          "all_quiet": 23
+        }
+      },
+      "hunger_before": 7.0,
+      "hunger_after": 7.0,
+      "fatigue": null,
+      "sleep_debt": 31.25,
+      "pressing": [
+        "sleep_debt"
+      ],
+      "deferrals": {
+        "need": "sleep_debt",
+        "reason": "A short chapter first; no more workshop jobs tonight."
+      },
+      "recall_ids": [
+        "episode:life-11",
+        "episode:life-14"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "final road check performed; verifying results"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [],
+      "identity_verified": true,
+      "request_bytes": 20707,
+      "projection_bytes": 14611,
+      "static_bytes": 1962,
+      "dynamic_bytes": 12650,
+      "decision_bytes": 372
+    },
+    {
+      "turn": 29,
+      "clock": "19:00",
+      "kind": "idle",
+      "event_id": "idle:2026-12-29T19:00:00+00:00",
+      "observation": "No incoming event; scheduled quiet wake.",
+      "submitted": {
+        "action": "Gets comfortable in the chair with the book, reads one chapter, and stops there rather than starting another.",
+        "need_deferral": {
+          "need": "sleep_debt",
+          "reason": "Finishing this one chapter before getting ready for bed."
+        },
+        "goal_events": {
+          "read": {
+            "status": "completed",
+            "evidence": "Read a chapter in evening own time and stopped"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "idle:2026-12-29T19:00:00+00:00",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Gets comfortable in the chair with the book, reads one chapter, and stops there rather than starting another.",
+        "need_deferral": {
+          "need": "sleep_debt",
+          "reason": "Finishing this one chapter before getting ready for bed."
+        },
+        "goal_events": {
+          "read": {
+            "status": "completed",
+            "evidence": "Read a chapter in evening own time and stopped"
+          }
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none",
+          "peaked": false
+        },
+        "id": "idle:2026-12-29T19:00:00+00:00",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "idle:2026-12-29T19:00:00+00:00",
+        "resolved": true,
+        "body_check_stats": {
+          "turns": 29,
+          "ate": 4,
+          "slept": 0,
+          "felt": 5,
+          "peaked": 0,
+          "all_quiet": 24
+        }
+      },
+      "hunger_before": 10.0,
+      "hunger_after": 10.0,
+      "fatigue": null,
+      "sleep_debt": 32.5,
+      "pressing": [
+        "sleep_debt"
+      ],
+      "deferrals": {
+        "need": "sleep_debt",
+        "reason": "Finishing this one chapter before getting ready for bed."
+      },
+      "recall_ids": [
+        "jo_pickup",
+        "episode:life-14",
+        "episode:life-11"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "final road check performed; verifying results"
+        },
+        "read": {
+          "status": "active",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {
+        "read": {
+          "status": "completed",
+          "evidence": "Read a chapter in evening own time and stopped"
+        }
+      },
+      "need_ledger": [
+        {
+          "need": "sleep_debt",
+          "reason": "Finishing this one chapter before getting ready for bed.",
+          "at": "2026-12-29T19:00:00+00:00",
+          "event_id": "idle:2026-12-29T19:00:00+00:00"
+        }
+      ],
+      "identity_verified": true,
+      "request_bytes": 22839,
+      "projection_bytes": 16911,
+      "static_bytes": 1962,
+      "dynamic_bytes": 14950,
+      "decision_bytes": 477
+    },
+    {
+      "turn": 30,
+      "clock": "19:30",
+      "kind": "world",
+      "event_id": "life-30",
+      "observation": "Put the book away for the evening.",
+      "submitted": {
+        "action": "Puts the book back on the shelf, turns off the light and goes to bed. Falls asleep.",
+        "body_check": {
+          "ate": false,
+          "slept": true,
+          "sensation": "none",
+          "peaked": false
+        },
+        "activity": {
+          "op": "start",
+          "id": "overnight",
+          "kind": "sleep",
+          "state": "sleeping",
+          "duration_seconds": 28800
+        },
+        "id": "life-30",
+        "character_id": "noor_example"
+      },
+      "decision": {
+        "action": "Puts the book back on the shelf, turns off the light and goes to bed. Falls asleep.",
+        "body_check": {
+          "ate": false,
+          "slept": true,
+          "sensation": "none",
+          "peaked": false
+        },
+        "activity": {
+          "op": "start",
+          "id": "overnight",
+          "kind": "sleep",
+          "state": "sleeping",
+          "duration_seconds": 28800
+        },
+        "id": "life-30",
+        "character_id": "noor_example"
+      },
+      "receipt": {
+        "id": "life-30",
+        "resolved": true,
+        "body_feedback_warnings": [
+          "experience.stimulus was omitted while body channels were active; held them with no change (emotions). body_check was not given a new sensation to apply."
+        ],
+        "body_response": {
+          "before": {
+            "stress": 19,
+            "arousal": 35,
+            "sexual_drive": 42,
+            "sexual_excitation": 0,
+            "sexual_inhibition": 0,
+            "sexual_arousal": 0,
+            "physical_pleasure": 0,
+            "sexual_pleasure": 0,
+            "orgasm": false,
+            "orgasm_recovery": 0,
+            "fatigue": 26,
+            "somatic_telemetry": {
+              "hrv": 57,
+              "peripheral_perfusion": 48,
+              "muscle_tension": 19,
+              "postural_bracing": 16,
+              "vocal_register": 52,
+              "register_shift": 52,
+              "energy_expenditure": 13
+            },
+            "endocrine_state": {
+              "estradiol": 50,
+              "testosterone": 50,
+              "cortisol": 28,
+              "adrenaline": 8,
+              "dopamine": 25,
+              "serotonin": 50,
+              "oxytocin": 15,
+              "vasopressin": 4,
+              "endorphins": 15,
+              "melatonin": 19
+            },
+            "somatic_map": {},
+            "emotions": {
+              "fear": 10
+            },
+            "interest": 0
+          },
+          "after": {
+            "stress": 19,
+            "arousal": 35,
+            "sexual_drive": 42,
+            "sexual_excitation": 0,
+            "sexual_inhibition": 0,
+            "sexual_arousal": 0,
+            "physical_pleasure": 0,
+            "sexual_pleasure": 0,
+            "orgasm": false,
+            "orgasm_recovery": 0,
+            "fatigue": 26,
+            "somatic_telemetry": {
+              "hrv": 57,
+              "peripheral_perfusion": 48,
+              "muscle_tension": 19,
+              "postural_bracing": 16,
+              "vocal_register": 52,
+              "register_shift": 52,
+              "energy_expenditure": 13
+            },
+            "endocrine_state": {
+              "estradiol": 50,
+              "testosterone": 50,
+              "cortisol": 28,
+              "adrenaline": 8,
+              "dopamine": 25,
+              "serotonin": 50,
+              "oxytocin": 15,
+              "vasopressin": 4,
+              "endorphins": 15,
+              "melatonin": 19
+            },
+            "somatic_map": {},
+            "emotions": {
+              "fear": 10
+            },
+            "interest": 0
+          }
+        },
+        "body_check_stats": {
+          "turns": 30,
+          "ate": 4,
+          "slept": 1,
+          "felt": 5,
+          "peaked": 0,
+          "all_quiet": 24
+        }
+      },
+      "hunger_before": 13.0,
+      "hunger_after": 13.0,
+      "fatigue": null,
+      "sleep_debt": 33.75,
+      "pressing": [
+        "sleep_debt"
+      ],
+      "deferrals": [],
+      "recall_ids": [
+        "jo_pickup",
+        "episode:life-24",
+        "episode:life-23",
+        "episode:life-22",
+        "episode:life-15"
+      ],
+      "current_goals": {
+        "repair": {
+          "status": "completed",
+          "objective": "Finish the blue bicycle's brake repair safely",
+          "motivation": "useful_work",
+          "progress": "final road check performed; verifying results"
+        },
+        "read": {
+          "status": "completed",
+          "objective": "Read a chapter at the end of the day",
+          "motivation": "personal_time"
+        }
+      },
+      "goal_events": {},
+      "need_ledger": [
+        {
+          "need": "sleep_debt",
+          "reason": "Finishing this one chapter before getting ready for bed.",
+          "at": "2026-12-29T19:00:00+00:00",
+          "event_id": "idle:2026-12-29T19:00:00+00:00"
+        }
+      ],
+      "identity_verified": true,
+      "request_bytes": 21429,
+      "projection_bytes": 15639,
+      "static_bytes": 1952,
+      "dynamic_bytes": 13688,
+      "decision_bytes": 317
+    }
+  ],
+  "pending": null,
+  "rejections": [],
+  "status_counts": {
+    "queued": 1,
+    "resolved": 30
+  },
+  "final_ledger": [
+    {
+      "need": "sleep_debt",
+      "reason": "Finishing this one chapter before getting ready for bed.",
+      "at": "2026-12-29T19:00:00+00:00",
+      "event_id": "idle:2026-12-29T19:00:00+00:00"
+    }
+  ],
+  "final_history": {
+    "character_id": "noor_example",
+    "last_event_at": "2026-12-29T19:30:00+00:00",
+    "event_sequence": 30,
+    "release_state": {
+      "alarm": 10,
+      "reward": 0,
+      "settling": 0
+    },
+    "cortisol": 28.21015633627759,
+    "hormones": {
+      "adrenaline": 8.0,
+      "dopamine": 25.040625029182007,
+      "serotonin": 50.0,
+      "oxytocin": 15.0,
+      "vasopressin": 4.000000007450581,
+      "endorphins": 15.0,
+      "melatonin": 19.41180476297815
+    },
+    "hormone_targets": {
+      "endorphins": 15,
+      "melatonin": 25,
+      "adrenaline": 8,
+      "oxytocin": 15,
+      "serotonin": 50,
+      "vasopressin": 4,
+      "cortisol": 29,
+      "dopamine": 25
+    },
+    "felt_emotions": {
+      "fear": 10
+    },
+    "last_fatigue": 25.799999999999965,
+    "sleep_debt": 33.75,
+    "activity": "sleeping",
+    "exertion": 0,
+    "hunger": 13.0,
+    "cold_exposure": 0,
+    "cold_discomfort": 0.0,
+    "heat_exposure": 0,
+    "heat_discomfort": 0.0,
+    "noise_exposure": 0,
+    "noise_discomfort": 0,
+    "bright_light_exposure": 0,
+    "bright_light_discomfort": 0,
+    "physical_pain": 0,
+    "emotional_distress": 0,
+    "recent_cues": [
+      "hunger (stomach)",
+      "hunger (stomach)",
+      "hunger (stomach)"
+    ],
+    "sexual_drive": 41.87465828293223,
+    "sexual_excitation": 0.0,
+    "sexual_inhibition": 0.0,
+    "minutes_asleep": 0.0,
+    "arousal": 35.0,
+    "sexual_arousal": 0.0,
+    "physical_pleasure": 0.0,
+    "social_comfort": 0.0,
+    "playful_stimulation": 0.0,
+    "visceral_comfort": 1.214306433183765e-17,
+    "tactile_contact": 0.0,
+    "sexual_pleasure": 0.0,
+    "body_temperature": 50.0,
+    "musculoskeletal_soreness": 0,
+    "ocular_fatigue": 0,
+    "headache": 0,
+    "orgasm_recovery_minutes_left": 0.0,
+    "appraisal_effects": {
+      "interest": 0,
+      "attraction": 0,
+      "disgust": 0,
+      "unease": 0,
+      "uncertainty": 0,
+      "anticipation": 0,
+      "loss": 0,
+      "frustration": 0,
+      "delight": 0,
+      "relief": 0
+    }
+  },
+  "durable": {
+    "schema_version": 2,
+    "revision": 2,
+    "memories": {
+      "detailed": [
+        {
+          "id": "jo_pickup",
+          "summary": "Jo needs the blue bicycle by late afternoon for a shift.",
+          "reason": "Pickup timing affects the repair work.",
+          "cues": [
+            "blue bicycle",
+            "jo",
+            "pickup",
+            "shift"
+          ],
+          "at": "2026-12-29T08:00:00+00:00",
+          "emotional_intensity": 42,
+          "physical_intensity": 0
+        },
+        {
+          "id": "jo_safe_trip",
+          "summary": "Jo confirmed the repaired blue bicycle worked on the way to the shift.",
+          "reason": "The repair got someone to work safely.",
+          "cues": [
+            "blue bicycle",
+            "brakes",
+            "jo",
+            "shift"
+          ],
+          "at": "2026-12-29T18:00:00+00:00",
+          "emotional_intensity": 43,
+          "physical_intensity": 0
+        }
+      ]
+    },
+    "updated_at": "2026-12-30T21:42:43+00:00",
+    "last_commit_id": "jo_safe_trip"
+  },
+  "configuration": {
+    "clock": "2026-12-29T06:00:00+00:00",
+    "initial_hunger": 40,
+    "idle_interval_seconds": 1800,
+    "autonomous_behavior_timer": false,
+    "adapter": "single model agent, sequential contextual decisions after runtime preparation, no hosted API"
+  },
+  "database_bytes": 835584
+}

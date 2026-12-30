@@ -14,6 +14,11 @@ Configured autonomous hosts receive `behavior_context` and can return the option
 - **The LLM/SLM** is the cognitive decider and renderer. It reads Golem's packet, decides what the character thinks, says, or does, and returns a decision JSON object.
 - **Core rule:** Everything inside the packet is **off-page state**. Never repeat field names, scales, or clinical labels in spoken dialogue.
 
+## Standing Rules (2026-12-30)
+
+- **Model-agnostic contract.** This packet and decision contract must stay usable by any LLM or SLM host and any local runtime (llama.cpp, vLLM, SGLang, the Icarus Rust host). Never add model-specific fields, token budgets, or provider assumptions to the packet or the resolve schema. Host-side prompting guidance belongs in host instructions (e.g. [host AGENTS.md example](../Examples/HOST_AGENTS.md)), not in the contract.
+- **Python/Rust parity.** `Simulacra` (Python) and `SimulacraRust` are two implementations of one framework. Every fix, behavior change, or contract change made in either repo must be mirrored in the other within the same change set, and [Design_Doc_Parity_Audit.md](Design_Doc_Parity_Audit.md) updated to match.
+
 ---
 
 ## 1. Which Output Surface Are You Reading?

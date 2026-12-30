@@ -183,7 +183,20 @@ pub fn stage_maintenance(t: &mut TickContext) -> Result<()> {
     }
     t.tactile_contact = phys::felt_pleasure(&t.stimulus, &t.history, "tactile_contact", t.remaining_pleasure)?;
     if t.sensory_history.contains_key("touch") || t.stimulus.get("senses").and_then(|s| s.get("touch")).is_some() {
-        t.tactile_contact = 0.0;
+        let sensed = t
+            .sensory_perception
+            .get("touch")
+            .and_then(|v| v.get("intensity"))
+            .and_then(|v| v.as_f64())
+            .or_else(|| {
+                t.sensory_history
+                    .get("touch")
+                    .and_then(|v| v.get("level"))
+                    .and_then(|v| v.as_f64())
+            })
+            .unwrap_or(0.0)
+            .clamp(0.0, 100.0);
+        t.tactile_contact = t.tactile_contact.max(sensed);
     }
     t.sexual_pleasure = if t.adult_eligible {
         phys::felt_pleasure(&t.stimulus, &t.history, "sexual_pleasure", t.remaining_pleasure)?

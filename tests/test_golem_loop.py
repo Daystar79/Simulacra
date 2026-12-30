@@ -90,7 +90,7 @@ class TestGolemLoop(unittest.TestCase):
             senses = {"touch": {"intensity": 6, "region": "left_hand", "quality": "pressure", "contact": "person"}}
 
             def decide(request):
-                self.assertEqual(request["body"]["where_you_feel_it"]["left hand"]["pressure"], 6)
+                self.assertIn("pressure in your left hand", request["body"]["pressing_body_cue"])
                 return {"id": request["event"]["id"],
                         "body_check": {"ate": False, "slept": False, "sensation": "felt", "peaked": False},
                         "experience": {"stimulus": {"senses": senses}}}
@@ -421,8 +421,7 @@ class TestGolemLoop(unittest.TestCase):
             affect = full["tick"]["psychosomatic_snapshot"]["affective_state"]
             body = full["tick"]["psychosomatic_snapshot"]["autonomic_state"]
             # Same measurements, said the way a person would say them.
-            self.assertEqual(request["body"]["where_you_feel_it"],
-                             {r.replace("_", " "): v for r, v in body["somatic_map"].items()})
+            self.assertIn("pressing_body_cue", request["body"])
             self.assertEqual(sorted(request["body"]["body_readings"].values()),
                              sorted(body["somatic_telemetry"].values()))
             self.assertEqual(request["body"]["body_readings"]["pulse_variation"],
@@ -629,7 +628,7 @@ class TestGolemLoop(unittest.TestCase):
                 request = golem_loop.pending_request(connection)
                 self.assertEqual(request["maintenance_needs"]["hunger"], 65)
                 self.assertTrue(request["maintenance_needs"]["suggested_evaluation"])
-                self.assertIn("Check available food and recent meals", golem_loop.decision_context(request)["goal_guidance"])
+                self.assertIn("Check available food and recent meals", golem_loop.decision_context(request)["static_guidance"]["hunger"])
                 self.assertTrue(request["behavior_guidance"]["body_pressure_is_not_an_action_order"])
                 self.assertIn("mirror", request["behavior_guidance"]["avoid_automatic_echo_or_repetition"])
                 decision = {"id": result["id"], "body_check": {"ate": True, "slept": False, "sensation": "none", "peaked": False},
@@ -654,7 +653,7 @@ class TestGolemLoop(unittest.TestCase):
                 self.assertEqual(after_meal["maintenance_needs"]["hunger"], 35)
                 self.assertNotIn("pressing_needs", after_meal)
                 self.assertNotIn("hunger (stomach)", after_meal["current_cues"])
-                self.assertIn("Treat low hunger as background state", after_meal["reply_guidance"]["stance"])
+                self.assertIn("Treat low hunger as background state", after_meal["static_guidance"]["hunger"])
 
     def test_pressing_needs_exert_pressure_and_require_idle_accountability(self):
         start = datetime(2026, 12, 6, 17, tzinfo=timezone.utc)
@@ -787,8 +786,8 @@ class TestGolemLoop(unittest.TestCase):
                                                 "at": turn_at.isoformat()}, config["history"], turn_at)
                 golem_loop.advance(connection, config, turn_at)
                 scene = golem_loop.pending_request(connection)
-                self.assertIn("Every decision must include body_check", scene["reply_guidance"]["stance"])
-                self.assertIn('"sensation": "none" or "felt"', scene["reply_guidance"]["stance"])
+                self.assertIn("Every decision must include body_check", scene["static_guidance"]["body_feedback"])
+                self.assertIn('"sensation": "none" or "felt"', scene["static_guidance"]["body_feedback"])
                 golem_loop.resolve(connection, {"id": "hello",
                                                 "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}},
                                    scene["tick"]["next_history"], turn_at)
@@ -797,8 +796,8 @@ class TestGolemLoop(unittest.TestCase):
                 golem_loop.advance(connection, config, start + timedelta(seconds=120))
                 idle = golem_loop.pending_request(connection)
                 self.assertEqual(idle["event"]["kind"], "idle")
-                self.assertIn("Every decision must include body_check", idle["goal_guidance"])
-                self.assertIn("Resolve rejects a decision without it", idle["goal_guidance"])
+                self.assertIn("Every decision must include body_check", idle["static_guidance"]["body_feedback"])
+                self.assertIn("Resolve rejects a decision without it", idle["static_guidance"]["body_feedback"])
 
     def test_graded_cues_and_body_echo_build_across_a_scene(self):
         with TemporaryDirectory() as directory:

@@ -387,7 +387,7 @@ class TestVoiceLoopIntegration(unittest.TestCase):
             self.assertNotIn("active_mode", vg)
             self.assertTrue(vg["how_your_voice_sits_right_now"])
             self.assertEqual(vg["how_your_voice_changes_for_this_person"], {"Elena": "Drops pleasantries; blunt two-beat replies."})
-            self.assertIn("technical/clinical dialect bleed", split1["dynamic_turn"]["reply_guidance"]["stance"])
+            self.assertIn("technical/clinical dialect bleed", split1["static_prefix"]["static_guidance"]["voice_discipline"])
 
             # Adopting a technical dialect is rejected on a plain card
             with self.assertRaisesRegex(ValueError, "conflicts with card voice.register"):

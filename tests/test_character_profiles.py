@@ -153,7 +153,8 @@ class TestCharacterProfiles(unittest.TestCase):
         bound = ("--context-file", str(manifest))
         event = {"id": "warm-cup", "kind": "incoming", "at": start.isoformat(), "text": "Here is a warm cup."}
         request = self.cli(who, *bound, "prepare", "--event", "-", payload=event)["request"]
-        self.assertIn("Omit body input on a turn with no new bodily effect", request["reply_guidance"]["stance"])
+        self.assertIn("Omit body input on a turn with no new bodily effect", request["static_guidance"]["body_feedback"])
+        self.assertNotIn("Omit body input", request["reply_guidance"]["stance"])
         decision = {"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": event["id"], "character_id": who, "reply": "Thank you.",
                     "experience": {"stimulus": {"physical_pleasure": 70, "somatic_map": {"palm": {"warmth": 45}}}}}
 
@@ -183,7 +184,7 @@ class TestCharacterProfiles(unittest.TestCase):
         self.assertEqual(body["physical_pleasure"], 35)
         self.assertEqual((body["physical_pain"], body["exertion"], body["cold_exposure"]), (15, 12, 10))
         self.assertIn("physical pleasure (whole body)", packet["dynamic_turn"]["current_cues"])
-        guidance = packet["dynamic_turn"]["goal_guidance"]
+        guidance = packet["static_prefix"]["static_guidance"]["body_feedback"]
         for field in ("food_intake", "state=sleeping", "physical_pleasure", "sexual_pleasure"):
             self.assertIn(field, guidance)
         self.cli(who, *bound, "resolve", "--receipt", "-", payload={"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": follow_up["id"], "character_id": who})

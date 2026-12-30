@@ -45,6 +45,16 @@ class TestAnatomicalRegions(unittest.TestCase):
         auto = tick["psychosomatic_snapshot"]["autonomic_state"]
         self.assertEqual(auto["sexual_arousal"], 0)
 
+    def test_active_touch_trace_populates_tactile_contact_instead_of_zeroing_it(self):
+        state = card(canon_adult=True, age=30, biological_sex="female")
+        touch = {"intensity": 60, "quality": "pressure", "region": "left_hand", "contact": "person"}
+        tick = golem.run_golem(state, {"elapsed_ms": 0, "senses": {"touch": touch}}, {}, {})
+        self.assertEqual(tick["next_history"]["tactile_contact"], 60)
+        mapped = tick["psychosomatic_snapshot"]["autonomic_state"]["somatic_map"]
+        self.assertEqual(mapped, {"left_hand": {"pressure": 60}})
+        later = golem.run_golem(state, {"elapsed_ms": 0}, history=tick["next_history"])
+        self.assertGreater(later["next_history"]["tactile_contact"], 0)
+
     def test_gentle_touch_triggers_local_response_and_oxytocin_only_when_context_supports_it(self):
         state = card(canon_adult=True, age=30, biological_sex="female")
         state["relational_baselines"] = {"friend": {"emotional_safety": 80}}

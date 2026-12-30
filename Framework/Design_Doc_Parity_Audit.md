@@ -4,6 +4,11 @@ Generated 2026-12-25 as part of finish-list item 11. Each documented mechanism i
 marked: **implemented** (locatable in the Python codebase), **rust-only** (exists
 in SimulacraRust but not Python), or **not-implemented** (paper only).
 
+**Standing rule (2026-12-30):** `Simulacra` (Python) and `SimulacraRust` implement one
+framework. Every fix, behavior change, or contract change in either repo must be applied
+to the other in the same change set, and this audit updated to match. The host-facing
+contract itself must remain LLM/SLM-agnostic (see [LLM_SLM_CONTRACT.md](LLM_SLM_CONTRACT.md)).
+
 ## Identity_Continuity.md
 
 | Doc section | Mechanism | Status | Python location / note |

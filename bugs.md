@@ -4,7 +4,15 @@ Original list from Dec 2, 2026, reviewed against the current runtime.
 
 ## Open
 
+- **`golem loop migrate` leaves authored recall index empty.** Running `golem loop ... migrate` on an existing database creates `memory_terms` and builds `episode_terms`, but does not invoke `recall.sync_authored`, leaving `recall_cards`, `memory_cues`, and `memory_terms` at 0 until the first turn's `prepare` (or a manual `recall.sync_authored` call). `migrate` should also sync authored memories from `character_log.yaml` so recall is populated immediately after migration.
+
 - **GitHub description and topics.** The repository integration returned HTTP 403 for both metadata updates. Proposed description is “A framework for persistent virtual characters with embodied cognition, memory, and autonomous behavior.” Proposed topics are `virtual-characters`, `embodied-cognition`, `character-simulation`, `python`, and `sqlite`.
+
+- **`configure-behavior` resets the autonomous timer (2026-12-29).** `behavior.configure` always sets `behavior_due_at = now + interval_seconds`, even when only `contacts` change and the interval is unchanged. Adding the Rob contact to talia_comedy moved her next idle from 18:04 to 18:38 PST. Workaround used: restored the previous `behavior_due_at` from the pre-change backup under the character lock. Suggested fix: keep the existing deadline when the interval is unchanged.
+
+- **Idle turns say "Emotional safety is unestablished with this person" (2026-12-29).** On talia_comedy idle packets (no speaker), `expression_guidance` includes "Emotional safety is unestablished with this person. Curiosity can support a conversation while private disclosures and intimacy wait for evidence of trust." projection.py ~331 appends this when the current interlocutor's bond is missing (`if not bond.get("emotional_safety")`), and an idle turn has no interlocutor. Meanwhile `behavior_context.relational_context.Rob` on the same packet shows emotional_safety 98. This is the idle-target gap: her own time is framed as if she were with a stranger. Suggested fix: skip the interlocutor safety cue when the event has no speaker, or use the contact's relational standing.
+
+- **A blocked reach-out resolves with no visible reason in the receipt (2026-12-29).** On a throwaway copy, a second contact to Rob within the default `min_interval_seconds` (3600) was stored as `behavior_delivery.status = blocked`, but `resolve --receipt` returned only `{"status":"resolved"}` and `behavior-claim` returned `{"delivery": null}`. The host cannot tell a paced/blocked reach-out from one that was queued unless it reads the stored request. Suggested fix: include `behavior_resolution` (status, delivery_id) in the receipt.
 
 ## Resolved
 
@@ -58,3 +66,20 @@ Original list from Dec 2, 2026, reviewed against the current runtime.
    configured and no shelf book matches by id or title.
 
 Regression tests: `tests/test_bugs_2026_12_26.py`.
+
+## Open: food_intake has no scale guidance for hosts (2026-12-29)
+- `maintenance.py:71` sets `hunger_level = accumulated_hunger - food_intake`, so food_intake is subtracted point-for-point from hunger.
+- Neither the decision packet nor LLM_SLM_CONTRACT.md tells the decider that. The only example (`scripts/README.md`) uses `food_intake: 30` for "a meal".
+- Live result (talia_comedy, t0u/t1u): at hunger 100 the host recorded a full rib-eye and eggs as 45 + 15. She came out at hunger 41 and kept saying she was still hungry; Cian read it as eating not landing.
+- Suggested fix: put the current hunger level and the 1:1 rule next to food_intake in the packet (e.g. "a full meal ≈ current hunger; a snack 10-25"), or let a meal specify `satiety: full|partial|snack` and have the engine compute it.
+
+## Open: `golem loop remember` does not index the memory it saves (2026-12-29)
+- `remember` (golem_loop.py ~433) writes the approved memory into `durable_state` only. It does not call `recall.sync_authored`, so the new memory is absent from `recall_cards` / `memory_cues` / `memory_terms` right after saving.
+- The authored sync stamp (`state["_memory_version"]`, cache.py) is the `character_log.yaml` path plus its mtime. The durable revision is not part of it, so later turns also skip the re-sync and the remembered memory stays unrecallable until that YAML file's mtime changes.
+- Seen while adding recovered family memories to talia_comedy: after `remember`, recall for "Kimber" did not return the new memory. Workaround used: `touch character_log.yaml` (content unchanged), then `recall.sync_authored` with the engine's own stamp, committed. Indexed count went 6 -> 13.
+- Suggested fix: have `remember` call `recall.sync_authored`, and include the durable revision/updated_at in the authored stamp.
+
+## 2026-12-29 — idle turn during active sleep demands need_deferral for sleep_debt
+- Character: talia_comedy. Sleep activity `sleep:t33u` (state=sleeping, 14400s) started 12:23 PST; heartbeat raised `idle:2026-12-29T20:54:21` at 12:54 while `activity` was "sleeping" (minutes_asleep ~30).
+- resolve rejected a plain sleeping idle decision: "Pressing need(s) sleep_debt on an idle turn require an addressing activity or an explicit need_deferral". She is already in the addressing activity; the gate should treat an in-progress sleep activity as addressing sleep_debt.
+- Workaround: resolved with a need_deferral noting she was already asleep.

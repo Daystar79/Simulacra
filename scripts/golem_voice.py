@@ -484,6 +484,9 @@ def _scan_register_hits(
     if not spoken or not registers:
         return {"high": [], "borderline": []}
     tokens = user_tokens if user_tokens is not None else set()
+    # With no user text the per-term user-introduction check is always False;
+    # skip the call entirely rather than paying for it once per lexicon term.
+    check_user = bool(user_text_lower)
     high_hits: list[str] = []
     borderline_hits: list[str] = []
     seen_high: set[str] = set()
@@ -498,7 +501,7 @@ def _scan_register_hits(
             low = term.casefold()
             if low in seen_high or low in allowed_terms:
                 continue
-            if _user_introduced(low, user_text_lower, tokens):
+            if check_user and _user_introduced(low, user_text_lower, tokens):
                 continue
             if _term_pattern(low).search(spoken):
                 seen_high.add(low)
@@ -507,7 +510,7 @@ def _scan_register_hits(
             low = term.casefold()
             if low in seen_border or low in seen_high or low in allowed_terms:
                 continue
-            if _user_introduced(low, user_text_lower, tokens):
+            if check_user and _user_introduced(low, user_text_lower, tokens):
                 continue
             if _term_pattern(low).search(spoken):
                 seen_border.add(low)

@@ -43,6 +43,10 @@ def short_text(value, label, limit):
 
 
 def ensure_schema(db):
+    from golem_loop_modules import tables_present
+    if tables_present(db, "behavior_branches", "behavior_delivery", "behavior_requests",
+                      "behavior_delivery_status", "behavior_delivery_recipient"):
+        return
     db.execute("""CREATE TABLE IF NOT EXISTS behavior_branches (
         id TEXT PRIMARY KEY, parent TEXT NOT NULL, description TEXT NOT NULL,
         capability TEXT, event_id TEXT NOT NULL

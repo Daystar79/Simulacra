@@ -111,22 +111,31 @@ def index_entry(db, entry, source, recorded):
 
 
 def ensure_schema(db):
+    from golem_loop_modules import tables_present
+    # Fast path: one probe instead of a sqlite_master check plus PRAGMA plus
+    # a nested ensure on every recall. Column probes keep the legacy column
+    # migration working.
+    if tables_present(db, "recall_cards", "memory_cues", "authored_recall_version", "notebook",
+                      "cue_anchors", "cue_matches", "memory_terms", "memory_terms_by_id") and db.execute(
+        "SELECT count(*) FROM pragma_table_info('recall_cards') "
+        "WHERE name IN ('physical_intensity','remember_by_choice')"
+    ).fetchone()[0] == 2:
+        return
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='recall_cards'").fetchone():
         columns = {r[1] for r in db.execute("PRAGMA table_info(recall_cards)")}
         for name in ("physical_intensity", "remember_by_choice"):
             if name not in columns:
                 db.execute(f"ALTER TABLE recall_cards ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
                 db.execute("DELETE FROM authored_recall_version")
-        ensure_memory_terms(db)
-        return
-    db.execute("""CREATE TABLE recall_cards(id TEXT PRIMARY KEY, source TEXT, kind TEXT,
-        summary TEXT, point TEXT, emotional_intensity INTEGER, recorded REAL, physical_intensity INTEGER DEFAULT 0, remember_by_choice INTEGER DEFAULT 0)""")
-    db.execute("""CREATE TABLE memory_cues(memory_id TEXT, cue TEXT, anchor TEXT,
-        PRIMARY KEY(memory_id,cue))""")
-    db.execute("CREATE INDEX cue_anchors ON memory_cues(anchor,cue)")
-    db.execute("CREATE INDEX cue_matches ON memory_cues(cue,memory_id)")
-    db.execute("CREATE TABLE authored_recall_version(id INTEGER PRIMARY KEY, stamp TEXT)")
-    db.execute("CREATE TABLE notebook(event_id TEXT PRIMARY KEY, at TEXT, note TEXT, searchable TEXT)")
+    else:
+        db.execute("""CREATE TABLE recall_cards(id TEXT PRIMARY KEY, source TEXT, kind TEXT,
+            summary TEXT, point TEXT, emotional_intensity INTEGER, recorded REAL, physical_intensity INTEGER DEFAULT 0, remember_by_choice INTEGER DEFAULT 0)""")
+        db.execute("""CREATE TABLE memory_cues(memory_id TEXT, cue TEXT, anchor TEXT,
+            PRIMARY KEY(memory_id,cue))""")
+        db.execute("CREATE INDEX cue_anchors ON memory_cues(anchor,cue)")
+        db.execute("CREATE INDEX cue_matches ON memory_cues(cue,memory_id)")
+        db.execute("CREATE TABLE authored_recall_version(id INTEGER PRIMARY KEY, stamp TEXT)")
+        db.execute("CREATE TABLE notebook(event_id TEXT PRIMARY KEY, at TEXT, note TEXT, searchable TEXT)")
     ensure_memory_terms(db)
     has_events = db.execute("SELECT 1 FROM sqlite_master WHERE name='events'").fetchone()
     # Older saves used wall time for created_at. Prefer the event's scene clock.

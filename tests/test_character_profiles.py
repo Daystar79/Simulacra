@@ -80,7 +80,7 @@ class TestCharacterProfiles(unittest.TestCase):
         other = self.cli("rowan_chen", "--context-file", str(rowan), "prepare", "--event", "-", payload=event)
         self.assertEqual(other["request"]["character_id"], "rowan_chen")
 
-    def test_bound_profile_can_process_only_due_sleep_without_context(self):
+    def test_bound_profile_processes_due_sleep_only_with_context(self):
         who = "mira_vale"
         guid = "2c353bbe-6e94-4db5-a566-efc544e4aab5"
         start = datetime.now(timezone.utc) - timedelta(minutes=65)
@@ -95,15 +95,20 @@ class TestCharacterProfiles(unittest.TestCase):
         readiness = self.cli(who, "wake-status")
         self.assertEqual(readiness, {"status": "ready", "wake": True,
                                      "reason": "pending_decision", "delivery_due": False})
-        self.assertEqual(self.cli(who, "maintenance"), {"status": "waiting_for_host"})
+        # Maintenance is gated behind the same host-context check as prepare/resolve.
+        self.assertIn("requires a host context file", self.cli(who, "maintenance", check=False))
+        rowan_manifest = self.root / "rowan.json"
+        rowan_manifest.write_text(json.dumps({"character_id": who, "context_guid": "a897146b-f378-4999-932c-b381ab30c287"}))
+        self.assertIn("does not match", self.cli(who, "--context-file", str(rowan_manifest), "maintenance", check=False))
+        self.assertEqual(self.cli(who, *bound, "maintenance"), {"character_id": who, "status": "waiting_for_host"})
         self.cli(who, *bound, "resolve", "-", payload={"body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, "id": "bed", "character_id": who, "activity": {
             "op": "start", "id": "sleep", "kind": "sleep", "state": "sleeping", "duration_seconds": 3600,
         }})
         earlier = {"id": "earlier", "kind": "world", "at": (start + timedelta(minutes=30)).isoformat()}
         self.assertNotIn("maintenance_due", self.cli(who, "wake-status"))
-        self.assertEqual(self.cli(who, "maintenance"), {"status": "waiting_for_host"})
+        self.assertEqual(self.cli(who, *bound, "maintenance"), {"character_id": who, "status": "waiting_for_host"})
         self.cli(who, *bound, "enqueue", "-", payload=earlier)
-        self.assertEqual(self.cli(who, "maintenance"), {"status": "waiting_for_host"})
+        self.assertEqual(self.cli(who, *bound, "maintenance"), {"character_id": who, "status": "waiting_for_host"})
         self.cli(who, *bound, "prepare")
         self.cli(who, *bound, "resolve", "-", payload={
             "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False}, 
@@ -117,7 +122,7 @@ class TestCharacterProfiles(unittest.TestCase):
         readiness = self.cli(who, "wake-status")
         self.assertEqual(readiness["reason"], "scheduled_event")
         self.assertTrue(readiness["maintenance_due"])
-        self.assertEqual(self.cli(who, "maintenance"), {"status": "woke"})
+        self.assertEqual(self.cli(who, *bound, "maintenance"), {"character_id": who, "status": "woke"})
         self.assertEqual(loop.maintain_character(db, character_id=who), {"status": "idle"})
         self.assertIn("requires a host context file", self.cli(who, "prepare", check=False))
         self.assertIn("requires a host context file", self.cli(who, "timeline", check=False))

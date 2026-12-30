@@ -43,6 +43,7 @@ from golem_loop_modules.activities import (  # noqa: E402, F401
     schedule_activity_due,
 )
 from golem_loop_modules.cache import (  # noqa: E402, F401
+    IDENTITY_SEED_FIELDS,
     _RESIDENT_CHARACTERS,
     _character_cache_key,
     _ensure_character_cache_table,
@@ -51,6 +52,7 @@ from golem_loop_modules.cache import (  # noqa: E402, F401
     build_identity_anchor,
     cached_identity,
     extract_memory_cues,
+    identity_seed_hash,
     load_cached_character,
     migrate_runtime_row,
     runtime_config,
@@ -273,8 +275,6 @@ def execute(db, args):
     if args.command == "wake-status":
         return check_character_wake(db, character_id=getattr(args, "character_id", None),
                                     require_profile=bool(getattr(args, "characters_dir", None)))
-    if args.command == "maintenance":
-        return maintain_character(db, character_id=getattr(args, "character_id", None))
     if args.command == "integrity-check":
         from recover_characters import integrity_check
         return integrity_check(Path(db))
@@ -299,6 +299,12 @@ def execute(db, args):
         if args.command == "bind-context":
             return {**tag, **bind_host_context(connection, config, args.context_guid)}
         verify_host_context(config, getattr(args, "context_file", None))
+        if args.command == "maintenance":
+            # Same host-context gate as prepare/resolve: maintenance must not
+            # close a scheduled sleep without the trusted binding check.
+            if not getattr(args, "character_id", None):
+                raise ValueError("Maintenance requires a stable character ID")
+            return {**tag, **maintain_scheduled_sleep(connection, config, now)}
         if args.command == "configure-behavior":
             return {**tag, **behavior.configure(connection, config, read_object(args.settings), now)}
         if args.command == "configure-reading":
@@ -355,7 +361,18 @@ def execute(db, args):
         if args.command == "migrate":
             seeded = behavior.ensure_default(config, now)
             backfilled = behavior.ensure_default_capabilities(config)
-            if seeded or backfilled:
+            seed_fields_backfilled = False
+            card_path = Path(config["card"])
+            if (config.get("identity_seed_hash") and "identity_seed_absent_fields" not in config
+                    and card_path.is_file()):
+                # Existing databases predate absent-seed tracking. Backfill it
+                # only while the loaded card still matches the stored seed
+                # hash; a differing card is tampering and gets no backfill.
+                loaded = golem.load_character(card_path, config.get("slug"))
+                if identity_seed_hash(loaded) == config["identity_seed_hash"]:
+                    config["identity_seed_absent_fields"] = [f for f in IDENTITY_SEED_FIELDS if f not in loaded]
+                    seed_fields_backfilled = True
+            if seeded or backfilled or seed_fields_backfilled:
                 connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
             ensure_episode_index(connection)
             recall.ensure_memory_terms(connection)
@@ -366,6 +383,8 @@ def execute(db, args):
             return {**tag, "migrate": {
                 "behavior_defaulted": seeded,
                 "behavior_capabilities_backfilled": backfilled,
+                "identity_seed_absent_fields_backfilled": seed_fields_backfilled,
+                "identity_seed_absent_fields": config.get("identity_seed_absent_fields"),
                 "behavior_settings": config.get("behavior_settings"),
                 "episode_terms": connection.execute("SELECT count(*) FROM episode_terms").fetchone()[0],
                 "recall_cards": connection.execute("SELECT count(*) FROM recall_cards").fetchone()[0],
@@ -873,7 +892,8 @@ def main(argv):
     init.add_argument("--log", type=Path)
     init.add_argument("--import-history", type=Path)
     init.add_argument("--history-at", help="Timestamp of imported untimestamped history")
-    init.add_argument("--idle-seconds", type=int, default=900)
+    init.add_argument("--idle-seconds", type=int, default=3600,
+                      help="Idle seconds before the first autonomous turn (default: 3600)")
     run = commands.add_parser("run")
     run.add_argument("--once", action="store_true", help="Process at most one ready event")
     run.add_argument("--world", type=Path,
@@ -948,6 +968,10 @@ def main(argv):
     finish.add_argument("--receipt", action="store_true", help="Return only the accepted event ID, status and reply")
     finish.add_argument("--body-feedback", action="store_true", help="Include private body response in the receipt")
     args = parser.parse_args(argv)
+    if not getattr(args, "command", None):
+        # A bare invocation is a harness error, not a silent success.
+        parser.print_usage(sys.stderr)
+        return 2
     if args.command == "resolve" and args.body_feedback and not args.receipt:
         parser.error("--body-feedback requires --receipt")
     if args.command == "prepare" and args.world == args.event == Path("-"):

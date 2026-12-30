@@ -165,13 +165,20 @@ class TestDurableState(unittest.TestCase):
 
     def test_migrate_backfills_legacy_empty_capabilities(self):
         # A runtime seeded before the default change carries capabilities: []
-        # with no contacts; first read (or `migrate`) fills in the full list.
+        # with no contacts; `migrate` fills in the full list. A plain read
+        # must not mutate the database, so only the explicit command backfills.
+        from argparse import Namespace
         db = self.db.with_name("legacy.db")
         loop.initialize_character(db, self.card, history_at=self.start.isoformat(), idle_seconds=60)
         with loop.transaction(db) as connection:
             config = loop.runtime_config(connection, character_id="mira")
             config["behavior_settings"]["capabilities"] = []
             connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+        with loop.transaction(db) as connection:
+            before = connection.execute("SELECT data FROM runtime WHERE id=1").fetchone()[0]
+            loop.runtime_config(connection, character_id="mira")
+            self.assertEqual(connection.execute("SELECT data FROM runtime WHERE id=1").fetchone()[0], before)
+        loop.execute(db, Namespace(command="migrate", character_id="mira"))
         with loop.transaction(db) as connection:
             config = loop.runtime_config(connection, character_id="mira")
             self.assertIn("read", config["behavior_settings"]["capabilities"])
@@ -182,6 +189,7 @@ class TestDurableState(unittest.TestCase):
                                            "capabilities": [],
                                            "contacts": {"bob": {"channel": "letter"}}}
             connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+        loop.execute(db, Namespace(command="migrate", character_id="mira"))
         with loop.transaction(db) as connection:
             config = loop.runtime_config(connection, character_id="mira")
             self.assertEqual(config["behavior_settings"]["capabilities"], [])

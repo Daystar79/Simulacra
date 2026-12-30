@@ -228,17 +228,18 @@ def verify_identity_core(config: dict, card: dict) -> None:
     via the audited identity-update path (tracked in identity_seed_absent_fields).
     The core hash may differ if an authorized identity update was recorded
     (see authorize_identity_update); an unrecorded core-hash change is also
-    tampering.
+    tampering. The core hash is verified even when the seed diff is a fill-only
+    change, so an unauthorized core edit cannot slip past alongside a pending
+    seed fill.
     """
     stored_seed = config.get("identity_seed_hash")
     if stored_seed is not None and identity_seed_hash(card) != stored_seed:
         absent = set(config.get("identity_seed_absent_fields") or [])
-        if absent and _seed_diff_is_fill_only(config, card, absent):
-            return
-        raise ValueError(
-            "Character card seed identity (name, birthday) has changed. "
-            "This cannot be altered through any sanctioned path."
-        )
+        if not (absent and _seed_diff_is_fill_only(config, card, absent)):
+            raise ValueError(
+                "Character card seed identity (name, birthday) has changed. "
+                "This cannot be altered through any sanctioned path."
+            )
     stored_core = config.get("identity_core_hash")
     if stored_core is None:
         return
@@ -391,6 +392,10 @@ def runtime_config(connection, character_id=None, *, skip_identity_verify=False)
         # stored identity and current files before enabling scoped decisions.
         config["character_id"] = character_id
         load_cached_character(config, connection)
+        # Adoption is a provisioning write, not a read: seed the behavior
+        # defaults here so the newly adopted character can schedule its timer.
+        behavior.ensure_default(config, datetime.now(timezone.utc))
+        behavior.ensure_default_capabilities(config)
         connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
     if config.get("lifecycle") == "deleted":
         # Older tombstones can still have rows in the two newer ledger tables.
@@ -398,8 +403,9 @@ def runtime_config(connection, character_id=None, *, skip_identity_verify=False)
     elif "relationship_store_version" not in config:
         relationship_memory.initialize(connection, config)
         connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
-    if behavior.ensure_default(config, datetime.now(timezone.utc)) or behavior.ensure_default_capabilities(config):
-        connection.execute("UPDATE runtime SET data=? WHERE id=1", (json.dumps(config),))
+    # Behavior defaults are seeded only by explicit provisioning (setup/migrate/
+    # configure-behavior), never by a read path: opening a dormant profile for
+    # status or inspection must not schedule autonomous wakes.
     if not config.get("lifecycle") and "identity_seed_hash" not in config:
         card_path = Path(config["card"])
         if card_path.is_file():

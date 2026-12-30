@@ -49,11 +49,16 @@ pub fn pending_request(conn: &Connection) -> Result<Option<Json>> {
 /// Enrich a stored request with reply/goal guidance and expression cues.
 pub fn enrich_request(mut request: Json, profile: bool, adult_partners: &[String]) -> Result<Json> {
     let event = request["event"].clone();
+    request.as_object_mut().unwrap().insert("static_guidance".to_string(), json!({
+        "hunger": HUNGER_GUIDANCE,
+        "body_feedback": BODY_FEEDBACK_GUIDANCE,
+        "voice_discipline": VOICE_DISCIPLINE_GUIDANCE,
+    }));
     if get_s(&event, "kind") == Some("incoming") {
         let mut guidance = Map::new();
-        guidance.insert("stance".to_string(), json!(format!(
-            "What does the speaker claim, and what does the character already believe or know? Acknowledge the speaker's experience in character. Agree where it fits, keep any difference, and revise a belief only as far as the new evidence warrants. {HUNGER_GUIDANCE} {BODY_FEEDBACK_GUIDANCE} {VOICE_DISCIPLINE_GUIDANCE}"
-        )));
+        guidance.insert("stance".to_string(), json!(
+            "What does the speaker claim, and what does the character already believe or know? Acknowledge the speaker's experience in character. Agree where it fits, keep any difference, and revise a belief only as far as the new evidence warrants. The standing rules for hunger, body feedback, and voice discipline are in static_guidance."
+        ));
         guidance.insert("disclosure".to_string(), json!(
             "What has this listener actually heard or witnessed? Treat host_notes and recalled memories as private. Check remembered details against the card and established events. Choose what this character has reason to reveal to this listener now. A memory may affect the reply while every identifying detail stays private. Private feelings can coexist with a different outward response chosen for this person and moment."
         ));
@@ -92,7 +97,7 @@ pub fn enrich_request(mut request: Json, profile: bool, adult_partners: &[String
             "Choose how to spend this turn using current_goals, motivations, incentives, and past progress. Weigh competing commitments, the current opportunity, and what the body can do. A relationship or request can matter while another obligation takes priority.",
         );
         if idle {
-            guidance += &format!(" {HUNGER_GUIDANCE}");
+            guidance += " Follow the standing hunger rule in static_guidance.hunger.";
             guidance += " This is the character's own time. Use awake or resting for daytime downtime. If they choose to sleep or nap, start a timed activity in sleeping state with duration_seconds. They can read a book already available to them, play music, cook, make something, write for pleasure, or explore a new hobby that fits the scene. Use identity_anchor.pleasure_sources and recent events for ideas. Enjoyment alone is a reason to spend time on something. A hobby can stay a hobby. If an activity is underway, let its time pass or pick up at the point reached, such as a bookmarked page. For a session that takes time, use the activity field and record what happened when it ends. If the outcome matters to future choices, name the action in activity.data.topic and optionally record the expected outcome and benefit and cost in activity.data.expected_outcome and activity.data.expectation. A different gesture with the same notebook is still the same activity. Save the outward reply for something the character has a reason to tell the listener.";
         }
         if idle && request.get("recalled_memories").and_then(|r| r.as_array()).map(|a| !a.is_empty()).unwrap_or(false) {
@@ -136,7 +141,7 @@ pub fn enrich_request(mut request: Json, profile: bool, adult_partners: &[String
         let body_guidance = if recorded_bodily_activity {
             "Golem can supply body_check for a completed scheduled meal or sleep without new body observations. For any other decision, include body_check with ate and slept booleans and sensation none or felt. Report any new bodily effects in experience.stimulus."
         } else {
-            BODY_FEEDBACK_GUIDANCE
+            "Follow the standing body-feedback rules in static_guidance.body_feedback."
         };
         let existing = get_s(&request, "goal_guidance").unwrap_or("").to_string();
         let combined = [existing, body_guidance.to_string()].iter().filter(|p| !p.is_empty()).cloned().collect::<Vec<_>>().join(" ");
@@ -468,7 +473,10 @@ pub fn decision_context(request: &Json) -> Json {
         .iter()
         .map(|d| super::plain::plain_drive(d, dormant))
         .collect();
-    context.insert("competing_drives".to_string(), Json::Array(drives));
+    // A single drive is already named by the leading pull, so the list collapses.
+    if drives.len() > 1 {
+        context.insert("competing_drives".to_string(), Json::Array(drives));
+    }
     let vectors_plain: Map<String, Json> = snapshot
         .get("relational_vectors")
         .and_then(|v| v.as_object())
@@ -521,7 +529,7 @@ pub fn decision_context(request: &Json) -> Json {
     }
     let catalog = crate::stages::psychology::realm_psychology_catalog(None);
     for key in [
-        "character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives", "world", "attention", "initiative_result",
+        "character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives", "world", "attention", "initiative_result", "static_guidance",
         "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "decision_residue",
         "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "body_echo",
         "expectations", "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations",
@@ -542,6 +550,7 @@ pub fn decision_context(request: &Json) -> Json {
                 "recalled_memories" => Json::Array(arr(v).iter().map(super::plain::plain_memory).collect()),
                 "world" => super::plain::plain_world(v),
                 "behavior_context" => super::plain::plain_behavior(v),
+                "scene_time" => super::plain::plain_scene_time(v),
                 _ => v.clone(),
             };
             context.insert(key.to_string(), projected);
@@ -670,8 +679,8 @@ pub const CORE_PREFIX_KEYS: [&str; 5] = [
 /// held until sleep (Rob's call: frozen, not dynamic all day).
 pub const FROZEN_GOAL_KEYS: [&str; 3] = ["motivations", "incentives", "current_goals"];
 
-pub const STATIC_PREFIX_KEYS: [&str; 8] = [
-    "character_id", "identity_anchor", "voice_contract", "character", "dialect", "motivations", "incentives", "current_goals",
+pub const STATIC_PREFIX_KEYS: [&str; 9] = [
+    "character_id", "identity_anchor", "voice_contract", "character", "dialect", "motivations", "incentives", "current_goals", "static_guidance",
 ];
 
 /// B8: prefix hash is SHA-256 of the canonical (deep-sorted) prefix JSON, so

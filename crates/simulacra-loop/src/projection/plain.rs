@@ -126,6 +126,46 @@ pub fn plain_defense(value: &Json) -> Option<String> {
 }
 
 /// The face she keeps on, what it's costing, and where it shows.
+/// Scene time ships only Golem's humanized readings; raw seconds and the
+/// scale factor stay in the stored request, because models misjudge raw
+/// durations.
+pub fn plain_scene_time(scene_time: &Json) -> Json {
+    let Some(obj) = scene_time.as_object() else { return scene_time.clone() };
+    let renames: &[(&str, &str)] = &[
+        ("since_last_incoming", "since_someone_last_spoke"),
+        ("subjective_since_last_incoming", "how_long_that_felt"),
+        ("subjective_elapsed", "how_long_it_felt"),
+        ("now_local", "now_where_you_are"),
+        ("local_weekday", "weekday"),
+        ("local_date", "date"),
+        ("local_time", "time"),
+    ];
+    let dropped = ["elapsed_seconds", "seconds_since_last_incoming", "time_scale"];
+    let mut plain = Map::new();
+    for (key, value) in obj {
+        if dropped.contains(&key.as_str()) {
+            continue;
+        }
+        if key == "previous_contact" {
+            if let Some(contact) = value.as_object() {
+                let inner: Map<String, Json> = contact
+                    .iter()
+                    .filter(|(k, _)| !["event_id", "elapsed_seconds"].contains(&k.as_str()))
+                    .map(|(k, v)| {
+                        let new_key = renames.iter().find(|(old, _)| old == k).map(|(_, new)| new.to_string()).unwrap_or_else(|| k.clone());
+                        (new_key, v.clone())
+                    })
+                    .collect();
+                plain.insert("last_time_with_this_person".to_string(), Json::Object(inner));
+            }
+            continue;
+        }
+        let new_key = renames.iter().find(|(old, _)| old == key).map(|(_, new)| new.to_string()).unwrap_or_else(|| key.clone());
+        plain.insert(new_key, value.clone());
+    }
+    Json::Object(plain)
+}
+
 pub fn plain_mask(mask: &Json) -> Json {
     let Some(m) = mask.as_object() else { return Json::Object(Map::new()) };
     if m.is_empty() {
@@ -683,12 +723,23 @@ pub fn plain_body(body_full: &Json) -> Json {
         }
     }
     if let Some(map) = body_full.get("somatic_map").and_then(|v| v.as_object()) {
-        if !map.is_empty() {
-            let mut felt = Map::new();
-            for (region, sensations) in map {
-                felt.insert(plain_region(region), sensations.clone());
-            }
-            context_body.insert("where_you_feel_it".to_string(), Json::Object(felt));
+        // Golem picks the one sensation pressing hardest; the model only
+        // decides whether to voice it. The full map stays in the stored request.
+        let best = map.iter()
+            .flat_map(|(region, sensations)| {
+                sensations.as_object().into_iter().flatten()
+                    .map(move |(sensation, intensity)| (intensity.clone(), region.clone(), sensation.clone()))
+            })
+            .max_by(|a, b| a.0.as_f64().unwrap_or(0.0).partial_cmp(&b.0.as_f64().unwrap_or(0.0)).unwrap_or(std::cmp::Ordering::Equal));
+        if let Some((intensity, region, sensation)) = best {
+            let band = crate::projection::guidance::cue_band(&intensity);
+            let band_part = match band {
+                Some(band) => format!(" — {band} ({}/100).", intensity.as_f64().unwrap_or(0.0).round() as i64),
+                None => format!(" ({}/100).", intensity.as_f64().unwrap_or(0.0).round() as i64),
+            };
+            context_body.insert("pressing_body_cue".to_string(), json!(format!(
+                "What presses on your body hardest right now: {sensation} in your {}{band_part}",
+                plain_region(&region))));
         }
     }
     if let Some(telemetry) = body_full.get("somatic_telemetry").and_then(|v| v.as_object()) {

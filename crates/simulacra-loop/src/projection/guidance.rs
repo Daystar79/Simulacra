@@ -197,7 +197,7 @@ pub fn expression_guidance(snapshot: &Json, medium: Option<&str>) -> Option<Stri
     if body.get("lingering_arousal").and_then(b).unwrap_or(false) {
         cue += " Carryover can outlast its original cue or listener. Let the current relationship and purpose guide the reply.";
     }
-    Some(cue + " Choose at most one salient bodily tell, or leave it private. Use only cues the listener could perceive. Decide what the character would say or leave unsaid. For welcome flirting or affection, let a particular action carry the subtext. Use a pet name only when established for this speaker and listener. Choose any intimate action from the character’s values, commitments and present willingness with the specific people involved. Each participant's willingness must be established in the scene. A bodily response alone establishes neither intent nor consent.")
+    Some(cue + " The cue named under pressing_body_cue is the one pressing hardest; decide whether to show it or keep it private. Use only cues the listener could perceive. Decide what the character would say or leave unsaid. For welcome flirting or affection, let a particular action carry the subtext. Use a pet name only when established for this speaker and listener. Choose any intimate action from the character’s values, commitments and present willingness with the specific people involved. Each participant's willingness must be established in the scene. A bodily response alone establishes neither intent nor consent.")
 }
 
 /// Resolve a host's depiction ceiling using only card identities and ages.

@@ -87,3 +87,12 @@ Regression tests: `tests/test_bugs_2026_12_26.py`.
 - Character: talia_comedy. Sleep activity `sleep:t33u` (state=sleeping, 14400s) started 12:23 PST; heartbeat raised `idle:2026-12-29T20:54:21` at 12:54 while `activity` was "sleeping" (minutes_asleep ~30).
 - resolve rejected a plain sleeping idle decision: "Pressing need(s) sleep_debt on an idle turn require an addressing activity or an explicit need_deferral". She is already in the addressing activity; the gate should treat an in-progress sleep activity as addressing sleep_debt.
 - Workaround: resolved with a need_deferral noting she was already asleep.
+
+## Open: orgasm registered by the body is invisible to the host until after the reply (2026-12-29)
+- talia_comedy t93u (18:02 PST): decision stimulus sexual_pleasure 85 / physical_pleasure 75 crossed the orgasm threshold during resolve; the next packet (idle 18:04) shows `orgasm_recovery` 64 and `orgasm_recovery_minutes_left` 4.6. But the host had already written `says` "I'm close. I'm so close. Please don't stop." because the packet it decided from (pre-resolve) had `orgasm: false`.
+- Following turns then narrated "the peak drained off" (t94u) while her body was in refractory recovery; her body and her words diverged for ~5 minutes.
+- Suggested fix: return the post-resolve autonomic outcome (orgasm, recovery) in the resolve receipt so the host can see it, or let the decision declare an orgasm outcome and have the engine accept/reject it against the threshold before the reply is finalized.
+
+## Open: incoming turns do not push back the idle deadline (2026-12-29)
+- talia_comedy: an idle event fired at 18:04 PST in the middle of an active explicit scene (incoming turns at 18:02 and 18:05). `behavior_due_at` was set at 17:04 + 3600s and incoming messages did not defer it, so the autonomous routine settled an idle turn between two of Cian's messages.
+- Suggested fix: reset or defer `behavior_due_at` on each incoming event (e.g. now + interval), or suppress idle while the last incoming is within N minutes.

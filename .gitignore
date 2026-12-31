@@ -38,3 +38,6 @@ backups_*/
 
 # Author-private and local test files
 local_test/
+
+# Rust build artifacts
+rust/target/

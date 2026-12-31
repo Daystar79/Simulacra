@@ -20,9 +20,11 @@ pub fn advance(config: &mut Json, request: &mut Json, snapshot: &Json, observati
     let previous = config.get("autonomy_drives").cloned().unwrap_or(Json::Object(Map::new()));
     let history = &config["history"];
     let activity = request.get("activity").cloned().unwrap_or(Json::Object(Map::new()));
+    // Python: `bool(activity and ...)` — an absent or empty activity is falsy.
+    let activity_present = !activity.is_null() && !activity.as_object().map(|o| o.is_empty()).unwrap_or(false);
     let elapsed = (get_f(&request["tick"]["golem_meta"], "elapsed_ms").unwrap_or(0.0) / 3_600_000.0).min(24.0);
     let awake = get_s(history, "activity") == Some("awake");
-    let holding_attention = !activity.is_null()
+    let holding_attention = activity_present
         && get_f(&history["appraisal_effects"], "interest").unwrap_or(0.0) >= 40.0;
     let seen_prev: Vec<String> = arr(&previous.get("observations").cloned().unwrap_or(Json::Array(vec![])))
         .iter()
@@ -73,7 +75,7 @@ pub fn advance(config: &mut Json, request: &mut Json, snapshot: &Json, observati
         if novel || holding_attention {
             boredom -= 12.0 * elapsed + if novel { 8.0 } else { 0.0 };
         } else {
-            let repeated = !activity.is_null() && previous.get("activity") == Some(&focus);
+            let repeated = activity_present && previous.get("activity") == Some(&focus);
             boredom += BOREDOM_PER_HOUR * elapsed * if repeated { 1.5 } else { 1.0 };
         }
     }
@@ -111,10 +113,14 @@ pub fn advance(config: &mut Json, request: &mut Json, snapshot: &Json, observati
     let mut targets = Map::new();
     for (target_id, label, branch, progress, source_id) in candidates.into_iter().take(TARGET_LIMIT) {
         let prior = prior_targets.get(&target_id).cloned();
+        // Goals carry no progress (None); the stored target holds JSON null.
+        // Normalize both sides so null compares equal to None (Python's
+        // `prior["progress"] != progress` is None != None => False).
+        let progress_json = progress.clone().unwrap_or(Json::Null);
         let mut level = match &prior {
             None => 20.0,
             Some(p) => {
-                if p.get("progress").cloned() != progress {
+                if p.get("progress").cloned().unwrap_or(Json::Null) != progress_json {
                     CURIOSITY_RESTING_LEVEL.max(p.get("level").and_then(|v| v.as_f64()).unwrap_or(0.0) - 15.0)
                 } else {
                     let mut level = p.get("level").and_then(|v| v.as_f64()).unwrap_or(0.0);
@@ -163,7 +169,7 @@ pub fn advance(config: &mut Json, request: &mut Json, snapshot: &Json, observati
                 "branch": item["branch"],
                 "source": item["source"],
                 "level": py_round(item["level"].as_f64().unwrap_or(0.0) * 10.0) / 10.0,
-                "band": cue_band(&item["level"]).unwrap_or(""),
+                "band": json!(cue_band(&item["level"])),
             }));
         }
         let drives = json!({"boredom": Json::Object(boredom_entry), "curiosity": curiosity});

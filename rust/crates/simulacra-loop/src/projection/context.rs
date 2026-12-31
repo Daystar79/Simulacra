@@ -48,6 +48,19 @@ pub fn pending_request(conn: &Connection) -> Result<Option<Json>> {
 
 /// Enrich a stored request with reply/goal guidance and expression cues.
 pub fn enrich_request(mut request: Json, profile: bool, adult_partners: &[String]) -> Result<Json> {
+    // A constrained turn's voice guidance is rebuilt from the current state,
+    // not carried over from when the request was stored.
+    if get_s(&request["voice_guidance"], "active_mode") == Some("constrained") {
+        let target = resolve_relationship_target(&request["event"], None);
+        let drift = request.pointer("/behavior_guidance/voice_drift").cloned();
+        let rebuilt = simulacra_voice::build_voice_guidance(
+            request.get("identity_anchor").unwrap_or(&Json::Null),
+            &request["tick"]["psychosomatic_snapshot"],
+            target.as_deref(),
+            drift.as_ref(),
+        );
+        request.as_object_mut().unwrap().insert("voice_guidance".to_string(), rebuilt);
+    }
     let event = request["event"].clone();
     request.as_object_mut().unwrap().insert("static_guidance".to_string(), json!({
         "hunger": HUNGER_GUIDANCE,
@@ -63,7 +76,7 @@ pub fn enrich_request(mut request: Json, profile: bool, adult_partners: &[String
             "What has this listener actually heard or witnessed? Treat host_notes and recalled memories as private. Check remembered details against the card and established events. Choose what this character has reason to reveal to this listener now. A memory may affect the reply while every identifying detail stays private. Private feelings can coexist with a different outward response chosen for this person and moment."
         ));
         guidance.insert("relationship".to_string(), json!(
-            "Use the established kind of bond, including relationship_state.card_context when present, and the character's own goals, commitments, and limits. High scores can fit a trusted colleague, friend, relative, or partner. Even with someone they trust deeply, the character can leave, refuse a request, keep a confidence, or put another obligation first."
+            "Use the established kind of bond, including relationship_state.what_you_know_about_this_bond when present, and the character's own goals, commitments, and limits. High scores can fit a trusted colleague, friend, relative, or partner. Even with someone they trust deeply, the character can leave, refuse a request, keep a confidence, or put another obligation first."
         ));
         if is_tuck_in(&event) {
             let prev = guidance.remove("stance").unwrap_or(Json::Null);
@@ -72,9 +85,14 @@ pub fn enrich_request(mut request: Json, profile: bool, adult_partners: &[String
                 prev.as_str().unwrap_or("")
             )));
         }
+        if request.pointer("/scene_time/now_local").is_some() {
+            guidance.insert("clock".to_string(), json!(
+                "scene_time.now_where_you_are, weekday, date, time and part_of_day are the wall clock where you live; trust them for what time of day it is and how much of the day remains. A message or photo arriving now may depict an earlier moment: the moment it was sent is not automatically the moment it shows, and a depicted scene is not the last one unless the sender says so. Messages arriving minutes apart are minutes apart, even when the scenes they describe span hours; do not close the day, or reopen it, on the strength of a single arrival."
+            ));
+        }
         if request.pointer("/scene_time/previous_contact").is_some() {
             guidance.insert("continuity".to_string(), json!(
-                "Use scene_time.previous_contact to judge the pause with this person: elapsed is the plain reading of the gap and subjective_elapsed is how long it likely felt given the character's state (time_scale). Reassess what is happening now and how the character would return to the exchange. If time has passed during an intimate, vulnerable, or tense exchange, use the current body, relationship, and scene to decide whether to acknowledge the pause, check in, or move on."
+                "Use scene_time.last_time_with_this_person to judge the pause with this person: elapsed is the plain reading of the gap and how_long_it_felt is how long it likely felt given the character's state. Reassess what is happening now and how the character would return to the exchange. If time has passed during an intimate, vulnerable, or tense exchange, use the current body, relationship, and scene to decide whether to acknowledge the pause, check in, or move on."
             ));
         }
         if request.get("relationship_state").is_some() {
@@ -88,7 +106,7 @@ pub fn enrich_request(mut request: Json, profile: bool, adult_partners: &[String
     let event = request["event"].clone();
     let idle = get_s(&event, "kind") == Some("idle");
     if idle && event.get("context").is_none() {
-        request["event"].as_object_mut().unwrap().insert("context".to_string(), json!("Time has passed without a new incoming event."));
+        request["event"].as_object_mut().unwrap().insert("context".to_string(), json!("Time has passed, and nobody new has arrived."));
     }
     if get_s(&snapshot.pointer("/autonomic_state").cloned().unwrap_or(Json::Null), "activity") != Some("sleeping")
         && (idle || request.get("current_goals").is_some() || request.get("motivations").is_some())
@@ -106,7 +124,7 @@ pub fn enrich_request(mut request: Json, profile: bool, adult_partners: &[String
         if get_s(&event, "kind") != Some("incoming") {
             guidance += " Take a concrete feasible step on a goal when the opportunity fits. Use action for work done now and plans with a scene timestamp for a later step. If resting, waiting, or changing course better serves the character, choose that. Private work can proceed with an empty outward response.";
         }
-        guidance += " Use scene_time and the dated evidence to judge whether priorities have changed since earlier events; trust its elapsed/subjective_elapsed readings over your own duration arithmetic. Use goal_events for goal choices and progress. Use motivation_events when experience changes a motivation's strength, reason, or status: each entry maps a motivation ID to an object with a required non-empty \"evidence\" string plus at least one change field — \"reason\" (non-empty text), \"strength\" (integer 0..100), or \"status\" — and no other keys. Base changes on what the character experienced.";
+        guidance += " Use scene_time and the dated evidence to judge whether priorities have changed since earlier events; trust its elapsed and how_long_it_felt readings over your own duration arithmetic. Use goal_events for goal choices and progress. Use motivation_events when experience changes a motivation's strength, reason, or status: each entry maps a motivation ID to an object with a required non-empty \"evidence\" string plus at least one change field — \"reason\" (non-empty text), \"strength\" (integer 0..100), or \"status\" — and no other keys. Base changes on what the character experienced.";
         request.as_object_mut().unwrap().insert("goal_guidance".to_string(), json!(guidance));
     }
     let event = request["event"].clone();
@@ -139,7 +157,7 @@ pub fn enrich_request(mut request: Json, profile: bool, adult_partners: &[String
         let recorded_bodily_activity = event.get("activity_due").is_some()
             && (get_s(&activity, "state") == Some("sleeping") || activity.pointer("/data/effects/food_intake").is_some());
         let body_guidance = if recorded_bodily_activity {
-            "Golem can supply body_check for a completed scheduled meal or sleep without new body observations. For any other decision, include body_check with ate and slept booleans and sensation none or felt. Report any new bodily effects in experience.stimulus."
+            "The record can supply body_check for a completed scheduled meal or sleep without new body observations. For any other decision, include body_check with ate and slept booleans and sensation none or felt. Report any new bodily effects in experience.stimulus."
         } else {
             "Follow the standing body-feedback rules in static_guidance.body_feedback."
         };
@@ -501,37 +519,11 @@ pub fn decision_context(request: &Json) -> Json {
     if let Some(leading) = super::plain::leading_pull(snapshot) {
         context.insert("leading_pull".to_string(), json!(leading));
     }
-    // Pressing needs are presented in the plain terms a person uses: the name
-    // `sleep` (the ledger's `sleep_debt` stays internal), the cue as
-    // `what_it_feels_like`, and no internal band index.
-    if let Some(v) = request.get("pressing_needs") {
-        if !v.is_null() {
-            let plain: Vec<Json> = arr(v)
-                .iter()
-                .map(|item| {
-                    let mut entry = Map::new();
-                    if let Some(need) = get_s(item, "need") {
-                        entry.insert("need".to_string(), json!(if need == "sleep_debt" { "sleep" } else { need }));
-                    }
-                    if let Some(level) = item.get("level") {
-                        entry.insert("level".to_string(), level.clone());
-                    }
-                    if let Some(cue) = get_s(item, "cue") {
-                        if !cue.is_empty() {
-                            entry.insert("what_it_feels_like".to_string(), json!(cue));
-                        }
-                    }
-                    Json::Object(entry)
-                })
-                .collect();
-            context.insert("pressing_needs".to_string(), Json::Array(plain));
-        }
-    }
     let catalog = crate::stages::psychology::realm_psychology_catalog(None);
     for key in [
         "character_id", "identity_anchor", "voice_contract", "dialect", "current_goals", "motivations", "incentives", "world", "attention", "initiative_result", "static_guidance",
         "goal_guidance", "behavior_context", "scene_time", "motivation_evidence", "recalled_memories", "decision_residue",
-        "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "body_echo",
+        "learned", "reading", "reading_shelf", "activity", "maintenance_needs", "pressing_needs", "body_echo",
         "expectations", "notebook_page", "dream_opportunity", "waking_dream", "situational_expectations",
         "relationship_state", "reply_guidance", "expression_guidance", "voice_guidance", "app_render",
     ] {
@@ -539,7 +531,9 @@ pub fn decision_context(request: &Json) -> Json {
             continue;
         }
         if let Some(v) = request.get(key) {
-            if v.is_null() {
+            // `if request.get(key)` in Python: empty objects, lists, strings,
+            // zero and false carry no decision information and don't ship.
+            if !super::plain::py_truthy(v) {
                 continue;
             }
             // One sanitizing path: structures that can carry a classification
@@ -547,10 +541,24 @@ pub fn decision_context(request: &Json) -> Json {
             let projected = match key {
                 "identity_anchor" => super::plain::model_identity_anchor(v, psychology_present, &catalog),
                 "decision_residue" => super::plain::model_residue(v),
+                "voice_contract" => super::plain::plain_voice_config(v),
+                "voice_guidance" => super::plain::plain_voice_guidance(v),
+                "current_goals" => super::plain::plain_goals(v),
+                "motivations" => super::plain::plain_motivations(v),
+                "incentives" => super::plain::plain_incentives(v),
                 "recalled_memories" => Json::Array(arr(v).iter().map(super::plain::plain_memory).collect()),
                 "world" => super::plain::plain_world(v),
                 "behavior_context" => super::plain::plain_behavior(v),
                 "scene_time" => super::plain::plain_scene_time(v),
+                "reading" => super::plain::plain_reading(v),
+                "reading_shelf" => super::plain::plain_shelf(v),
+                "activity" => super::plain::plain_activity(v),
+                "maintenance_needs" => super::plain::plain_maintenance(v),
+                "pressing_needs" => super::plain::plain_pressing(v),
+                "body_echo" => super::plain::plain_body_echo(v),
+                "dream_opportunity" => super::plain::plain_dream_opportunity(v),
+                "relationship_state" => super::plain::plain_relationship_state(v),
+                "app_render" => super::plain::plain_app_render(v),
                 _ => v.clone(),
             };
             context.insert(key.to_string(), projected);
@@ -573,8 +581,14 @@ pub fn decision_context(request: &Json) -> Json {
             context.insert("goal_evidence".to_string(), Json::Object(current_evidence));
         }
     }
+    // File paths for a card and a log aren't identity; the slug is the only
+    // part that names anyone.
     if !context.contains_key("identity_anchor") {
-        context.insert("character".to_string(), request.get("character").cloned().unwrap_or(Json::Object(Map::new())));
+        if let Some(slug) = get_s(&request["character"], "slug") {
+            if !slug.is_empty() {
+                context.insert("character".to_string(), json!(slug));
+            }
+        }
     }
     if let Some(intent) = tick.get("conversation_intent") {
         context.insert("how_youre_leaning_in_this_conversation".to_string(), super::plain::plain_conversation_intent(intent));
@@ -584,13 +598,13 @@ pub fn decision_context(request: &Json) -> Json {
         if let Some(pattern) = guidance.get(key) {
             let flags = ["repeated", "repeated_opener", "echoing_user", "repeated_voice_label"].iter().any(|f| get_b(pattern, f) == Some(true));
             if flags {
-                context.insert(key.to_string(), pattern.clone());
+                context.insert(key.to_string(), super::plain::plain_pattern(key, pattern));
             }
         }
     }
     if let Some(drift) = guidance.get("voice_drift") {
         if drift.is_object() && !drift.as_object().unwrap().is_empty() {
-            context.insert("voice_drift".to_string(), drift.clone());
+            context.insert("voice_drift".to_string(), super::plain::plain_drift(drift));
         }
     }
     let event = &request["event"];
@@ -605,7 +619,7 @@ pub fn decision_context(request: &Json) -> Json {
             parts.push("Record changes through goal_events or motivation_events when the experience warrants them.".to_string());
         }
         if context.get("recalled_memories").is_some() {
-            parts.push("Use relevant recall privately, including remembered images or sounds. Treat episodes as approximate. Save a separate remember entry with the source ID and new evidence if an interpretation changes.".to_string());
+            parts.push("Use relevant recall privately, including remembered images or sounds. Treat approximate recollections as approximate. Save a separate remember entry with the source ID and new evidence if an interpretation changes.".to_string());
         }
         if context.get("dream_opportunity").is_some() {
             parts.push("Use dream for any private dream and preserve sleep until an eligible wake.".to_string());

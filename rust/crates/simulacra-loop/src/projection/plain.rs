@@ -10,10 +10,22 @@
 use serde_json::{json, Map};
 
 use super::text::inactive_idle;
-use crate::{arr, b, get_s, obj, s, Json};
+use crate::{arr, b, get_b, get_s, obj, s, Json};
 
 pub fn words(identifier: &str) -> String {
     identifier.replace(['_', '-'], " ").trim().to_string()
+}
+
+/// Python truthiness: None, False, 0, 0.0, "", [], and {} are all falsy.
+pub fn py_truthy(v: &Json) -> bool {
+    match v {
+        Json::Null => false,
+        Json::Bool(b) => *b,
+        Json::Number(n) => n.as_f64().map(|f| f != 0.0).unwrap_or(false),
+        Json::String(s) => !s.is_empty(),
+        Json::Array(a) => !a.is_empty(),
+        Json::Object(o) => !o.is_empty(),
+    }
 }
 
 pub const THINKING_PLAIN_DELIBERATIVE: &str = "Thinking has its usual room. You can weigh things, hold more than one pull at once, and choose at your own pace.";
@@ -380,6 +392,52 @@ pub fn plain_behavior(context: &Json) -> Json {
             .collect();
         plain.insert("possibilities".to_string(), Json::Array(items));
     }
+    if let Some(acquired) = plain.remove("acquired").and_then(|v| v.as_array().cloned()) {
+        let items: Vec<Json> = acquired
+            .iter()
+            .map(|item| {
+                if let Some(obj) = item.as_object() {
+                    let mut p = Map::new();
+                    for key in ["id", "description", "available"] {
+                        if let Some(v) = obj.get(key) {
+                            p.insert(key.to_string(), v.clone());
+                        }
+                    }
+                    Json::Object(p)
+                } else {
+                    item.clone()
+                }
+            })
+            .collect();
+        plain.insert("possibilities_you_discovered".to_string(), Json::Array(items));
+    }
+    if let Some(recent_delivery) = plain.remove("recent_delivery").and_then(|v| v.as_array().cloned()) {
+        let mut deliveries = Vec::new();
+        for item in recent_delivery {
+            let Some(obj) = item.as_object() else { continue };
+            let mut entry = Map::new();
+            for key in ["id", "recipient"] {
+                if let Some(v) = obj.get(key) {
+                    entry.insert(key.to_string(), v.clone());
+                }
+            }
+            if let Some(status) = get_s(&item, "status") {
+                entry.insert("how_it_came_out".to_string(), json!(delivery_plain(status)));
+            }
+            deliveries.push(Json::Object(entry));
+        }
+        plain.insert("messages_you_recently_sent".to_string(), Json::Array(deliveries));
+    }
+    if let Some(previous) = plain.remove("previous_judgment") {
+        if let Some(choice) = previous.get("choice").and_then(s) {
+            if py_truthy(&previous["choice"]) {
+                plain.insert(
+                    "what_you_decided_about_this_before".to_string(),
+                    json!(format!("{} That decision stands until circumstances change or you actually revise it.", delivery_plain(choice))),
+                );
+            }
+        }
+    }
     Json::Object(plain)
 }
 
@@ -413,7 +471,12 @@ pub fn plain_recent(recent: &[Json]) -> Vec<Json> {
             plain.insert("what_that_turn_was".to_string(), json!(text));
         }
         if let Some(resp) = get_s(entry, "interpersonal_response") {
-            plain.insert("how_they_answered_you".to_string(), json!(delivery_plain(resp)));
+            let text = RESPONSE_PLAIN
+                .iter()
+                .find(|(code, _)| *code == resp)
+                .map(|(_, t)| t.to_string())
+                .unwrap_or_else(|| resp.to_string());
+            plain.insert("how_they_answered_you".to_string(), json!(text));
         }
         if let Some(behavior) = entry.get("behavior").and_then(|b| b.as_object()) {
             if let Some(choice) = get_s(&Json::Object(behavior.clone()), "choice") {
@@ -446,7 +509,9 @@ pub fn plain_recent(recent: &[Json]) -> Vec<Json> {
             }
             for key in ["delivery_id", "acquired_branch"] {
                 if let Some(v) = resolution.get(key) {
-                    plain.insert(key.to_string(), v.clone());
+                    if py_truthy(v) {
+                        plain.insert(key.to_string(), v.clone());
+                    }
                 }
             }
         }
@@ -691,35 +756,79 @@ pub const BODY_READING_NAMES: &[(&str, &str)] = &[
     ("energy_expenditure", "effort_your_body_is_spending"),
 ];
 
+/// The whitelisted body fields, in the stored whitelist's order. Anything
+/// else in the raw snapshot (endocrine_state, fatigue, hunger, sleep_debt,
+/// polyvagal_mode, sexual_drive, tolerance fields, ...) is ledger state, not
+/// something a character reads on her own page, and never ships.
+const BODY_WHITELIST: &[&str] = &[
+    "cognitive_regime",
+    "pressure_band",
+    "involuntary_response",
+    "stress",
+    "arousal",
+    "sexual_arousal",
+    "lingering_arousal",
+    "physical_pleasure",
+    "sexual_pleasure",
+    "social_comfort",
+    "playful_stimulation",
+    "visceral_comfort",
+    "body_temperature",
+    "musculoskeletal_soreness",
+    "ocular_fatigue",
+    "headache",
+    "orgasm",
+    "orgasm_recovery",
+    "somatic_map",
+    "somatic_telemetry",
+    "emotional_distress",
+    "activity",
+    "sleep_stage",
+    "physical_pain",
+    "exertion",
+    "cold_exposure",
+    "heat_exposure",
+    "noise_exposure",
+    "bright_light_exposure",
+    "cold_discomfort",
+    "heat_discomfort",
+    "noise_discomfort",
+    "bright_light_discomfort",
+];
+
+/// Classifications become sentences; only measured numbers ship under their
+/// own names.
+const BODY_CLASSIFIED: &[&str] = &[
+    "cognitive_regime",
+    "pressure_band",
+    "involuntary_response",
+    "sleep_stage",
+    "somatic_telemetry",
+    "somatic_map",
+];
+
 /// The model's body: measured numbers keep their plain names and values;
 /// classifications become sentences; at-rest values are omitted.
 pub fn plain_body(body_full: &Json) -> Json {
-    let classified = [
-        "cognitive_regime",
-        "pressure_band",
-        "involuntary_response",
-        "sleep_stage",
-        "somatic_telemetry",
-        "somatic_map",
-    ];
     let mut context_body = Map::new();
     if let Some(activity) = body_full.get("activity") {
         context_body.insert("activity".to_string(), activity.clone());
     }
-    if let Some(obj) = body_full.as_object() {
-        for (key, value) in obj {
-            if key == "activity" || classified.contains(&key.as_str()) {
-                continue;
-            }
-            let resting = value.is_null()
-                || value.as_f64() == Some(0.0)
-                || b(value) == Some(false)
-                || s(value) == Some("none")
-                || (key == "body_temperature" && value.as_f64() == Some(50.0))
-                || value.as_object().map(|o| o.is_empty()).unwrap_or(false);
-            if !resting {
-                context_body.insert(key.clone(), value.clone());
-            }
+    for key in BODY_WHITELIST {
+        if *key == "activity" || BODY_CLASSIFIED.contains(key) {
+            continue;
+        }
+        let Some(value) = body_full.get(*key) else { continue };
+        // At-rest values (0, false, none, null, {}, body_temperature 50)
+        // carry no guidance, so they are omitted; an absent field means rest.
+        let resting = value.is_null()
+            || value.as_f64() == Some(0.0)
+            || b(value) == Some(false)
+            || s(value) == Some("none")
+            || (key == &"body_temperature" && value.as_f64() == Some(50.0))
+            || value.as_object().map(|o| o.is_empty()).unwrap_or(false);
+        if !resting {
+            context_body.insert(key.to_string(), value.clone());
         }
     }
     if let Some(map) = body_full.get("somatic_map").and_then(|v| v.as_object()) {
@@ -852,6 +961,9 @@ pub fn model_identity_anchor(anchor: &Json, psychology_present: bool, catalog: &
                 if let Some(face) = plain_facade(value.as_str().unwrap_or("")) {
                     model.insert("face_people_usually_meet".to_string(), json!(face));
                 }
+            }
+            "voice" => {
+                model.insert("voice".to_string(), plain_voice_config(value));
             }
             _ => {
                 model.insert(key.clone(), value.clone());
@@ -1018,4 +1130,597 @@ pub fn plain_conversation_intent(intent: &Json) -> Json {
         )),
         _ => intent.clone(),
     }
+}
+
+/// What's underway, in the words she'd use for it: the ID and kind stay
+/// (completing it means naming them), the ledger status becomes a sentence,
+/// and the revision counters go entirely.
+pub fn plain_activity(activity: &Json) -> Json {
+    let Some(obj) = activity.as_object() else { return activity.clone() };
+    let mut plain = Map::new();
+    for key in ["id", "kind", "started_at", "due_at", "duration_seconds", "data"] {
+        if let Some(v) = obj.get(*key) {
+            if !(v.is_null() || v.as_object().map(|o| o.is_empty()).unwrap_or(false)) {
+                plain.insert(key.to_string(), v.clone());
+            }
+        }
+    }
+    if let Some(state) = obj.get("state") {
+        if py_truthy(state) {
+            plain.insert("your_body_during_it".to_string(), state.clone());
+        }
+    }
+    if let Some(status) = get_s(activity, "status").filter(|s| !s.is_empty()) {
+        let text = match status {
+            "active" => "It's underway, and its time hasn't run out.".to_string(),
+            "due" => "Its planned end has arrived, so this turn decides what becomes of it.".to_string(),
+            "completed" => "It's finished.".to_string(),
+            "interrupted" => "It was interrupted before its time ran out.".to_string(),
+            other => words(other),
+        };
+        plain.insert("where_it_stands".to_string(), json!(text));
+    }
+    Json::Object(plain)
+}
+
+/// Where the bond started and where it is; the drift rate is machinery.
+pub fn plain_relationship_state(state: &Json) -> Json {
+    let Some(obj) = state.as_object() else { return state.clone() };
+    let mut plain = Map::new();
+    for (key, value) in obj {
+        match key.as_str() {
+            "drift_per_day" | "updated_at" => {}
+            "baseline" => {
+                plain.insert("where_it_started".to_string(), value.clone());
+            }
+            "values" => {
+                plain.insert("where_it_is_now".to_string(), value.clone());
+            }
+            "card_context" => {
+                plain.insert("what_you_know_about_this_bond".to_string(), value.clone());
+            }
+            "target" => {
+                plain.insert("person".to_string(), value.clone());
+            }
+            _ => {
+                plain.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    Json::Object(plain)
+}
+
+pub const REGISTER_PLAIN: &[(&str, &str)] = &[
+    ("clinical", "clinical language"),
+    ("systems_tech", "systems and engineering jargon"),
+    ("corporate_ops", "corporate operations speak"),
+];
+
+pub const STANCE_PLAIN: &[(&str, &str)] = &[
+    ("dominant", "You tend to take the lead in conversation and set its terms."),
+    ("yielding", "You tend to make room in conversation, sometimes more than you meant to."),
+    ("evasive", "You tend to slip sideways in conversation rather than be pinned down."),
+    ("counter-querying", "You tend to answer questions with better questions."),
+    ("counter_querying", "You tend to answer questions with better questions."),
+    ("directive", "You tend to be direct in conversation, saying what should happen next."),
+    ("buffering", "You tend to cushion conversation, softening what lands on other people."),
+];
+
+pub const VOICE_KEYS: &[(&str, &str)] = &[
+    ("syntactical_engine", "how_your_sentences_go"),
+    ("verbal_defense", "how_your_voice_protects_you"),
+    ("generative_stance", "when_you_feel_safe"),
+    ("relational_verbal_shifts", "how_your_voice_changes_for_people"),
+    ("hard_bans", "things_you_never_say"),
+    ("max_words_reactive", "most_words_when_your_body_has_taken_the_lead"),
+    ("lexicon_register_add", "extra_words_that_arent_yours"),
+    ("lexicon_register_remove", "language_that_is_yours_after_all"),
+    ("allowed_terms", "words_that_are_native_to_you"),
+    ("signature_terms", "your_own_words"),
+    ("comfort_terms", "how_you_comfort_people"),
+    ("signature_tics", "habits_in_your_speech"),
+    ("typical_words", "usual_length_of_a_turn_in_words"),
+    ("sentence_style", "shape_of_your_sentences"),
+    ("rules_enforced_at_resolve", "what_gets_a_reply_rejected"),
+];
+
+fn register_plain(value: &str) -> String {
+    REGISTER_PLAIN
+        .iter()
+        .find(|(k, _)| *k == value)
+        .map(|(_, t)| t.to_string())
+        .unwrap_or_else(|| words(value))
+}
+
+fn voice_key(key: &str) -> String {
+    VOICE_KEYS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| v.to_string())
+        .unwrap_or_else(|| key.to_string())
+}
+
+/// Card voice configuration with her authored prose untouched; the codes
+/// around it arrive as the instruction they mean.
+pub fn plain_voice_config(voice: &Json) -> Json {
+    let Some(obj) = voice.as_object() else { return voice.clone() };
+    let mut plain = Map::new();
+    for (key, value) in obj {
+        match key.as_str() {
+            "register" if value.is_string() => {
+                let text = match s(value).unwrap_or("") {
+                    "plain" => "Plain everyday speech.",
+                    "colloquial" => "Ordinary spoken language, the way people actually talk.",
+                    "literary" => "A literary way of speaking, chosen and a little formal on the page.",
+                    "formal" => "Formal speech, careful about its manners.",
+                    "technical" => "Technical speech comes naturally to you; it's your own ground.",
+                    other => other,
+                };
+                plain.insert("how_you_usually_speak".to_string(), json!(text));
+            }
+            "banned_registers" if value.is_array() => {
+                let items: Vec<Json> = arr(value).iter().filter_map(s).map(|item| json!(register_plain(item))).collect();
+                plain.insert("language_that_isnt_yours".to_string(), Json::Array(items));
+            }
+            "contractions" => {
+                let mapped = match s(value) {
+                    Some("prefer") => Some(json!("Use natural everyday contractions.")),
+                    Some("never") => Some(json!("You don't use contractions when you speak.")),
+                    Some("allow") => Some(json!("Contractions are yours to use or not.")),
+                    _ => None,
+                };
+                plain.insert("contractions".to_string(), mapped.unwrap_or_else(|| value.clone()));
+            }
+            "conversational_stance" if value.is_string() => {
+                let raw = s(value).unwrap_or("");
+                let text = STANCE_PLAIN
+                    .iter()
+                    .find(|(k, _)| *k == raw.trim().to_lowercase())
+                    .map(|(_, t)| *t)
+                    .unwrap_or(raw);
+                plain.insert("how_you_are_in_conversation".to_string(), json!(text));
+            }
+            "lexicon_register_add" if value.is_object() => {
+                let mapped: Map<String, Json> = obj(value)
+                    .iter()
+                    .map(|(k, v)| (register_plain(k), v.clone()))
+                    .collect();
+                plain.insert(voice_key("lexicon_register_add"), Json::Object(mapped));
+            }
+            "lexicon_register_remove" if value.is_array() => {
+                let items: Vec<Json> = arr(value).iter().filter_map(s).map(|item| json!(register_plain(item))).collect();
+                plain.insert(voice_key("lexicon_register_remove"), Json::Array(items));
+            }
+            "lexicon" if value.is_object() => {
+                let mut lexicon = Map::new();
+                for (inner, terms) in obj(value) {
+                    match inner.as_str() {
+                        "register_add" if terms.is_object() => {
+                            let mapped: Map<String, Json> = obj(terms)
+                                .iter()
+                                .map(|(k, v)| (register_plain(k), v.clone()))
+                                .collect();
+                            lexicon.insert("extra_words_that_arent_yours".to_string(), Json::Object(mapped));
+                        }
+                        "register_remove" if terms.is_array() => {
+                            let items: Vec<Json> = arr(terms).iter().filter_map(s).map(|item| json!(register_plain(item))).collect();
+                            lexicon.insert("language_that_is_yours_after_all".to_string(), Json::Array(items));
+                        }
+                        _ => {
+                            lexicon.insert(voice_key(inner), terms.clone());
+                        }
+                    }
+                }
+                plain.insert("your_vocabulary".to_string(), Json::Object(lexicon));
+            }
+            "cadence" if value.is_object() => {
+                let mapped: Map<String, Json> = obj(value).iter().map(|(k, v)| (voice_key(k), v.clone())).collect();
+                plain.insert("your_cadence".to_string(), Json::Object(mapped));
+            }
+            _ => {
+                plain.insert(voice_key(key), value.clone());
+            }
+        }
+    }
+    Json::Object(plain)
+}
+
+/// Drift flags become the guidance they were always carrying.
+pub fn plain_drift(drift: &Json) -> Json {
+    let Some(obj) = drift.as_object() else { return drift.clone() };
+    let mut notes = Vec::new();
+    for flag in obj.values() {
+        let Some(flag) = flag.as_object() else { continue };
+        let mut note = Map::new();
+        if let Some(guidance) = flag.get("guidance").and_then(s) {
+            if !guidance.is_empty() {
+                note.insert("what_to_watch".to_string(), json!(guidance));
+            }
+        }
+        for (key, value) in flag {
+            if key != "guidance" && key != "nominalization_rate" {
+                note.insert(key.clone(), value.clone());
+            }
+        }
+        notes.push(Json::Object(note));
+    }
+    Json::Array(notes)
+}
+
+/// How her voice sits now, without naming a mode for it.
+pub fn plain_voice_guidance(guidance: &Json) -> Json {
+    let Some(obj) = guidance.as_object() else { return guidance.clone() };
+    let mut plain = Map::new();
+    for (key, value) in obj {
+        match key.as_str() {
+            "active_mode" => {}
+            "stance_cue" => {
+                plain.insert("how_your_voice_sits_right_now".to_string(), value.clone());
+            }
+            "target_shift" => {
+                plain.insert("how_your_voice_changes_for_this_person".to_string(), value.clone());
+            }
+            "somatic_speech_cue" => {
+                plain.insert("what_your_body_does_to_your_voice".to_string(), value.clone());
+            }
+            "drift_correction" => {
+                plain.insert("habits_to_watch".to_string(), plain_drift(value));
+            }
+            "register_rule" => {
+                plain.insert("keeping_it_your_voice".to_string(), value.clone());
+            }
+            _ => {
+                plain.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    Json::Object(plain)
+}
+
+pub const GOAL_PLAIN: &[(&str, &str)] = &[
+    ("active", "You're working on this."),
+    ("blocked", "Something is in the way of this, and it hasn't moved yet."),
+    ("dormant", "This is resting. You haven't given it up, and you aren't working on it."),
+    ("completed", "This is done."),
+    ("abandoned", "You let this go."),
+];
+
+/// Goals keep their IDs and their words; their status gets a sentence.
+pub fn plain_goals(goals: &Json) -> Json {
+    let Some(obj) = goals.as_object() else { return goals.clone() };
+    let mut plain = Map::new();
+    for (goal_id, goal) in obj {
+        let Some(goal_obj) = goal.as_object() else {
+            plain.insert(goal_id.clone(), goal.clone());
+            continue;
+        };
+        let mut entry = Map::new();
+        for (key, value) in goal_obj {
+            if key == "status" {
+                let raw = value.as_str().unwrap_or("");
+                let text = GOAL_PLAIN
+                    .iter()
+                    .find(|(k, _)| *k == raw)
+                    .map(|(_, t)| *t)
+                    .unwrap_or(raw);
+                entry.insert("where_it_stands".to_string(), json!(text));
+            } else if key == "horizon" && value.is_string() {
+                entry.insert("horizon".to_string(), json!(words(value.as_str().unwrap_or(""))));
+            } else {
+                entry.insert(key.clone(), value.clone());
+            }
+        }
+        plain.insert(goal_id.clone(), Json::Object(entry));
+    }
+    Json::Object(plain)
+}
+
+pub const MOTIVATION_PLAIN: &[(&str, &str)] = &[
+    ("active", "This still moves you."),
+    ("dormant", "This is quiet in you just now, not gone."),
+    ("abandoned", "This doesn't move you anymore."),
+];
+
+pub fn plain_motivations(motivations: &Json) -> Json {
+    let Some(obj) = motivations.as_object() else { return motivations.clone() };
+    let mut plain = Map::new();
+    for (key, value) in obj {
+        if let Some(inner) = value.as_object() {
+            if inner.contains_key("status") {
+                let mut entry = Map::new();
+                for (k, v) in inner {
+                    if k != "status" {
+                        entry.insert(k.clone(), v.clone());
+                    }
+                }
+                let status = inner["status"].as_str().unwrap_or("");
+                let text = MOTIVATION_PLAIN
+                    .iter()
+                    .find(|(k, _)| *k == status)
+                    .map(|(_, t)| *t)
+                    .unwrap_or(status);
+                entry.insert("where_it_stands".to_string(), json!(text));
+                plain.insert(key.clone(), Json::Object(entry));
+                continue;
+            }
+        }
+        plain.insert(key.clone(), value.clone());
+    }
+    Json::Object(plain)
+}
+
+/// "sleep" is the name a person would use; sleep_debt is the ledger's word.
+pub const NEED_PLAIN: &[(&str, &str)] = &[("sleep_debt", "sleep")];
+
+fn need_plain(need: &str) -> String {
+    NEED_PLAIN
+        .iter()
+        .find(|(k, _)| *k == need)
+        .map(|(_, v)| v.to_string())
+        .unwrap_or_else(|| need.to_string())
+}
+
+/// The decision has to name a pressing need to defer it, so the name stays.
+pub fn plain_pressing(pressing: &Json) -> Json {
+    if !pressing.is_array() {
+        return pressing.clone();
+    }
+    let mut plain = Vec::new();
+    for item in arr(pressing) {
+        let Some(obj) = item.as_object() else {
+            plain.push(item.clone());
+            continue;
+        };
+        let mut entry = Map::new();
+        let need = match obj.get("need") {
+            Some(v) if v.is_string() => json!(need_plain(v.as_str().unwrap_or(""))),
+            Some(v) => v.clone(),
+            None => Json::Null,
+        };
+        entry.insert("need".to_string(), need);
+        if let Some(level) = obj.get("level") {
+            entry.insert("level".to_string(), level.clone());
+        }
+        if let Some(cue) = get_s(item, "cue") {
+            if !cue.is_empty() {
+                entry.insert("what_it_feels_like".to_string(), json!(cue));
+            }
+        }
+        if py_truthy(&item["band"]) {
+            entry.insert(
+                "how_pressing".to_string(),
+                json!("Acute. Your body is insisting, even though the choice stays yours."),
+            );
+        }
+        plain.push(Json::Object(entry));
+    }
+    Json::Array(plain)
+}
+
+pub fn plain_maintenance(needs: &Json) -> Json {
+    let Some(obj) = needs.as_object() else { return needs.clone() };
+    let mut plain = Map::new();
+    for (key, value) in obj {
+        match key.as_str() {
+            "suggested_evaluation" | "last_wake_event_id" => {}
+            "sleep_debt" => {
+                plain.insert("sleep_you_are_owed".to_string(), value.clone());
+            }
+            "pressing" if value.is_array() => {
+                let items: Vec<Json> = arr(value)
+                    .iter()
+                    .map(|item| json!(need_plain(item.as_str().unwrap_or(""))))
+                    .collect();
+                plain.insert("pressing".to_string(), Json::Array(items));
+            }
+            _ => {
+                plain.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    Json::Object(plain)
+}
+
+pub const SENSATION_PLAIN: &[(&str, &str)] = &[
+    ("physical_pleasure", "bodily pleasure"),
+    ("sexual_pleasure", "sexual pleasure"),
+    ("sexual_arousal", "sexual arousal"),
+    ("physical_pain", "physical pain"),
+    ("emotional_distress", "emotional distress"),
+    ("social_comfort", "comfort from being near someone trusted"),
+    ("playful_stimulation", "playful lightness"),
+    ("visceral_comfort", "internal warmth"),
+    ("tactile_contact", "being touched"),
+    ("thermal_contact", "warmth or coolness on your skin"),
+    ("musculoskeletal_soreness", "sore muscles"),
+    ("ocular_fatigue", "tired eyes"),
+    ("headache", "a headache"),
+];
+
+/// What she reported feeling recently, named as a sensation.
+pub fn plain_body_echo(echo: &Json) -> Json {
+    if !echo.is_array() {
+        return echo.clone();
+    }
+    let mut plain = Vec::new();
+    for item in arr(echo) {
+        let Some(obj) = item.as_object() else {
+            plain.push(item.clone());
+            continue;
+        };
+        let field = get_s(item, "field").unwrap_or("");
+        let sensation = SENSATION_PLAIN
+            .iter()
+            .find(|(k, _)| *k == field)
+            .map(|(_, t)| t.to_string())
+            .unwrap_or_else(|| words(field));
+        let mut entry = Map::new();
+        entry.insert("what_you_felt".to_string(), json!(sensation));
+        for key in ["value", "at", "seconds_ago"] {
+            if let Some(v) = obj.get(key) {
+                entry.insert(key.to_string(), v.clone());
+            }
+        }
+        if let Some(band) = get_s(item, "band") {
+            if !band.is_empty() {
+                entry.insert("how_strong".to_string(), json!(band));
+            }
+        }
+        plain.push(Json::Object(entry));
+    }
+    Json::Array(plain)
+}
+
+/// A coarse sleep phase as a sentence (stored stages are REM/NREM).
+pub fn plain_sleep_stage(value: &str) -> Option<String> {
+    match value {
+        "REM" => Some("You're in the dreaming part of sleep.".to_string()),
+        "NREM" => Some("You're in the quieter part of sleep, the part that doesn't dream much.".to_string()),
+        _ => None,
+    }
+}
+
+pub fn plain_dream_opportunity(offer: &Json) -> Json {
+    let Some(obj) = offer.as_object() else { return offer.clone() };
+    let mut plain = Map::new();
+    for (key, value) in obj {
+        match key.as_str() {
+            "stage" => {
+                let text = s(value)
+                    .and_then(plain_sleep_stage)
+                    .unwrap_or_else(|| value.as_str().unwrap_or("").to_string());
+                plain.insert("where_you_are_in_sleep".to_string(), json!(text));
+            }
+            "memory" => {
+                plain.insert("memory".to_string(), plain_memory(value));
+            }
+            _ => {
+                plain.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    Json::Object(plain)
+}
+
+/// The depiction ceiling as an instruction nobody can misread.
+pub fn plain_app_render(render: &Json) -> Json {
+    let Some(obj) = render.as_object() else { return render.clone() };
+    let text = match obj.get("depiction") {
+        None => Json::Null,
+        Some(v) => match v.as_str() {
+            Some("sfw") => json!("Keep everything non-sexual. No sexual description, no implied sexual activity, and no exceptions for this scene."),
+            Some("fade_to_black") => json!("Intimacy may be present between consenting adults, but the description stops before any sexual detail. Fade out, and resume afterward."),
+            Some("explicit") => json!("Every person in this scene is a verified adult, so sexual detail is permitted where the scene and everyone in it genuinely choose it. Permitted isn't owed, and consent is still chosen every time."),
+            _ => v.clone(),
+        },
+    };
+    let mut plain = Map::new();
+    plain.insert("how_far_depiction_may_go".to_string(), text);
+    if let Some(guide) = obj.get("guide") {
+        if py_truthy(guide) {
+            plain.insert("guide".to_string(), guide.clone());
+        }
+    }
+    Json::Object(plain)
+}
+
+/// A book arrives in passages, because that's how she reads it.
+pub fn plain_reading(reading: &Json) -> Json {
+    let Some(obj) = reading.as_object() else { return reading.clone() };
+    let mut plain = Map::new();
+    for (key, value) in obj {
+        match key.as_str() {
+            "chunk_index" => {
+                let v = match value.as_i64() {
+                    Some(n) => json!(n + 1),
+                    None => value.clone(),
+                };
+                plain.insert("passage_number".to_string(), v);
+            }
+            "chunks_total" => {
+                plain.insert("passages_in_all".to_string(), value.clone());
+            }
+            "next_chunk" => {
+                let v = match value.as_i64() {
+                    Some(n) => json!(n + 1),
+                    None => value.clone(),
+                };
+                plain.insert("next_passage".to_string(), v);
+            }
+            _ => {
+                plain.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    Json::Object(plain)
+}
+
+pub fn plain_shelf(shelf: &Json) -> Json {
+    let Some(obj) = shelf.as_object() else { return shelf.clone() };
+    let mut plain = obj.clone();
+    if let Some(books) = plain.get("books").and_then(|b| b.as_array()).cloned() {
+        plain.insert("books".to_string(), Json::Array(books.iter().map(plain_reading).collect()));
+    }
+    Json::Object(plain)
+}
+
+/// Incentives: the trigger code becomes the plain condition it always meant.
+pub fn plain_incentives(incentives: &Json) -> Json {
+    let Some(obj) = incentives.as_object() else { return incentives.clone() };
+    let mut plain = Map::new();
+    for (name, item) in obj {
+        if let Some(item_obj) = item.as_object() {
+            let mut entry = Map::new();
+            for (k, v) in item_obj {
+                if k == "trigger" {
+                    entry.insert("when_this_matters".to_string(), v.clone());
+                } else {
+                    entry.insert(k.clone(), v.clone());
+                }
+            }
+            plain.insert(name.clone(), Json::Object(entry));
+        } else {
+            plain.insert(name.clone(), item.clone());
+        }
+    }
+    Json::Object(plain)
+}
+
+/// A repeated habit, described rather than flagged.
+pub fn plain_pattern(key: &str, pattern: &Json) -> Json {
+    let mut plain = Map::new();
+    if key == "recent_action_pattern" {
+        plain.insert(
+            "what_to_watch".to_string(),
+            json!("You've done much the same thing on several turns in a row. Repeat it only if you have a reason of your own; otherwise let the time go somewhere else, including nowhere."),
+        );
+        if let Some(action) = get_s(pattern, "action") {
+            if !action.is_empty() {
+                plain.insert("what_kept_happening".to_string(), json!(action));
+            }
+        }
+    } else {
+        let mut cues = Vec::new();
+        if get_b(pattern, "repeated_opener") == Some(true) {
+            cues.push("Your recent replies have started the same way.".to_string());
+        }
+        if get_b(pattern, "echoing_user") == Some(true) {
+            cues.push("You've echoed the other person's words back at them.".to_string());
+        }
+        if get_b(pattern, "repeated_voice_label") == Some(true) {
+            cues.push("You've often described your voice outright. Let the words carry their own delivery, and show another observable detail if it matters now.".to_string());
+        }
+        plain.insert("what_to_watch".to_string(), json!(cues.join(" ")));
+        if let Some(opener) = get_s(pattern, "opener") {
+            if !opener.is_empty() {
+                plain.insert("opening_that_kept_recurring".to_string(), json!(opener));
+            }
+        }
+    }
+    if let Some(count) = pattern.get("consecutive_count") {
+        if py_truthy(count) {
+            plain.insert("turns_in_a_row".to_string(), count.clone());
+        }
+    }
+    Json::Object(plain)
 }

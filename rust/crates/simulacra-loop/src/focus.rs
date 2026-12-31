@@ -4,7 +4,6 @@
 
 use crate::{arr, get_s, Json, LoopError, Result};
 use serde_json::{json, Map};
-use std::collections::BTreeMap;
 
 pub const GUIDANCE: &str = "You can attend to one thing at a time. Keep your focus by omitting focus, send one listed ID to redirect it, or send null to let it go. Changing focus does not stop the other things you are doing.";
 
@@ -43,7 +42,9 @@ pub fn prepare(config: &mut Json, request: &mut Json, actions: &[Json]) {
         }
         return;
     }
-    let mut options: BTreeMap<String, Json> = BTreeMap::new();
+    // Insertion order is the packet order (serde_json preserve_order), the
+    // same salience order Python's dict emits.
+    let mut options: Map<String, Json> = Map::new();
     let current = config.get("foreground_focus").cloned();
     let body = &request["tick"]["psychosomatic_snapshot"]["autonomic_state"];
     let meta = &request["tick"]["golem_meta"];
@@ -75,11 +76,13 @@ pub fn prepare(config: &mut Json, request: &mut Json, actions: &[Json]) {
         let key = format!("event:{}", get_s(event, "id").unwrap_or(""));
         options.insert(key.clone(), json!({"id": key, "label": label}));
     }
+    // Python: `for action in [*actions, *([result] if result else [])]` —
+    // outstanding actions first, then the event's own world result.
+    let mut tool_actions: Vec<&Json> = actions.iter().collect();
     if let Some(result) = event.get("world_result") {
-        let key = format!("tool:{}", get_s(result, "action_id").unwrap_or(""));
-        options.insert(key.clone(), json!({"id": key, "label": format!("Work with {}", get_s(result, "tool").unwrap_or(""))}));
+        tool_actions.push(result);
     }
-    for action in actions {
+    for action in tool_actions {
         let key = format!("tool:{}", get_s(action, "action_id").unwrap_or(""));
         options.insert(key.clone(), json!({"id": key, "label": format!("Work with {}", get_s(action, "tool").unwrap_or(""))}));
     }
@@ -111,7 +114,7 @@ pub fn prepare(config: &mut Json, request: &mut Json, actions: &[Json]) {
                 }
                 current = None;
             } else {
-                options.insert(id.to_string(), cur.clone());
+                options.insert(id.to_string(), json!({"id": id, "label": get_s(cur, "label").unwrap_or("")}));
             }
         }
     }

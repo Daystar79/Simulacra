@@ -23,7 +23,7 @@ fn tmpdir(tag: &str) -> PathBuf {
 }
 
 fn body_check() -> Value {
-    json!({"ate": false, "slept": false, "sensation": "none"})
+    json!({"ate": false, "slept": false, "sensation": "none", "peaked": false})
 }
 
 fn setup_character(dir: &Path, cid: &str, card_text: &str, start: chrono::DateTime<chrono::Utc>) -> PathBuf {

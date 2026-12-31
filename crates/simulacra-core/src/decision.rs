@@ -5,8 +5,7 @@
 //! dream), the misplaced-stimulus checks, the behavior_timer reply ban, and
 //! the on-page consistency checks from the LATEST Simulacra Python.
 //! Vocabulary constants (ALLOWED_DECISION_KEYS, FORBIDDEN_CONTROL_TOKENS,
-//! BANNED_PROSE_JARGON) follow the Icarus contract, which mirrors the same
-//! Simulacra resolve() contract.
+//! BANNED_PROSE_JARGON) mirror the Simulacra resolve() contract.
 
 use std::collections::HashSet;
 
@@ -45,27 +44,30 @@ pub const BODY_STIMULUS_FIELDS: &[&str] = &[
     "headache",
 ];
 
-/// Full 19-key `resolve()` decision contract (`icarus.contract.ALLOWED_DECISION_KEYS`).
+/// Full 22-key `resolve()` decision contract (`lifecycle.KNOWN_DECISION_KEYS`).
 pub const ALLOWED_DECISION_KEYS: &[&str] = &[
     "id",
     "character_id",
+    "presentation",
+    "reply",
     "action",
     "outcome",
-    "reply",
-    "body_check",
-    "appraisal",
-    "experience",
-    "activity",
-    "behavior",
-    "goal_events",
-    "motivation_events",
+    "focus",
     "plans",
+    "activity",
     "learning",
     "remember",
-    "dialect",
+    "experience",
+    "appraisal",
+    "stimulus",
+    "body_check",
+    "need_deferral",
     "dream",
     "notebook",
-    "need_deferral",
+    "goal_events",
+    "motivation_events",
+    "dialect",
+    "behavior",
 ];
 
 /// Valid appraisal channels (`APPRAISAL_SIGNALS` subset accepted by the host).
@@ -141,7 +143,7 @@ pub const SYSTEM_TERMS: &[&str] = &[
 ];
 
 /// Case-insensitive word-boundary jargon patterns banned from rendered replies
-/// (`icarus.decision.BANNED_PROSE_JARGON` regex sources).
+/// (`decision_packet`/`lifecycle` BANNED_PROSE_JARGON regex sources).
 pub const BANNED_PROSE_JARGON: &[&str] = &[
     r"\bpolyvagal\b",
     r"\bZ[1-6]\b",
@@ -222,6 +224,7 @@ pub struct BodyCheck {
     pub ate: bool,
     pub slept: bool,
     pub sensation: BodySensation,
+    pub peaked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -231,24 +234,26 @@ pub enum BodySensation {
     Felt,
 }
 
-/// Require a signed body assertion: exactly the ate, slept, and sensation channels.
+/// Require a signed body assertion: exactly the ate, slept, sensation, and peaked channels.
 pub fn validate_body_check(value: &Value) -> Result<BodyCheck, String> {
     let Some(obj) = value.as_object() else {
-        return Err("Decision requires a signed body_check: {\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\"}".to_string());
+        return Err("Decision requires a signed body_check: {\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\", \"peaked\": bool}".to_string());
     };
     let keys: HashSet<&str> = obj.keys().map(String::as_str).collect();
-    if keys != HashSet::from(["ate", "slept", "sensation"]) {
-        return Err("body_check requires exactly the ate, slept, and sensation channels".to_string());
+    if keys != HashSet::from(["ate", "slept", "sensation", "peaked"]) {
+        return Err("body_check requires exactly the ate, slept, sensation, and peaked channels".to_string());
     }
-    let (Some(ate), Some(slept)) = (obj["ate"].as_bool(), obj["slept"].as_bool()) else {
-        return Err("body_check ate and slept must be booleans".to_string());
+    let (Some(ate), Some(slept), Some(peaked)) =
+        (obj["ate"].as_bool(), obj["slept"].as_bool(), obj["peaked"].as_bool())
+    else {
+        return Err("body_check ate, slept, and peaked must be booleans".to_string());
     };
     let sensation = match obj["sensation"].as_str() {
         Some("none") => BodySensation::None,
         Some("felt") => BodySensation::Felt,
         _ => return Err("body_check sensation must be \"none\" or \"felt\"".to_string()),
     };
-    Ok(BodyCheck { ate, slept, sensation })
+    Ok(BodyCheck { ate, slept, sensation, peaked })
 }
 
 /// Structured cross-checks from `resolve()`: the signed assertion must agree
@@ -258,6 +263,7 @@ pub fn body_check_cross_checks(
     meal_recorded: bool,
     sleeping_now: bool,
     stimulus_has_body_field: bool,
+    peaked_recorded: bool,
 ) -> Result<(), String> {
     if meal_recorded && !body_check.ate {
         return Err("Food intake is recorded this turn; body_check.ate contradicts the record".to_string());
@@ -267,6 +273,12 @@ pub fn body_check_cross_checks(
     }
     if body_check.sensation == BodySensation::Felt && !stimulus_has_body_field {
         return Err("body_check.sensation is \"felt\" without a bodily field in experience.stimulus".to_string());
+    }
+    if body_check.peaked && !peaked_recorded {
+        return Err("body_check.peaked is asserted without a recorded peak this turn".to_string());
+    }
+    if peaked_recorded && !body_check.peaked {
+        return Err("A peak is recorded this turn; body_check.peaked contradicts the record".to_string());
     }
     Ok(())
 }
@@ -770,13 +782,15 @@ pub struct DecisionContext<'a> {
     pub meal_recorded: bool,
     /// The character is sleeping this turn (activity state or history).
     pub sleeping_now: bool,
+    /// The turn's final body state records a peak (orgasm).
+    pub peaked_recorded: bool,
     /// Require the signed body_check (defaults to true, matching resolve()).
     pub require_body_check: bool,
 }
 
 impl<'a> DecisionContext<'a> {
     pub fn new() -> Self {
-        Self { event: None, meal_recorded: false, sleeping_now: false, require_body_check: true }
+        Self { event: None, meal_recorded: false, sleeping_now: false, peaked_recorded: false, require_body_check: true }
     }
 }
 
@@ -898,15 +912,19 @@ pub fn validate_decision(decision: &Value, ctx: &DecisionContext<'_>) -> Vec<Str
     match obj.get("body_check") {
         None => {
             if ctx.require_body_check {
-                issues.push("Decision requires a signed body_check: {\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\"}".to_string());
+                issues.push("Decision requires a signed body_check: {\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\", \"peaked\": bool}".to_string());
             }
         }
         Some(bc_val) => match validate_body_check(bc_val) {
             Ok(bc) => {
                 let meal_recorded = ctx.meal_recorded || experience_has_food;
-                if let Err(e) =
-                    body_check_cross_checks(&bc, meal_recorded, ctx.sleeping_now, stimulus_has_body_field)
-                {
+                if let Err(e) = body_check_cross_checks(
+                    &bc,
+                    meal_recorded,
+                    ctx.sleeping_now,
+                    stimulus_has_body_field,
+                    ctx.peaked_recorded,
+                ) {
                     issues.push(e);
                 }
             }
@@ -977,10 +995,13 @@ mod tests {
     }
 
     #[test]
-    fn allowed_decision_keys_are_19() {
-        assert_eq!(ALLOWED_DECISION_KEYS.len(), 19);
+    fn allowed_decision_keys_are_22() {
+        assert_eq!(ALLOWED_DECISION_KEYS.len(), 22);
         assert!(ALLOWED_DECISION_KEYS.contains(&"need_deferral"));
         assert!(ALLOWED_DECISION_KEYS.contains(&"dream"));
+        assert!(ALLOWED_DECISION_KEYS.contains(&"presentation"));
+        assert!(ALLOWED_DECISION_KEYS.contains(&"focus"));
+        assert!(ALLOWED_DECISION_KEYS.contains(&"stimulus"));
     }
 
     #[test]
@@ -992,30 +1013,37 @@ mod tests {
 
     #[test]
     fn validate_body_check_shape() {
-        let ok = validate_body_check(&json!({"ate": true, "slept": false, "sensation": "felt"})).unwrap();
-        assert!(ok.ate && !ok.slept && ok.sensation == BodySensation::Felt);
+        let ok = validate_body_check(&json!({"ate": true, "slept": false, "sensation": "felt", "peaked": false})).unwrap();
+        assert!(ok.ate && !ok.slept && ok.sensation == BodySensation::Felt && !ok.peaked);
         // Missing channel.
-        assert!(validate_body_check(&json!({"ate": true, "slept": false})).is_err());
+        assert!(validate_body_check(&json!({"ate": true, "slept": false, "sensation": "none"})).is_err());
         // Extra channel.
-        assert!(validate_body_check(&json!({"ate": true, "slept": false, "sensation": "none", "x": 1})).is_err());
+        assert!(validate_body_check(&json!({"ate": true, "slept": false, "sensation": "none", "peaked": false, "x": 1})).is_err());
         // Non-bool.
-        assert!(validate_body_check(&json!({"ate": 1, "slept": false, "sensation": "none"})).is_err());
+        assert!(validate_body_check(&json!({"ate": 1, "slept": false, "sensation": "none", "peaked": false})).is_err());
+        assert!(validate_body_check(&json!({"ate": true, "slept": false, "sensation": "none", "peaked": 1})).is_err());
         // Bad sensation.
-        assert!(validate_body_check(&json!({"ate": false, "slept": false, "sensation": "maybe"})).is_err());
+        assert!(validate_body_check(&json!({"ate": false, "slept": false, "sensation": "maybe", "peaked": false})).is_err());
         // Not an object.
         assert!(validate_body_check(&json!([])).is_err());
     }
 
     #[test]
     fn body_check_cross_checks_enforce_records() {
-        let bc = BodyCheck { ate: false, slept: true, sensation: BodySensation::Felt };
-        assert!(body_check_cross_checks(&bc, true, true, true).is_err()); // ate contradiction
-        let bc = BodyCheck { ate: true, slept: true, sensation: BodySensation::None };
-        assert!(body_check_cross_checks(&bc, true, false, false).is_err()); // slept without sleeping
-        let bc = BodyCheck { ate: false, slept: false, sensation: BodySensation::Felt };
-        assert!(body_check_cross_checks(&bc, false, false, false).is_err()); // felt without stimulus
-        let bc = BodyCheck { ate: true, slept: true, sensation: BodySensation::Felt };
-        assert!(body_check_cross_checks(&bc, true, true, true).is_ok());
+        let bc = BodyCheck { ate: false, slept: true, sensation: BodySensation::Felt, peaked: false };
+        assert!(body_check_cross_checks(&bc, true, true, true, false).is_err()); // ate contradiction
+        let bc = BodyCheck { ate: true, slept: true, sensation: BodySensation::None, peaked: false };
+        assert!(body_check_cross_checks(&bc, true, false, false, false).is_err()); // slept without sleeping
+        let bc = BodyCheck { ate: false, slept: false, sensation: BodySensation::Felt, peaked: false };
+        assert!(body_check_cross_checks(&bc, false, false, false, false).is_err()); // felt without stimulus
+        let bc = BodyCheck { ate: true, slept: true, sensation: BodySensation::Felt, peaked: false };
+        assert!(body_check_cross_checks(&bc, true, true, true, false).is_ok());
+        // peaked checked both ways against the recorded peak.
+        let bc = BodyCheck { ate: true, slept: false, sensation: BodySensation::None, peaked: true };
+        assert!(body_check_cross_checks(&bc, false, false, false, false).is_err()); // asserted without record
+        assert!(body_check_cross_checks(&bc, false, false, false, true).is_ok());
+        let bc = BodyCheck { ate: true, slept: false, sensation: BodySensation::None, peaked: false };
+        assert!(body_check_cross_checks(&bc, false, false, false, true).is_err()); // recorded without assertion
     }
 
     #[test]
@@ -1236,7 +1264,7 @@ mod tests {
 
     #[test]
     fn validate_decision_minimal_valid() {
-        let decision = json!({"id": "evt-1", "action": "sits", "outcome": "waits", "body_check": {"ate": false, "slept": false, "sensation": "none"}});
+        let decision = json!({"id": "evt-1", "action": "sits", "outcome": "waits", "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false}});
         let ctx = DecisionContext::new();
         assert!(validate_decision(&decision, &ctx).is_empty());
     }
@@ -1269,7 +1297,7 @@ mod tests {
 
     #[test]
     fn validate_decision_body_check_cross_checks() {
-        let mut decision = json!({"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "felt"},
+        let mut decision = json!({"id": "e", "body_check": {"ate": false, "slept": false, "sensation": "felt", "peaked": false},
                                   "experience": {"stimulus": {"pain": 10}}});
         // sensation "felt" is fine here because a bodily field exists.
         let ctx = DecisionContext::new();

@@ -54,7 +54,7 @@ def decide_ok(request):
         "id": event["id"],
         "character_id": CID,
         "reply": "A reply from the python side.",
-        "body_check": {"ate": False, "slept": False, "sensation": "none"},
+        "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
     }
 
 
@@ -64,7 +64,7 @@ def decide_read_start(request):
         "id": event["id"],
         "character_id": CID,
         "reply": "Settling in with the book.",
-        "body_check": {"ate": False, "slept": False, "sensation": "none"},
+        "body_check": {"ate": False, "slept": False, "sensation": "none", "peaked": False},
         "activity": {"op": "start", "id": "r1", "kind": "reading", "state": "resting",
                        "duration_seconds": 3600, "data": {"book": "C6 Book"}},
     }

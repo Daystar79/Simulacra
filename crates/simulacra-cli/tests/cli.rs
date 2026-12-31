@@ -108,7 +108,7 @@ fn prepare_then_resolve_synthetic_incoming_turn() {
             "action": "nods",
             "outcome": "waits",
             "reply": "Hi.",
-            "body_check": {"ate": false, "slept": false, "sensation": "none"}
+            "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false}
         })
         .to_string(),
     )
@@ -233,7 +233,7 @@ fn local_helper_commands_still_work() {
             "action": "nods",
             "outcome": "waits",
             "reply": "Hi.",
-            "body_check": {"ate": false, "slept": false, "sensation": "none"}
+            "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false}
         })
         .to_string(),
     )
@@ -252,7 +252,7 @@ fn local_helper_commands_still_work() {
     let thinky = dir.join("think.json");
     std::fs::write(
         &thinky,
-        "[THINK] secret private reasoning about evt_1 [/THINK] {\"id\": \"evt_1\", \"reply\": \"Hi.\", \"body_check\": {\"ate\": false, \"slept\": false, \"sensation\": \"none\"}}",
+        "[THINK] secret private reasoning about evt_1 [/THINK] {\"id\": \"evt_1\", \"reply\": \"Hi.\", \"body_check\": {\"ate\": false, \"slept\": false, \"sensation\": \"none\", \"peaked\": false}}",
     )
     .unwrap();
     let tk = run(&["validate-decision", "--event-id", "evt_1", thinky.to_str().unwrap()]);
@@ -331,7 +331,7 @@ fn run_once_with_world_inventory_carries_world_tools() {
         &dec,
         serde_json::json!({
             "id": "evt_w", "character_id": cid,
-            "body_check": {"ate": false, "slept": false, "sensation": "none"},
+            "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false},
             "behavior": {"choice": "inactive"}
         })
         .to_string(),

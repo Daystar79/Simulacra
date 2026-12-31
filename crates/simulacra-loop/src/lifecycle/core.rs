@@ -239,23 +239,23 @@ pub fn record_need_deferrals(conn: &Connection, entries: &[Json]) -> Result<()> 
 pub fn validated_body_check(decision: &Json) -> Result<Json> {
     let Some(body_check) = decision.get("body_check") else {
         return Err(LoopError::invalid(
-            "Decision requires a signed body_check: {\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\"}"
+            "Decision requires a signed body_check: {\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\", \"peaked\": bool}"
                 .to_string(),
         ));
     };
     if !body_check.is_object() {
         return Err(LoopError::invalid(
-            "Decision requires a signed body_check: {\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\"}"
+            "Decision requires a signed body_check: {\"ate\": bool, \"slept\": bool, \"sensation\": \"none\"|\"felt\", \"peaked\": bool}"
                 .to_string(),
         ));
     }
     let keys: BTreeSet<&String> = body_check.as_object().unwrap().keys().collect();
-    let expected: BTreeSet<&str> = ["ate", "slept", "sensation"].into_iter().collect();
+    let expected: BTreeSet<&str> = ["ate", "slept", "sensation", "peaked"].into_iter().collect();
     if keys.iter().map(|k| k.as_str()).collect::<BTreeSet<_>>() != expected {
-        return Err(LoopError::invalid("body_check requires exactly the ate, slept, and sensation channels"));
+        return Err(LoopError::invalid("body_check requires exactly the ate, slept, sensation, and peaked channels"));
     }
-    if b(&body_check["ate"]).is_none() || b(&body_check["slept"]).is_none() {
-        return Err(LoopError::invalid("body_check ate and slept must be booleans"));
+    if b(&body_check["ate"]).is_none() || b(&body_check["slept"]).is_none() || b(&body_check["peaked"]).is_none() {
+        return Err(LoopError::invalid("body_check ate, slept, and peaked must be booleans"));
     }
     match get_s(&body_check, "sensation") {
         Some("none") | Some("felt") => {}
@@ -408,7 +408,7 @@ pub fn record_body_check_stats(conn: &Connection, body_check: &Json) -> Result<J
         .as_object_mut()
         .unwrap()
         .entry("body_check_stats".to_string())
-        .or_insert(json!({"turns": 0, "ate": 0, "slept": 0, "felt": 0, "all_quiet": 0}));
+        .or_insert(json!({"turns": 0, "ate": 0, "slept": 0, "felt": 0, "peaked": 0, "all_quiet": 0}));
     let stats_obj = stats.as_object_mut().unwrap();
     stats_obj.insert("turns".to_string(), json!(stats_obj.get("turns").and_then(|v| v.as_i64()).unwrap_or(0) + 1));
     if b(&body_check["ate"]) == Some(true) {
@@ -420,7 +420,14 @@ pub fn record_body_check_stats(conn: &Connection, body_check: &Json) -> Result<J
     if get_s(&body_check, "sensation") == Some("felt") {
         stats_obj.insert("felt".to_string(), json!(stats_obj.get("felt").and_then(|v| v.as_i64()).unwrap_or(0) + 1));
     }
-    if b(&body_check["ate"]) == Some(false) && b(&body_check["slept"]) == Some(false) && get_s(&body_check, "sensation") == Some("none") {
+    if b(&body_check["peaked"]) == Some(true) {
+        stats_obj.insert("peaked".to_string(), json!(stats_obj.get("peaked").and_then(|v| v.as_i64()).unwrap_or(0) + 1));
+    }
+    if b(&body_check["ate"]) == Some(false)
+        && b(&body_check["slept"]) == Some(false)
+        && b(&body_check["peaked"]) == Some(false)
+        && get_s(&body_check, "sensation") == Some("none")
+    {
         stats_obj.insert("all_quiet".to_string(), json!(stats_obj.get("all_quiet").and_then(|v| v.as_i64()).unwrap_or(0) + 1));
     }
     let out = stats.clone();
@@ -1153,10 +1160,11 @@ mod tests {
     #[test]
     fn validated_body_check_contract() {
         assert!(validated_body_check(&json!({})).is_err());
-        assert!(validated_body_check(&json!({"body_check": {"ate": 1, "slept": false, "sensation": "none"}})).is_err());
-        assert!(validated_body_check(&json!({"body_check": {"ate": true, "slept": false}})).is_err());
-        assert!(validated_body_check(&json!({"body_check": {"ate": true, "slept": false, "sensation": "bogus"}})).is_err());
-        let ok = validated_body_check(&json!({"body_check": {"ate": false, "slept": true, "sensation": "felt"}})).unwrap();
+        assert!(validated_body_check(&json!({"body_check": {"ate": 1, "slept": false, "sensation": "none", "peaked": false}})).is_err());
+        assert!(validated_body_check(&json!({"body_check": {"ate": true, "slept": false, "sensation": "none"}})).is_err());
+        assert!(validated_body_check(&json!({"body_check": {"ate": true, "slept": false, "sensation": "bogus", "peaked": false}})).is_err());
+        assert!(validated_body_check(&json!({"body_check": {"ate": true, "slept": false, "sensation": "none", "peaked": 1}})).is_err());
+        let ok = validated_body_check(&json!({"body_check": {"ate": false, "slept": true, "sensation": "felt", "peaked": false}})).unwrap();
         assert_eq!(ok["sensation"], json!("felt"));
     }
 

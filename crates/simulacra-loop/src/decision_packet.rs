@@ -338,7 +338,7 @@ fn normalize(data: &mut Map<String, Value>, repairs: &mut Vec<&'static str>) -> 
             data.insert("experience".to_string(), Value::Object(exp));
         }
     }
-    for key in ["ate", "slept", "sensation"] {
+    for key in ["ate", "slept", "sensation", "peaked"] {
         if let Some(v) = data.remove(key) {
             let bc = as_object_mut(data, "body_check")?;
             insert_conflict(bc, key, v)?;
@@ -346,7 +346,7 @@ fn normalize(data: &mut Map<String, Value>, repairs: &mut Vec<&'static str>) -> 
     }
     if data.contains_key("body_check") {
         let report = as_object_mut(data, "body_check")?;
-        for key in ["ate", "slept"] {
+        for key in ["ate", "slept", "peaked"] {
             if let Some(Value::String(s)) = report.get(key) {
                 let low = s.trim().to_lowercase();
                 if low == "true" || low == "false" {

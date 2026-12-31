@@ -1,5 +1,5 @@
 //! SimulacraRust CLI — wires together the full Rust port of Simulacra/Golem
-//! with the Icarus SLM host and MFP (Model Function Protocol) tool hooks.
+//! (host-agnostic) with MFP (Model Function Protocol) tool hooks.
 //!
 //! Every golem loop command (`init`, `prepare`, `resolve`, `status`,
 //! `wake-status`, `context-notes`, ...) is delegated verbatim to
@@ -121,9 +121,27 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     match cli.command {
         Commands::ValidateDecision { event_id, decision } => {
             let raw = std::fs::read_to_string(&decision)?;
-            let opts = icarus_host::decision::ParseDecisionOptions { strict_ids: true, ..icarus_host::decision::ParseDecisionOptions::new() };
-            let (decision_val, _think, issues) = icarus_host::decision::parse_decision(&raw, &event_id, &opts);
-            // B5: private reasoning is never printed, even in validate-decision.
+            // Host-agnostic validation: shared packet parsing plus the core
+            // resolve() contract. The event id must match, and private
+            // reasoning (think blocks) is never printed, even here.
+            let mut issues: Vec<String> = Vec::new();
+            let decision_val = match simulacra_loop::decision_packet::parse_decision_packet(&raw) {
+                Ok(parsed) => {
+                    if parsed.decision.get("id").and_then(Value::as_str) != Some(event_id.as_str()) {
+                        issues.push(format!("Decision id must match the pending event id {event_id}"));
+                    }
+                    issues.extend(
+                        simulacra_core::validate_decision(&parsed.decision, &simulacra_core::DecisionContext::new())
+                            .into_iter(),
+                    );
+                    issues.extend(parsed.repairs.iter().map(|r| r.to_string()));
+                    parsed.decision
+                }
+                Err(e) => {
+                    issues.push(e.to_string());
+                    Value::Null
+                }
+            };
             let report = serde_json::json!({
                 "valid": issues.is_empty(),
                 "decision": decision_val,

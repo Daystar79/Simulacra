@@ -7,7 +7,6 @@ members = [
     "crates/simulacra-voice",
     "crates/simulacra-memory",
     "crates/simulacra-goals",
-    "crates/icarus-host",
     "crates/mfp",
     "crates/simulacra-cli",
 ]

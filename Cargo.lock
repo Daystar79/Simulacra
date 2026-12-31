@@ -544,27 +544,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "icarus-host"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "lazy_static",
- "mfp",
- "regex",
- "reqwest",
- "rusqlite",
- "serde",
- "serde_json",
- "serde_yaml",
- "simulacra-core",
- "simulacra-loop",
- "simulacra-voice",
- "thiserror",
- "tokio",
-]
-
-[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1239,7 +1218,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "icarus-host",
  "mfp",
  "rusqlite",
  "serde",

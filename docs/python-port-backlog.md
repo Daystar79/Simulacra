@@ -90,5 +90,5 @@ Also in section 5: the wake loop now passes `allow_autonomous=not evaluated and 
 - [ ] **Turn-specific decision schema** (section 1): `lifecycle.turn_schema` + `turn-schema` CLI.
 - [ ] **Extended behavior metrics** (section 2): `rejections_by_gate`, `silent_evaluations` vs `failed_evaluations`, `opportunities_offered`.
 - [ ] **"Closed Account" special-case removal** (section 6): generic `defend_<slug>` drive everywhere.
-- [ ] **Heartbeat lock leak**: Python-only shell scripts (`setsid` + process-group kill in `stop.sh`). Rust runs the heartbeat in-process (`icarus-host` `loop_host.rs`); instead verify the Rust wake file lock is released on shutdown and that a restart after stop does not fail on a stale lock. Add the equivalent of the Python `test_heartbeat_stop_releases_instance_lock_and_children`.
+- [ ] **Heartbeat lock leak**: Python-only shell scripts (`setsid` + process-group kill in `stop.sh`). Rust runs the wake loop in-process (host-agnostic `simulacra-loop`); instead verify the Rust wake file lock is released on shutdown and that a restart after stop does not fail on a stale lock. Add the equivalent of the Python `test_heartbeat_stop_releases_instance_lock_and_children`.
 - [ ] Docs/config drift (checklist YAML, `_template.yaml` sleep_debt 2.5, README/builder-prompt references): Python-repo files; only mirror if Rust keeps parallel docs.

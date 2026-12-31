@@ -1,7 +1,8 @@
 # SimulacraRust
 
-Rust port of [Simulacra](https://github.com/) Golem + Icarus SLM host, with
-MFP (Model Function Protocol) hooks for external tooling.
+Rust port of [Simulacra](https://github.com/) Golem — host-agnostic: any host
+drives `simulacra-loop`'s `wake_character` with a decide callback. MFP (Model
+Function Protocol) hooks are included for external tooling.
 
 ## Crates
 
@@ -13,7 +14,6 @@ MFP (Model Function Protocol) hooks for external tooling.
 | `simulacra-memory` | 2,569 | 21 | `golem_memory.py`, `recall.py`, `learning.py`, `residue.py` |
 | `simulacra-goals` | 712 | 7 | `goal_evolution.py`, `relationship_memory.py` |
 | `simulacra-loop` | ~13,000 | 99 | `golem_loop.py`, `golem_loop_modules/*`, `golem.py`, `golem_stages/*` |
-| `icarus-host` | ~3,500 | 44 | `icarus/*.py` (config, contract, decision, loop_host, slm_client) |
 | `mfp` | ~2,000 | 56 | **New** — Model Function Protocol |
 | `simulacra-cli` | ~180 | — | CLI binary |
 

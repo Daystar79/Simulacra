@@ -79,7 +79,7 @@ fn python_to_rust_to_python_crossing() {
     let ok = |req: &serde_json::Value| -> Result<serde_json::Value> {
         Ok(json!({
             "id": req["event"]["id"], "character_id": cid, "reply": "Rust reply.",
-            "body_check": {"ate": false, "slept": false, "sensation": "none"},
+            "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false},
         }))
     };
 
@@ -88,7 +88,7 @@ fn python_to_rust_to_python_crossing() {
     let rej = wake(&db, &workdir, Some(ev("rust-reject")), &mut |req| {
         Ok(json!({
             "id": req["event"]["id"], "character_id": cid, "reply": "Should be rejected.",
-            "body_check": {"ate": false, "slept": false, "sensation": "felt"},
+            "body_check": {"ate": false, "slept": false, "sensation": "felt", "peaked": false},
         }))
     });
     assert!(rej.is_err(), "a rejected decision through resolve() must surface as an error");
@@ -118,7 +118,7 @@ fn python_to_rust_to_python_crossing() {
     let contact = wake(&db, &workdir, None, &mut |req| {
         Ok(json!({
             "id": req["event"]["id"], "character_id": cid,
-            "body_check": {"ate": false, "slept": false, "sensation": "none"},
+            "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false},
             "behavior": {"choice": "select", "branch": "contact", "recipient": "friend", "message": "Ping from Rust."},
             "need_deferral": [{"need": "sleep_debt", "reason": "deferring sleep for now"}],
 

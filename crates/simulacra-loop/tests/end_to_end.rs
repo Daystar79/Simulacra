@@ -54,7 +54,7 @@ fn pending_deliveries(db: &Path) -> Vec<String> {
 }
 
 fn body_check(ate: bool, slept: bool, sensation: &str) -> Value {
-    json!({"ate": ate, "slept": slept, "sensation": sensation})
+    json!({"ate": ate, "slept": slept, "sensation": sensation, "peaked": false})
 }
 
 fn wake(db: &Path, event: Option<Value>, decide: &mut dyn FnMut(&Value) -> Result<Value>) -> Result<Value> {

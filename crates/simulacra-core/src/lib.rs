@@ -44,7 +44,7 @@ mod tests {
         // Decision contract.
         assert_eq!(BODY_STIMULUS_FIELDS.len(), 25);
         assert!(BODY_STIMULUS_FIELDS.contains(&"senses"));
-        assert_eq!(ALLOWED_DECISION_KEYS.len(), 19);
+        assert_eq!(ALLOWED_DECISION_KEYS.len(), 22);
         assert_eq!(SYSTEM_TERMS.len(), 25);
         assert_eq!(FORBIDDEN_CONTROL_TOKENS.len(), 8);
         assert!(!BANNED_PROSE_JARGON.is_empty());

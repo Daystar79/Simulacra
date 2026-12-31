@@ -73,6 +73,16 @@ const OBJECT_KEYS: &[&str] = &[
 
 const TEXT_KEYS: &[&str] = &["reply", "action", "outcome", "focus", "dialect", "character_id"];
 
+/// Top-level keys of the decision contract (`lifecycle.KNOWN_DECISION_KEYS`).
+/// Anything else is a misfiled channel and is rejected by name so a host can
+/// tell it apart from a filed one.
+const KNOWN_DECISION_KEYS: &[&str] = &[
+    "id", "character_id", "presentation", "reply", "action", "outcome", "focus",
+    "plans", "activity", "learning", "remember", "experience", "appraisal",
+    "stimulus", "body_check", "need_deferral", "dream", "notebook",
+    "goal_events", "motivation_events", "dialect", "behavior",
+];
+
 /// Turn-specific JSON Schema for the resolve() decision, derived from the
 /// resolver rules (port of `lifecycle.turn_schema`).
 pub fn turn_schema(request: &Json) -> Json {
@@ -87,11 +97,12 @@ pub fn turn_schema(request: &Json) -> Json {
     properties.insert(
         "body_check".to_string(),
         json!({
-            "type": "object", "required": ["ate", "slept", "sensation"],
+            "type": "object", "required": ["ate", "slept", "sensation", "peaked"],
             "properties": {
                 "ate": {"type": "boolean"},
                 "slept": {"type": "boolean"},
                 "sensation": {"enum": ["none", "felt"]},
+                "peaked": {"type": "boolean"},
             },
         }),
     );
@@ -385,6 +396,20 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         let paths = paths.iter().map(|k| format!("experience.stimulus.{k}")).collect::<Vec<_>>().join(", ");
         return Err(LoopError::invalid(format!("Move misplaced stimulus fields to {paths}")));
     }
+    let unknown_keys: Vec<&str> = decision
+        .as_object()
+        .map(|o| {
+            let mut keys: Vec<&str> = o.keys().map(String::as_str).filter(|k| !KNOWN_DECISION_KEYS.contains(k)).collect();
+            keys.sort_unstable();
+            keys
+        })
+        .unwrap_or_default();
+    if !unknown_keys.is_empty() {
+        return Err(LoopError::invalid(format!(
+            "Unknown top-level decision key(s): {}. Use the contract channels (e.g. experience.relationship_change, goal_events, experience.stimulus.*) instead of misfiled top-level names.",
+            unknown_keys.join(", ")
+        )));
+    }
 
     let choice = crate::behavior::validate_choice(decision, &request)?;
     let pursuit = crate::initiative::selected(&request, choice.as_ref(), decision)?;
@@ -446,7 +471,8 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
             decision = Json::Object(stripped);
             decision.as_object_mut().unwrap().insert(
                 "body_check".to_string(),
-                json!({"ate": false, "slept": false, "sensation": "none"}),
+                json!({"ate": false, "slept": false, "sensation": "none",
+                    "peaked": request.pointer("/tick/psychosomatic_snapshot/autonomic_state/orgasm").map(|v| !is_falsy(v)).unwrap_or(false)}),
             );
             raw_experience = Json::Object(Map::new());
             remember_entries = Vec::new();
@@ -606,7 +632,8 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         && completed_bodily_activity
         && !(experience_fields.get("food_intake").is_some() || observed_keys.iter().any(|k| fields.contains(k.as_str())))
     {
-        json!({"ate": scheduled_intake, "slept": slept_during_tick, "sensation": "none"})
+        json!({"ate": scheduled_intake, "slept": slept_during_tick, "sensation": "none",
+            "peaked": request.pointer("/tick/psychosomatic_snapshot/autonomic_state/orgasm").map(|v| !is_falsy(v)).unwrap_or(false)})
     } else {
         validated_body_check(&decision)?
     };
@@ -822,6 +849,22 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         result.as_object_mut().unwrap().insert("body_response".to_string(), body_response);
     } else if let Some(reply) = &draft_reply {
         require_consistent_reply(&request["tick"], reply, Some(&request), card.as_ref())?;
+    }
+    // The body response is now final (the prepare tick's response, updated by this
+    // decision's own stimulus). peaked is checked both ways against the turn's
+    // recorded peak so the signed assertion and the body cannot drift apart.
+    let final_body = result
+        .get("body_response")
+        .or_else(|| request.get("body_response"))
+        .and_then(|b| b.get("after"))
+        .cloned()
+        .unwrap_or_else(|| Json::Object(Map::new()));
+    let peaked_recorded = final_body.get("orgasm").map(|v| !is_falsy(v)).unwrap_or(false);
+    if b(&body_check["peaked"]) == Some(true) && !peaked_recorded {
+        return Err(LoopError::invalid("body_check.peaked is asserted without a recorded peak this turn"));
+    }
+    if peaked_recorded && b(&body_check["peaked"]) != Some(true) {
+        return Err(LoopError::invalid("A peak is recorded this turn; body_check.peaked contradicts the record"));
     }
     if ["goal_events", "motivation_events", "dialect"].iter().any(|k| decision.get(k).is_some()) {
         config = runtime_config(conn, None)?;
@@ -1115,7 +1158,7 @@ mod tests {
         pending_event(&conn, "e1");
         let err = resolve(&conn, &json!({
             "id": "e1", "character_id": "ava",
-            "body_check": {"ate": false, "slept": false, "sensation": "none"},
+            "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false},
             "activity": {"op": "start", "id": "r1", "kind": "reading", "state": "awake",
                          "duration_seconds": 3600, "data": {"book": "no-such-book"}},
         }), &json!({"activity": "awake"}), now);
@@ -1138,7 +1181,7 @@ mod tests {
         pending_event(&conn, "e1");
         let out = resolve(&conn, &json!({
             "id": "e1", "character_id": "ava",
-            "body_check": {"ate": false, "slept": false, "sensation": "felt"},
+            "body_check": {"ate": false, "slept": false, "sensation": "felt", "peaked": false},
             "experience": {"stimulus": {"thermal_contact": "warm", "tactile_contact": -5}},
         }), &json!({"activity": "awake"}), now).unwrap();
         let warnings = out["body_feedback_warnings"].as_array().cloned().unwrap_or_default();
@@ -1179,7 +1222,7 @@ mod tests {
         let conn = test_conn();
         pending_event(&conn, "e3");
         let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
-        let decision = json!({"id": "e3", "character_id": "ava", "body_check": {"ate": false, "slept": false, "sensation": "none"}});
+        let decision = json!({"id": "e3", "character_id": "ava", "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false}});
         let out = resolve(&conn, &decision, &json!({"activity": "awake"}), now).unwrap();
         assert_eq!(out["resolved"], json!(true));
         let status: String = conn.query_row("SELECT status FROM events WHERE id='e3'", [], |r| r.get(0)).unwrap();
@@ -1191,7 +1234,7 @@ mod tests {
         let conn = test_conn();
         pending_event(&conn, "e3");
         let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
-        let decision = json!({"id": "e3", "character_id": "ava", "body_check": {"ate": false, "slept": false, "sensation": "none"}});
+        let decision = json!({"id": "e3", "character_id": "ava", "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false}});
         let first = resolve(&conn, &decision, &json!({"activity": "awake"}), now).unwrap();
         assert_eq!(first["resolved"], json!(true));
         let obs_after_first: i64 = conn
@@ -1217,7 +1260,7 @@ mod tests {
         )
         .unwrap();
         let now = crate::parse_event_time_str("2024-01-01T00:10:00Z").unwrap();
-        let body_check = json!({"ate": false, "slept": false, "sensation": "none"});
+        let body_check = json!({"ate": false, "slept": false, "sensation": "none", "peaked": false});
         // A body check alone is incomplete on an autonomous turn.
         let err = resolve(&conn, &json!({"id": "idle:1", "character_id": "ava", "body_check": body_check}), &json!({}), now).unwrap_err();
         assert!(err.to_string().contains("needs behavior.choice or a private report"), "fail-closed error: {err}");
@@ -1266,7 +1309,7 @@ mod tests {
             "character_id": "ava",
             "presentation": {"says": "Hello."},
             "reply": "Hello.",
-            "body_check": {"ate": false, "slept": false, "sensation": "none"}
+            "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false}
         });
         let err = resolve(&conn, &both, &json!({"activity": "awake"}), now).unwrap_err();
         assert!(err.to_string().contains("not both"));
@@ -1275,7 +1318,7 @@ mod tests {
             "id": "e4",
             "character_id": "ava",
             "presentation": {"does": "looks up", "says": "Hello."},
-            "body_check": {"ate": false, "slept": false, "sensation": "none"}
+            "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false}
         });
         let out = resolve(&conn, &decision, &json!({"activity": "awake"}), now).unwrap();
         let _ = std::fs::remove_file(&card_path);
@@ -1335,7 +1378,7 @@ mod tests {
     }
 
     fn voice_decision(reply: &str) -> Json {
-        json!({"id": "ev", "character_id": "ava", "reply": reply, "body_check": {"ate": false, "slept": false, "sensation": "none"}})
+        json!({"id": "ev", "character_id": "ava", "reply": reply, "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false}})
     }
 
     #[test]

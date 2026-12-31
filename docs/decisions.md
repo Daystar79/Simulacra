@@ -26,10 +26,11 @@ small model drops under pressure; giving it its own field protects it.
 
 ## 2026-12-20 — Repair contract & cross-runtime disagreement note (Step 6)
 
-**Decision:** Repair lives host-side in `icarus-host`
-(`parse_decision_with_repairs`) and records every mutation in
+**Decision:** Repair lives host-side (in the host's decision parser, e.g.
+`parse_decision_with_repairs`) and records every mutation in
 `TurnStats.repairs`. `simulacra-loop::lifecycle::resolve` stays strict so
-cross-runtime replay and diagnostics validate exact contracts.
+cross-runtime replay and diagnostics validate exact contracts. (The bundled
+Icarus host crate was later removed; the runtime is host-agnostic.)
 
 **Parity status (separate repo, `Simulacra` PR #51):**
 - `Simulacra/scripts/golem_loop_modules/lifecycle.py` `render_presentation`
@@ -43,7 +44,7 @@ cross-runtime replay and diagnostics validate exact contracts.
 - **`split_cache` wired:** `LoopHost::wake` now passes
   `split_cache: self.config.split_cache` into `WakeOptions`, activating the
   latched static prefix and frozen goals.
-- **Surfaced timings:** `icarus wake` now prints `{ "result": ..., "stats": ... }`
+- **Surfaced timings:** a host wake now prints `{ "result": ..., "stats": ... }`
   with per-attempt `prefill_ms`, `decode_ms`, `decode_tokens_per_second`,
   token counts, and `repairs`.
 - **Stream prompt injection waits:** `LoopHost::record_stream_turn` persists
@@ -70,7 +71,7 @@ message lists its full scope.
 - `appraisal_effects` lives on `tick.next_history` and `endocrine_state`
   under `autonomic_state`; `initiative::romantic_wants` reads both snapshot
   locations so either runtime shape works.
-- `simulacra-core` and `icarus-host` gained a `simulacra-voice` path
+- `simulacra-core` and the (since-removed) host crate gained a `simulacra-voice` path
   dependency (for `split_reply_segments` and the pressure predicates),
   mirroring `lifecycle.py`'s import of `golem_voice`.
 - Python 4b79214's `operator_queue.py` mirrors the existing Rust

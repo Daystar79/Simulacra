@@ -1,0 +1,13 @@
+[package]
+name = "simulacra-goals"
+version.workspace = true
+edition.workspace = true
+description = "Goal evolution and relationship memory (port of goal_evolution.py + relationship_memory.py)."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+simulacra-physiology = { path = "../simulacra-physiology" }
+thiserror.workspace = true
+rusqlite.workspace = true
+chrono.workspace = true

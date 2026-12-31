@@ -1,0 +1,98 @@
+{
+  "reference": "Daystar79/Simulacra@30c5555",
+  "stage": "parse_decision_packet before resolve. Null means reject.",
+  "cases": [
+    {
+      "raw": "{\"id\":\"hand\",\"body_check\":{\"ate\":false,\"slept\":false,\"sensation\":\"none\"}}",
+      "expected": {
+        "id": "hand",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none"
+        }
+      }
+    },
+    {
+      "raw": "```json\n{response:{event_id:\"hand\" dialogue:\"Hi[Think]private[/Think]!\",ate:\"false\" slept:false sensation:\"none\",}}\n```",
+      "expected": {
+        "id": "hand",
+        "reply": "Hi!",
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "none"
+        }
+      }
+    },
+    {
+      "raw": "{id:\"hand\",does:\"Pauses.\",feels:\"Warm.\",says:\"Oh, }\",experience:{body_check:{ate:false,slept:false,sensation:\"felt\"},social_comfort:3}}",
+      "expected": {
+        "id": "hand",
+        "experience": {
+          "stimulus": {
+            "social_comfort": 3
+          }
+        },
+        "presentation": {
+          "does": "Pauses.",
+          "says": "Oh, }",
+          "feels": "Warm."
+        },
+        "body_check": {
+          "ate": false,
+          "slept": false,
+          "sensation": "felt"
+        }
+      }
+    },
+    {
+      "raw": "{id:\"hand\",bodyCheck:{ate:\"true\",slept:false,sensation:\"none\"},food_intake:20}",
+      "expected": {
+        "id": "hand",
+        "body_check": {
+          "ate": true,
+          "slept": false,
+          "sensation": "none"
+        },
+        "experience": {
+          "stimulus": {
+            "food_intake": 20
+          }
+        }
+      }
+    },
+    {
+      "raw": "{\"id\":\"a\",\"id\":\"b\"}",
+      "expected": null
+    },
+    {
+      "raw": "{\"id\":\"a\",\"event_id\":\"b\"}",
+      "expected": null
+    },
+    {
+      "raw": "{\"reply\":\"one\",\"says\":\"two\"}",
+      "expected": null
+    },
+    {
+      "raw": "{\"id\":\"a[think]x[/think]b\"}",
+      "expected": null
+    },
+    {
+      "raw": "{\"id\":\"hand\",\"reply\":",
+      "expected": null
+    },
+    {
+      "raw": "{\"id\":\"a\"} {\"id\":\"b\"}",
+      "expected": null
+    },
+    {
+      "raw": "[think]private{\"id\":\"hand\"}",
+      "expected": null
+    },
+    {
+      "raw": "{\"pain\":1e999}",
+      "expected": null
+    }
+  ]
+}

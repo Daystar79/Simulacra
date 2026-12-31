@@ -1,0 +1,21 @@
+[package]
+name = "mfp"
+version.workspace = true
+edition.workspace = true
+description = "Model Function Protocol: hooks for external tooling (imaging, web search, file I/O, TTS/STT, calendar, notifications)."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+base64.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+async-trait = "0.1"
+
+[dev-dependencies]
+simulacra-loop = { path = "../simulacra-loop" }
+rusqlite = { workspace = true }

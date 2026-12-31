@@ -1,0 +1,34 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/simulacra-core",
+    "crates/simulacra-physiology",
+    "crates/simulacra-loop",
+    "crates/simulacra-voice",
+    "crates/simulacra-memory",
+    "crates/simulacra-goals",
+    "crates/mfp",
+    "crates/simulacra-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+rusqlite = { version = "0.32", features = ["bundled", "serde_json"] }
+chrono = { version = "0.4", features = ["serde"] }
+regex = "1"
+lazy_static = "1"
+thiserror = "2"
+anyhow = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+base64 = "0.22"
+flate2 = "1"
+libc = "0.2"
+uuid = { version = "1", features = ["v4", "serde"] }

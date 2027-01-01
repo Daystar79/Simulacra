@@ -29,6 +29,7 @@ const VALUE_FLAGS: &[&str] = &[
     "--event",
     "--decision",
     "--limit",
+    "--at",
 ];
 
 /// Commands handled locally by this binary rather than by the golem loop CLI.

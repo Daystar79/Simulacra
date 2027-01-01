@@ -54,6 +54,7 @@ pub struct CliArgs {
     pub actor: String,
     pub reason: String,
     pub event_id: Option<String>,
+    pub at: Option<String>,
 }
 
 impl Default for CliArgs {
@@ -90,6 +91,7 @@ impl Default for CliArgs {
             actor: "cli".to_string(),
             reason: String::new(),
             event_id: None,
+            at: None,
         }
     }
 }
@@ -137,7 +139,10 @@ pub fn execute(db: &Path, args: &CliArgs) -> Result<Json> {
         "context-notes" | "configure-behavior" | "configure-reading" | "behavior-claim" | "behavior-result" | "behavior-deliveries" | "behavior-metrics" | "world-claim" | "world-result" | "world-actions" | "turn-schema"
     );
     with_transaction(db, !no_mirror, |conn| {
-        let now = Utc::now();
+        let now = match &args.at {
+            Some(ts) => crate::parse_event_time_str(ts)?,
+            None => Utc::now(),
+        };
         if args.command == "init" {
             let setup_args = SetupArgs {
                 card: args.card.clone().ok_or_else(|| LoopError::invalid("init requires --card"))?,
@@ -521,6 +526,7 @@ fn run_cli(argv: &[String]) -> std::result::Result<i32, String> {
             "--actor" => args.actor = value!("--actor"),
             "--reason" => args.reason = value!("--reason"),
             "--event-id" => args.event_id = Some(value!("--event-id")),
+            "--at" => args.at = Some(value!("--at")),
             other if other.starts_with("--") => return Err(format!("unknown option: {other}")),
             other => positional.push(other.to_string()),
         }

@@ -100,6 +100,11 @@ pub const VALID_MOTIVATION_STATUSES: &[&str] = &["active", "dormant", "abandoned
 
 pub const VALID_PLAN_KINDS: &[&str] = &["incoming", "plan", "world"];
 
+/// Valid `presentation` split keys (`lifecycle.render_presentation`): does,
+/// emotion, tell, says. `feels` is a legacy alias and is rejected — the
+/// contract never emits `feels`.
+pub const PRESENTATION_KEYS: &[&str] = &["does", "emotion", "tell", "says"];
+
 /// Mistral/XML control tokens that must never appear in raw model output.
 pub const FORBIDDEN_CONTROL_TOKENS: &[&str] = &[
     "[INST]",
@@ -254,6 +259,27 @@ pub fn validate_body_check(value: &Value) -> Result<BodyCheck, String> {
         _ => return Err("body_check sensation must be \"none\" or \"felt\"".to_string()),
     };
     Ok(BodyCheck { ate, slept, sensation, peaked })
+}
+
+/// Validate a `presentation` object: only does, emotion, tell, says keys
+/// (`lifecycle.render_presentation`). `feels` and any other key are rejected.
+pub fn validate_presentation(value: &Value) -> Result<(), String> {
+    let Some(obj) = value.as_object() else {
+        return Err("presentation must be an object with optional does, emotion, tell, and says text".to_string());
+    };
+    for key in obj.keys() {
+        if !PRESENTATION_KEYS.contains(&key.as_str()) {
+            return Err(format!(
+                "presentation accepts only does, emotion, tell, and says (got '{key}')"
+            ));
+        }
+    }
+    for (key, val) in obj {
+        if !val.is_string() {
+            return Err(format!("presentation.{key} must be text"));
+        }
+    }
+    Ok(())
 }
 
 /// Structured cross-checks from `resolve()`: the signed assertion must agree
@@ -699,10 +725,22 @@ pub fn misplaced_stimulus_fields(decision: &Value) -> Vec<String> {
 }
 
 /// The behavior timer is managed by the runtime: a behavior_timer event must
-/// never carry a `reply` (`lifecycle.resolve`).
+/// never carry a `reply` or `presentation.says` (`lifecycle.turn_schema`
+/// pops `says` from the presentation schema on behavior_timer turns).
 pub fn check_behavior_timer_reply(event_trigger: Option<&str>, decision: &Value) -> Result<(), String> {
-    if event_trigger == Some("behavior_timer") && decision.as_object().is_some_and(|d| d.contains_key("reply")) {
+    if event_trigger != Some("behavior_timer") {
+        return Ok(());
+    }
+    let Some(obj) = decision.as_object() else {
+        return Ok(());
+    };
+    if obj.contains_key("reply") {
         return Err("Use behavior contact to send an autonomous message".to_string());
+    }
+    if let Some(pres) = obj.get("presentation").and_then(Value::as_object) {
+        if pres.get("says").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty()) {
+            return Err("behavior_timer turns must never emit presentation.says".to_string());
+        }
     }
     Ok(())
 }
@@ -833,13 +871,20 @@ pub fn validate_decision(decision: &Value, ctx: &DecisionContext<'_>) -> Vec<Str
         issues.push(format!("Unexpected decision keys: {}", unknown.join(", ")));
     }
 
-    // behavior_timer turns must never emit a reply.
+    // behavior_timer turns must never emit a reply or presentation.says.
     let trigger = ctx
         .event
         .and_then(|e| e.get("trigger"))
         .and_then(Value::as_str);
     if let Err(e) = check_behavior_timer_reply(trigger, decision) {
         issues.push(e);
+    }
+
+    // Presentation split keys: does, emotion, tell, says (never feels).
+    if let Some(pres) = obj.get("presentation") {
+        if let Err(e) = validate_presentation(pres) {
+            issues.push(e);
+        }
     }
 
     // Misplaced stimulus fields.
@@ -1210,6 +1255,72 @@ mod tests {
         assert!(check_behavior_timer_reply(trigger, &json!({"action": "stretches"})).is_ok());
         assert!(check_behavior_timer_reply(Some("other"), &json!({"reply": "hi"})).is_ok());
         assert!(check_behavior_timer_reply(None, &json!({"reply": "hi"})).is_ok());
+    }
+
+    #[test]
+    fn behavior_timer_presentation_says_ban() {
+        let event = json!({"trigger": "behavior_timer"});
+        let trigger = event.get("trigger").and_then(Value::as_str);
+        // presentation.says on behavior_timer -> banned.
+        assert!(check_behavior_timer_reply(trigger, &json!({"presentation": {"says": "hello"}})).is_err());
+        // Empty says is fine.
+        assert!(check_behavior_timer_reply(trigger, &json!({"presentation": {"says": ""}})).is_ok());
+        // presentation without says is fine.
+        assert!(check_behavior_timer_reply(trigger, &json!({"presentation": {"does": "stretches"}})).is_ok());
+        // Non-behavior_timer with says is fine.
+        assert!(check_behavior_timer_reply(Some("incoming"), &json!({"presentation": {"says": "hi"}})).is_ok());
+    }
+
+    #[test]
+    fn validate_presentation_keys() {
+        // Valid split keys pass.
+        assert!(validate_presentation(&json!({"does": "nods", "emotion": "calm", "tell": "sighs", "says": "hi"})).is_ok());
+        // Empty presentation passes.
+        assert!(validate_presentation(&json!({})).is_ok());
+        // `feels` is rejected (legacy alias, never in contract).
+        assert!(validate_presentation(&json!({"feels": "sad"})).is_err());
+        // Unknown key rejected.
+        assert!(validate_presentation(&json!({"thinks": "hmm"})).is_err());
+        // Non-string value rejected.
+        assert!(validate_presentation(&json!({"says": 42})).is_err());
+        // Non-object rejected.
+        assert!(validate_presentation(&json!("text")).is_err());
+    }
+
+    #[test]
+    fn validate_decision_with_presentation_passes() {
+        let decision = json!({
+            "id": "evt-1",
+            "presentation": {"does": "nods", "emotion": "warm", "tell": "smiles", "says": "Hey there."},
+            "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false}
+        });
+        let ctx = DecisionContext::new();
+        assert!(validate_decision(&decision, &ctx).is_empty());
+    }
+
+    #[test]
+    fn validate_decision_rejects_feels_in_presentation() {
+        let decision = json!({
+            "id": "evt-1",
+            "presentation": {"feels": "sad"},
+            "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false}
+        });
+        let ctx = DecisionContext::new();
+        let issues = validate_decision(&decision, &ctx);
+        assert!(issues.iter().any(|i| i.contains("presentation") && i.contains("feels")), "{issues:?}");
+    }
+
+    #[test]
+    fn validate_decision_behavior_timer_rejects_presentation_says() {
+        let decision = json!({
+            "id": "evt-1",
+            "presentation": {"does": "stretches", "says": "hello"},
+            "body_check": {"ate": false, "slept": false, "sensation": "none", "peaked": false}
+        });
+        let event = json!({"trigger": "behavior_timer"});
+        let ctx = DecisionContext { event: Some(&event), ..DecisionContext::new() };
+        let issues = validate_decision(&decision, &ctx);
+        assert!(issues.iter().any(|i| i.contains("presentation.says")), "{issues:?}");
     }
 
     #[test]

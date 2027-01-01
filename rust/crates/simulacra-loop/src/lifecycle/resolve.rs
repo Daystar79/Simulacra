@@ -859,7 +859,11 @@ pub fn resolve(conn: &Connection, decision: &Json, history: &Json, now: DateTime
         .and_then(|b| b.get("after"))
         .cloned()
         .unwrap_or_else(|| Json::Object(Map::new()));
-    let peaked_recorded = final_body.get("orgasm").map(|v| !is_falsy(v)).unwrap_or(false);
+    let prepare_peaked = request
+        .pointer("/tick/psychosomatic_snapshot/autonomic_state/orgasm")
+        .map(|v| !is_falsy(v))
+        .unwrap_or(false);
+    let peaked_recorded = prepare_peaked || final_body.get("orgasm").map(|v| !is_falsy(v)).unwrap_or(false);
     if b(&body_check["peaked"]) == Some(true) && !peaked_recorded {
         return Err(LoopError::invalid("body_check.peaked is asserted without a recorded peak this turn"));
     }

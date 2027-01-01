@@ -343,7 +343,9 @@ pub fn local_clock(at: chrono::DateTime<chrono::Utc>, timezone_name: &str) -> Re
                 unsafe { libc::setenv(c"TZ".as_ptr(), old_c.as_ptr(), 1) };
             }
         }
-        None => unsafe { libc::unsetenv(c"TZ".as_ptr()) },
+        None => unsafe {
+            libc::unsetenv(c"TZ".as_ptr());
+        },
     }
     unsafe { libc::tzset() };
     if ok {
@@ -354,6 +356,7 @@ pub fn local_clock(at: chrono::DateTime<chrono::Utc>, timezone_name: &str) -> Re
     let day = tm.tm_mday;
     let hour = tm.tm_hour;
     let min = tm.tm_min;
+    let sec = tm.tm_sec;
     let gmtoff = tm.tm_gmtoff;
     let sign = if gmtoff < 0 { '-' } else { '+' };
     let abs = gmtoff.abs();
@@ -371,7 +374,7 @@ pub fn local_clock(at: chrono::DateTime<chrono::Utc>, timezone_name: &str) -> Re
     clock.insert(
         "now_local".to_string(),
         json!(format!(
-            "{year:04}-{month:02}-{day:02}T{hour:02}:{min:02}:{tm.tm_sec:02}{sign}{:02}:{:02}",
+            "{year:04}-{month:02}-{day:02}T{hour:02}:{min:02}:{sec:02}{sign}{:02}:{:02}",
             abs / 3600,
             (abs % 3600) / 60
         )),

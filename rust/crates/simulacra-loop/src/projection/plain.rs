@@ -1139,7 +1139,7 @@ pub fn plain_activity(activity: &Json) -> Json {
     let Some(obj) = activity.as_object() else { return activity.clone() };
     let mut plain = Map::new();
     for key in ["id", "kind", "started_at", "due_at", "duration_seconds", "data"] {
-        if let Some(v) = obj.get(*key) {
+        if let Some(v) = obj.get(key) {
             if !(v.is_null() || v.as_object().map(|o| o.is_empty()).unwrap_or(false)) {
                 plain.insert(key.to_string(), v.clone());
             }
@@ -1243,9 +1243,9 @@ fn voice_key(key: &str) -> String {
 /// Card voice configuration with her authored prose untouched; the codes
 /// around it arrive as the instruction they mean.
 pub fn plain_voice_config(voice: &Json) -> Json {
-    let Some(obj) = voice.as_object() else { return voice.clone() };
+    let Some(voice_obj) = voice.as_object() else { return voice.clone() };
     let mut plain = Map::new();
-    for (key, value) in obj {
+    for (key, value) in voice_obj {
         match key.as_str() {
             "register" if value.is_string() => {
                 let text = match s(value).unwrap_or("") {

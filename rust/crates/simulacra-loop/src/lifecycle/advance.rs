@@ -470,6 +470,19 @@ pub fn advance(
     scene_time.insert("elapsed".to_string(), json!(human_duration(elapsed_seconds)));
     scene_time.insert("subjective_elapsed".to_string(), json!(human_duration(elapsed_seconds * time_scale)));
     scene_time.insert("time_scale".to_string(), json!(time_scale));
+    // A wall clock, when the character's home timezone is known (runtime
+    // config wins over the card, so a host can relocate a character without
+    // editing her card). Gaps alone collapse a rapid batch of messages
+    // describing hours of scenes into "moments" with no time of day.
+    let timezone_name = get_s(config, "timezone")
+        .map(|s| s.to_string())
+        .or_else(|| get_s(&card, "timezone").map(|s| s.to_string()));
+    if let Some(tz) = timezone_name {
+        let clock = crate::local_clock(at, &tz)?;
+        for (k, v) in clock {
+            scene_time.insert(k, v);
+        }
+    }
     if let Some(last) = &last_contact {
         let gap = crate::py_timestamp(at) - last["due"].as_f64().unwrap_or(0.0);
         scene_time.insert("seconds_since_last_incoming".to_string(), json!(gap));

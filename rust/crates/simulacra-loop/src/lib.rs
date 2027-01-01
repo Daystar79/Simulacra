@@ -305,6 +305,90 @@ pub fn human_duration(seconds: f64) -> String {
     }
 }
 
+/// The wall clock where the character lives (golem_time.local_clock).
+///
+/// `timezone_name` is an IANA name from the runtime config or the card; an
+/// unknown name is a configuration error. Conversion goes through the system
+/// tz database via libc (the same database Python's ZoneInfo reads), with
+/// the TZ environment variable swapped under a lock and restored after.
+pub fn local_clock(at: chrono::DateTime<chrono::Utc>, timezone_name: &str) -> Result<Map<String, Json>> {
+    use serde_json::json;
+    let name = timezone_name.trim();
+    if name.is_empty() {
+        return Err(LoopError::invalid("timezone must be an IANA timezone name"));
+    }
+    if name.contains("..") || name.starts_with('/') {
+        return Err(LoopError::invalid(format!("unknown timezone: {name:?}")));
+    }
+    let zone_file = std::path::Path::new("/usr/share/zoneinfo").join(name);
+    if !zone_file.is_file() {
+        return Err(LoopError::invalid(format!("unknown timezone: {name:?}")));
+    }
+    static TZ_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = TZ_LOCK.lock().unwrap();
+    let old_tz = std::env::var("TZ").ok();
+    let tz_c = std::ffi::CString::new(name).map_err(|_| LoopError::invalid(format!("unknown timezone: {name:?}")))?;
+    // SAFETY: TZ is only mutated under TZ_LOCK and restored before the guard
+    // drops; localtime_r reads the zone database for the TZ just set.
+    unsafe {
+        libc::setenv(c"TZ".as_ptr(), tz_c.as_ptr(), 1);
+        libc::tzset();
+    }
+    let secs = at.timestamp();
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ok = unsafe { libc::localtime_r(&secs, &mut tm).is_null() };
+    match old_tz {
+        Some(old) => {
+            if let Ok(old_c) = std::ffi::CString::new(old) {
+                unsafe { libc::setenv(c"TZ".as_ptr(), old_c.as_ptr(), 1) };
+            }
+        }
+        None => unsafe { libc::unsetenv(c"TZ".as_ptr()) },
+    }
+    unsafe { libc::tzset() };
+    if ok {
+        return Err(LoopError::invalid(format!("unknown timezone: {name:?}")));
+    }
+    let year = tm.tm_year + 1900;
+    let month = tm.tm_mon + 1;
+    let day = tm.tm_mday;
+    let hour = tm.tm_hour;
+    let min = tm.tm_min;
+    let gmtoff = tm.tm_gmtoff;
+    let sign = if gmtoff < 0 { '-' } else { '+' };
+    let abs = gmtoff.abs();
+    let weekday = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][tm.tm_wday as usize];
+    let part_of_day = if hour < 5 || hour >= 22 {
+        "night"
+    } else if hour < 12 {
+        "morning"
+    } else if hour < 17 {
+        "afternoon"
+    } else {
+        "evening"
+    };
+    let mut clock = Map::new();
+    clock.insert(
+        "now_local".to_string(),
+        json!(format!(
+            "{year:04}-{month:02}-{day:02}T{hour:02}:{min:02}:{tm.tm_sec:02}{sign}{:02}:{:02}",
+            abs / 3600,
+            (abs % 3600) / 60
+        )),
+    );
+    clock.insert("local_weekday".to_string(), json!(weekday));
+    clock.insert("local_date".to_string(), json!(format!("{year:04}-{month:02}-{day:02}")));
+    let hour12 = hour % 12;
+    let hour12 = if hour12 == 0 { 12 } else { hour12 };
+    clock.insert(
+        "local_time".to_string(),
+        json!(format!("{hour12}:{min:02} {}", if hour < 12 { "AM" } else { "PM" })),
+    );
+    clock.insert("timezone".to_string(), json!(name));
+    clock.insert("part_of_day".to_string(), json!(part_of_day));
+    Ok(clock)
+}
+
 /// Human time-perception factor for a psychosomatic snapshot (golem_time.subjective_time_scale).
 pub fn subjective_time_scale(snapshot: &Json) -> f64 {
     let body = get(snapshot, "autonomic_state").map(obj).unwrap_or(obj(&Json::Null));

@@ -310,16 +310,36 @@ pub fn authorize_identity_update(
 /// Extract core identity and voice constraints without dumping full memories or history.
 pub fn build_identity_anchor(card: &Json, state: &Json) -> Json {
     let mut anchor = Map::new();
-    // Culture and history are identity facts, like birthday: the character
-    // should not have to recall them by cue, so every packet states them.
     for key in [
         "name", "call_name", "character_id", "cognitive_bias", "cognitive_gift", "voice",
         "pleasure_sources", "physical_pleasure_sources", "co_residents",
-        "cultural_bias", "depth_of_knowledge", "history_anchors", "physical",
     ] {
         if let Some(v) = card.get(key) {
             anchor.insert(key.to_string(), v.clone());
         }
+    }
+    // Culture and history are identity facts, like birthday: the character
+    // should not have to recall them by cue, so every packet states them.
+    for key in ["cultural_bias", "depth_of_knowledge", "history_anchors", "physical"] {
+        if let Some(v) = card.get(key) {
+            anchor.insert(key.to_string(), v.clone());
+        }
+    }
+    // Birthday and age are identity facts, not memories: a character should
+    // not have to recall them by cue, so every packet states them outright.
+    if let Some(birthday) = get_s(card, "birthday").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        anchor.insert("birthday".to_string(), json!(birthday));
+    }
+    let state_age = state.get("age").and_then(|v| v.as_i64()).filter(|a| *a > 0);
+    let age = match state_age {
+        Some(a) => Some(a),
+        None => {
+            let a = golem::card_age(card);
+            if a > 0 { Some(a) } else { None }
+        }
+    };
+    if let Some(age) = age {
+        anchor.insert("age".to_string(), json!(age));
     }
     let boundaries: Vec<String> = arr(card.get("intimacy_boundaries").unwrap_or(&Json::Null))
         .iter()
@@ -339,6 +359,17 @@ pub fn build_identity_anchor(card: &Json, state: &Json) -> Json {
         if let Some(v) = state.get(key) {
             anchor.insert(key.to_string(), v.clone());
         }
+    }
+    // Secondary coping routes belong in the packet. The card's own list
+    // wins; durable weights fill in when a card only carries numbers.
+    if let Some(anchors) = card.get("latent_anchors").and_then(|v| v.as_array()).filter(|a| !a.is_empty()) {
+        anchor.insert("latent_anchors".to_string(), json!(anchors));
+    } else if let Some(weights) = state.get("latent_weights").and_then(|v| v.as_object()).filter(|o| !o.is_empty()) {
+        let list: Vec<Json> = weights
+            .iter()
+            .map(|(key, weight)| json!({"realm": key.replace("Realm_", ""), "weight": weight}))
+            .collect();
+        anchor.insert("latent_anchors".to_string(), Json::Array(list));
     }
     Json::Object(anchor)
 }
